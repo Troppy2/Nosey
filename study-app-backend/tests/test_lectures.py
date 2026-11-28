@@ -7,7 +7,18 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from src.services import lecture_service as ls
-from src.services.mcp_lecture_tools import CreateLectureArgs, ListRequestsArgs, create_lecture, list_lecture_requests
+from sqlalchemy import select
+
+from src.models.pattern_trail import PTSubtopic
+from src.services.mcp_lecture_tools import (
+    CreateLectureArgs,
+    LinkTrailLectureArgs,
+    ListRequestsArgs,
+    create_lecture,
+    link_trail_lecture,
+    list_lecture_requests,
+)
+from src.services.pattern_trails import content as trail_content
 from src.services.mcp_tool_base import McpContext, ToolInputError
 from tests.test_mcp_connector import client, seeded  # noqa: F401  (fixtures)
 
@@ -100,3 +111,51 @@ async def test_only_admins_publish_and_users_request_then_listen(client, seeded,
     assert bad.status_code == 400 and subset.status_code == 400
     assert reordered.status_code == 200 and reordered.json()["clips"] == a.json()["clips"][::-1]
     assert speak.await_count == len(lines)  # reordering never re-records
+
+
+@pytest.mark.asyncio
+async def test_lecture_links_to_a_trail_path_and_survives_a_reseed(client, seeded, db_session_maker) -> None:  # noqa: F811
+    def topic(lecture: str) -> trail_content.TopicIn:
+        return trail_content.TopicIn(slug="link-land", title="Link land", subtopics=[trail_content.SubtopicIn(
+            slug="link-path", title="Link path", lecture_slug=lecture,
+            pool={"Easy": ["two-sum", "valid-anagram"]}, rounds=["Easy"],
+        )])
+
+    async def lecture_of(session) -> str:
+        sub = (await session.execute(select(PTSubtopic).where(PTSubtopic.slug == "link-path"))).scalar_one()
+        await session.refresh(sub)
+        return sub.lecture_slug
+
+    async with db_session_maker() as session:
+        admin = await session.get(type(seeded["beta"]), seeded["beta"].id)
+        admin.is_admin = True
+        await trail_content.upsert_topic(session, topic("link-own"))
+        await session.commit()
+        ctx = McpContext(user=admin, session=session)
+
+        # A lecture that works one of the path's fight rounds would spoil it.
+        with pytest.raises(ToolInputError, match="fight round"):
+            await create_lecture(ctx, CreateLectureArgs(title="Spoiler", category="arrays", problem_slug="two-sum",
+                                                        trail_path="link-path", **CONTENT))
+        with pytest.raises(ToolInputError, match="no trail path"):
+            await create_lecture(ctx, CreateLectureArgs(title="Lost", category="arrays",
+                                                        problem_slug="contains-duplicate", trail_path="nope", **CONTENT))
+
+        out = await create_lecture(ctx, CreateLectureArgs(slug="link-video", title="Link video", category="arrays",
+                                                          problem_slug="contains-duplicate", trail_path="link-path",
+                                                          **CONTENT))
+        assert out["trail_path"] == "link-path"
+        assert await lecture_of(session) == "link-video"
+
+        with pytest.raises(ToolInputError, match="no lecture"):
+            await link_trail_lecture(ctx, LinkTrailLectureArgs(trail_path="link-path", lecture="missing"))
+        relinked = await link_trail_lecture(ctx, LinkTrailLectureArgs(trail_path="link-path", lecture="link-video"))
+        assert relinked["previous"] == "link-video"
+
+        # Re-seeding the content keeps the recorded link instead of the file's slug.
+        await trail_content.upsert_topic(session, topic("link-own"))
+        await session.commit()
+        assert await lecture_of(session) == "link-video"
+        listed = await trail_content.list_trails(session)
+        path = next(p for t in listed if t["slug"] == "link-land" for p in t["subtopics"])
+        assert path["lecture_recorded"] is True
