@@ -349,7 +349,7 @@ export const TOURS: Record<TourId, TourDef> = {
       {
         element: t("pt-map-title"),
         title: "Pattern trails",
-        body: "Each land is one technique. Its paths teach one way the technique shows up, from a short lesson to five problems, easy to hard.",
+        body: "Each land is one technique. Its paths teach one way the technique shows up, from a short lesson to a fight with its enemy, easy to hard.",
         side: "bottom",
         align: "start",
       },
@@ -367,15 +367,15 @@ export const TOURS: Record<TourId, TourDef> = {
     steps: [
       {
         element: t("pt-path-title"),
-        title: "One problem per step",
-        body: "Start with Kojo's lesson. Solve each step in the editor inside the time limit, then explain your code to Kojo. Kojo walks on when the explanation holds up.",
+        title: "One enemy per path",
+        body: "Start with Kojo's lesson, then fight the path's enemy in rounds. Each round is one problem from this path, easier first.",
         side: "bottom",
         align: "start",
       },
       {
-        element: t("pt-quest"),
-        title: "Pass it and Kojo walks on",
-        body: "A pass adds one to your solved count. Fail or run slow and Kojo stays put, and the problem comes back later as a timed redo.",
+        element: t("pt-fight"),
+        title: "Hearts and rounds",
+        body: "A wrong Submit costs a heart. Out of hearts, you retreat and the round starts over with a new problem. Rounds you won stay won, and every round won is +1 solved.",
         side: "top",
         align: "start",
       },

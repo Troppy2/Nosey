@@ -34,15 +34,23 @@ from src.models.mcq_option import MCQOption
 from src.models.mock_interview import MockInterviewSession
 from src.models.note import Note
 from src.models.pattern_trail import (
+    PTFight,
+    PTFightRound,
     PTGateAnswer,
     PTGateAttempt,
     PTGateItem,
+    PTInventory,
+    PTPathProblem,
+    PTPlayer,
     PTRedo,
     PTStep,
     PTSubtopic,
     PTTopic,
+    PTUnlock,
     PTUserLesson,
+    PTUserPool,
     PTUserStep,
+    PTXPEvent,
 )
 from src.models.question import Question
 from src.models.question_group import QuestionGroup
@@ -109,6 +117,14 @@ __all__ = [
     "PTTopic",
     "PTUserLesson",
     "PTUserStep",
+    "PTFight",
+    "PTFightRound",
+    "PTInventory",
+    "PTPathProblem",
+    "PTPlayer",
+    "PTUnlock",
+    "PTUserPool",
+    "PTXPEvent",
     "Question",
     "QuestionGroup",
     "QuotaCharge",

@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Button } from "../components/Button";
 import { EmptyState } from "../components/EmptyState";
 import { SkeletonTrailMap } from "../components/Skeletons";
 import { TrailScene, type SceneStop } from "../components/trails/TrailScene";
 import { YarnBall } from "../components/trails/YarnBall";
+import { GearModal, LevelChip } from "../components/trails/rpg/GearModal";
 import { usePageTour } from "../components/tours/usePageTour";
 import {
   AlertIcon,
@@ -80,6 +81,8 @@ export default function PatternTrails() {
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [selectedSlug, setSelectedSlug] = useState<string | null>(null);
+  const [gearOpen, setGearOpen] = useState(false);
+  const closeGear = useCallback(() => setGearOpen(false), []);
 
   usePageTour("pattern-trails", Boolean(map && map.topics.length));
 
@@ -159,13 +162,25 @@ export default function PatternTrails() {
           <h1>Pattern trails</h1>
           <p className="muted">Learn which technique a problem needs. Pick a land, walk its paths, catch the yarn.</p>
         </div>
-        <div className="pt-count" aria-label={`${map.solved_total} solved on trails`}>
-          <YarnBall size={30} />
-          <span>
-            <strong>{map.solved_total}</strong> solved on trails
-          </span>
+        <div className="pt-map-badges">
+          {map.player ? (
+            <LevelChip
+              level={map.player.level}
+              xp={map.player.xp}
+              start={map.player.level_start_xp}
+              next={map.player.next_level_xp}
+              onOpen={() => setGearOpen(true)}
+            />
+          ) : null}
+          <div className="pt-count" aria-label={`${map.solved_total} solved on trails`}>
+            <YarnBall size={30} />
+            <span>
+              <strong>{map.solved_total}</strong> solved on trails
+            </span>
+          </div>
         </div>
       </div>
+      {gearOpen ? <GearModal onClose={closeGear} /> : null}
       {topics.length ? (
         <TrailScene
           stops={stops}

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { CheckCircleIcon, CrossCircleIcon } from "../../icons";
-import { postTrailWriteup } from "../../lib/api";
+import { postTrailRoundWriteup, postTrailWriteup } from "../../lib/api";
 import { toast } from "../../lib/toast";
 import type { PTStepResult, PTWriteupGrade, PTWriteupPartKey } from "../../lib/types";
 import { Button } from "../Button";
@@ -21,18 +21,26 @@ const PARTS: { key: PTWriteupPartKey; label: string; hint: string; min: number; 
 type Draft = Record<PTWriteupPartKey, string>;
 const EMPTY: Draft = { approach: "", how_it_works: "", complexity: "", thought_process: "" };
 
-/** After a step's solve passes in time: explain it, Kojo grades it, Kojo walks on a pass. */
+/** After a step's solve passes in time: explain it, Kojo grades it, Kojo walks on a pass.
+ * With `bonus` (a won fight round) it is optional: a pass pays bonus XP, never a gate. */
 export function TrailWriteup({
   stepId,
+  bonus,
   title,
   code,
   onDone,
+  onBonusDone,
+  onClose,
 }: {
-  stepId: number;
+  stepId?: number;
+  bonus?: { fightId: number; roundIndex: number; xp: number };
   title: string;
   code: string;
   /** The settled step (passed or out of tries). */
-  onDone: (result: PTStepResult) => void;
+  onDone?: (result: PTStepResult) => void;
+  /** Bonus mode: the XP it paid (0 when Kojo could not grade it). */
+  onBonusDone?: (xp: number) => void;
+  onClose?: () => void;
 }) {
   const [draft, setDraft] = useState<Draft>(EMPTY);
   const [busy, setBusy] = useState(false);
@@ -48,6 +56,30 @@ export function TrailWriteup({
   const send = async () => {
     if (!ready) return;
     setBusy(true);
+    const written = {
+      code,
+      approach: draft.approach.trim(),
+      how_it_works: draft.how_it_works.trim(),
+      complexity: draft.complexity.trim(),
+      thought_process: draft.thought_process.trim(),
+    };
+    if (bonus) {
+      try {
+        const res = await postTrailRoundWriteup(bonus.fightId, bonus.roundIndex, written);
+        setGrade(res.grade);
+        if (res.rewards.xp > 0 || res.grade == null) {
+          onBonusDone?.(res.rewards.xp);
+          return;
+        }
+        toast.info("No bonus yet", "Fix the parts marked below and send it again.");
+      } catch (e) {
+        toast.error("Kojo could not read that", e instanceof Error ? e.message : undefined);
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+    if (stepId == null) return;
     try {
       const res = await postTrailWriteup(stepId, {
         code,
@@ -59,7 +91,7 @@ export function TrailWriteup({
       setGrade(res.grade);
       setTriesLeft(res.tries_left);
       if (!res.result.needs_writeup) {
-        onDone(res.result);
+        onDone?.(res.result);
         return;
       }
       toast.info("Kojo wants a bit more", "Fix the parts marked below and send it again. One try left.");
@@ -74,12 +106,14 @@ export function TrailWriteup({
     <div className="modal-backdrop">
       <div className="modal-card pt-writeup" role="dialog" aria-modal="true" aria-labelledby="pt-writeup-title">
         <div className="pt-writeup-head">
-          <p className="pt-writeup-kicker">Tests passed. Now explain it.</p>
+          <p className="pt-writeup-kicker">{bonus ? `Round won. Explain it for +${bonus.xp} XP.` : "Tests passed. Now explain it."}</p>
           <h2 id="pt-writeup-title" ref={heading} tabIndex={-1}>
             {title}
           </h2>
           <p className="muted small">
-            Kojo reads your explanation against your code. Every part needs to hold up for Kojo to walk on.
+            {bonus
+              ? "Kojo reads your explanation against your code. Every part needs to hold up for the bonus."
+              : "Kojo reads your explanation against your code. Every part needs to hold up for Kojo to walk on."}
           </p>
         </div>
         <div className="pt-writeup-body">
@@ -122,6 +156,11 @@ export function TrailWriteup({
           {grade?.summary ? <p className="pt-writeup-summary">{grade.summary}</p> : <span />}
           <div className="pt-writeup-actions">
             {busy ? <InlineLoading label="Kojo is reading" /> : null}
+            {bonus && onClose ? (
+              <Button variant="ghost" onClick={onClose} disabled={busy}>
+                Skip
+              </Button>
+            ) : null}
             <Button onClick={send} disabled={!ready}>
               {triesLeft < 2 ? "Send it again" : "Send to Kojo"}
             </Button>

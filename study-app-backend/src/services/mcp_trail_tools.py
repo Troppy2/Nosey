@@ -21,9 +21,10 @@ from src.utils.exceptions import ValidationException
 class AddTrailArgs(ToolArgs):
     topic: content.TopicIn = Field(
         description=(
-            "A topic with its paths (subtopics), up to 5 steps per path (problem slugs, easy to hard) "
-            "and its recognition-gate pool. Repeats are updated in place by slug. Problems missing from the "
-            "built-in KojoCode catalog are skipped and listed in the result."
+            "A topic with its paths (subtopics) and its recognition-gate pool (the boss). Each path has a "
+            "`pool` of real problem slugs by difficulty that fights draw from, optional `rounds` (one "
+            "difficulty per round) and `enemy_key`. Repeats are updated in place by slug. Problems missing "
+            "from the built-in KojoCode catalog are skipped and listed in the result."
         )
     )
 
@@ -58,9 +59,9 @@ TRAIL_TOOLS: tuple[McpTool, ...] = (
     McpTool(
         "add_trail_content",
         "Add or update a Pattern Trails topic",
-        "Create or update a Pattern Trails topic by slug: its paths, steps (built-in KojoCode problem slugs, easy "
-        "to hard) and recognition-gate pool. Shared by every user, so admin accounts only. Unknown problems are "
-        "skipped and reported.",
+        "Create or update a Pattern Trails topic by slug: its paths, each path's problem pool and round plan "
+        "(built-in KojoCode problem slugs) and recognition-gate pool. Shared by every user, so admin accounts "
+        "only. Unknown problems are skipped and reported.",
         AddTrailArgs,
         add_trail_content,
         read_only=False,

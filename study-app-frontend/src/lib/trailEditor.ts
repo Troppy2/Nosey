@@ -1,14 +1,18 @@
 // Editor trail mode (pages/LeetCodeMode.tsx): which trail run the URL asks for.
 // Steps: /leetcode?problem=<slug>&trailStep=<id>[&trailPath=<subtopic>]
 // Redos: /leetcode?problem=<first slug>&trailRedos=<id,id,...>
+// Fights: /leetcode?problem=<round slug>&trailFight=<id>&trailPath=<subtopic>
 export type TrailRun =
   | { kind: "step"; stepId: number; slug: string; pathSlug: string | null }
-  | { kind: "redo"; ids: number[]; slug: string };
+  | { kind: "redo"; ids: number[]; slug: string }
+  | { kind: "fight"; fightId: number; slug: string; pathSlug: string | null };
 
 export function readTrailRun(search: string): TrailRun | null {
   const q = new URLSearchParams(search);
   const slug = q.get("problem");
   if (!slug) return null;
+  const fight = Number(q.get("trailFight"));
+  if (Number.isInteger(fight) && fight > 0) return { kind: "fight", fightId: fight, slug, pathSlug: q.get("trailPath") };
   const step = Number(q.get("trailStep"));
   if (Number.isInteger(step) && step > 0) return { kind: "step", stepId: step, slug, pathSlug: q.get("trailPath") };
   const ids = (q.get("trailRedos") ?? "")

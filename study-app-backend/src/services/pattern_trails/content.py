@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.models.pattern_trail import PTGateItem, PTStep, PTSubtopic, PTTopic
+from src.models.pattern_trail import PTGateItem, PTPathProblem, PTStep, PTSubtopic, PTTopic
 from src.services import lc_catalog
 from src.services.pattern_trails import rules
 from src.utils.exceptions import ValidationException
@@ -57,11 +57,35 @@ class SubtopicIn(BaseModel):
     cues: list[str] = Field(default_factory=list, max_length=8)
     template_code: str = Field(default="", max_length=6000)
     steps: list[StepIn] = Field(default_factory=list, max_length=rules.STEPS_PER_PATH)
+    # RPG (093). pool: real problem slugs by difficulty, drawn one per round. rounds:
+    # one difficulty per round (empty = the default plan). enemy_key / gate_pattern:
+    # see PTSubtopic.
+    pool: dict[str, list[str]] = Field(default_factory=dict)
+    rounds: list[str] = Field(default_factory=list, max_length=8)
+    enemy_key: Optional[str] = Field(default=None, max_length=60)
+    gate_pattern: Optional[str] = Field(default=None, max_length=120)
 
     @field_validator("slug")
     @classmethod
     def _clean_slug(cls, value: str) -> str:
         return _check_slug(value)
+
+    @field_validator("pool")
+    @classmethod
+    def _pool(cls, value: dict[str, list[str]]) -> dict[str, list[str]]:
+        for difficulty, slugs in value.items():
+            if difficulty not in DIFFICULTIES:
+                raise ValueError("pool keys are Easy, Medium and Hard")
+            if len(slugs) > 40:
+                raise ValueError("at most 40 problems per difficulty")
+        return value
+
+    @field_validator("rounds")
+    @classmethod
+    def _rounds(cls, value: list[str]) -> list[str]:
+        if any(d not in DIFFICULTIES for d in value):
+            raise ValueError("each round is Easy, Medium or Hard")
+        return value
 
 
 class GateItemIn(BaseModel):
@@ -80,7 +104,8 @@ class TopicIn(BaseModel):
     title: str = Field(min_length=1, max_length=160)
     sort_order: int = 0
     icon_key: Optional[str] = Field(default=None, max_length=60)
-    subtopics: list[SubtopicIn] = Field(default_factory=list, max_length=12)
+    boss_key: Optional[str] = Field(default=None, max_length=60)
+    subtopics: list[SubtopicIn] = Field(default_factory=list, max_length=20)
     gate_items: list[GateItemIn] = Field(default_factory=list, max_length=40)
 
     @field_validator("slug")
@@ -95,6 +120,7 @@ class ContentReport:
     created: list[str] = field(default_factory=list)
     updated: list[str] = field(default_factory=list)
     skipped_steps: list[str] = field(default_factory=list)
+    skipped_pool: list[str] = field(default_factory=list)
     skipped_gate_items: list[str] = field(default_factory=list)
     skipped_subtopics: list[str] = field(default_factory=list)
 
@@ -104,12 +130,13 @@ class ContentReport:
             "created": self.created,
             "updated": self.updated,
             "skipped_steps": self.skipped_steps,
+            "skipped_pool": self.skipped_pool,
             "skipped_gate_items": self.skipped_gate_items,
             "skipped_subtopics": self.skipped_subtopics,
             "note": (
                 "Skipped entries use problems that are not in the built-in catalog yet. Add them to "
                 "leetcodeTaxonomy.ts (then regenerate lc_catalog.txt) and run this again."
-                if self.skipped_steps or self.skipped_gate_items or self.skipped_subtopics
+                if self.skipped_steps or self.skipped_pool or self.skipped_gate_items or self.skipped_subtopics
                 else ""
             ),
         }
@@ -126,11 +153,15 @@ async def upsert_topic(session: AsyncSession, data: TopicIn) -> ContentReport:
 
     topic = (await session.execute(select(PTTopic).where(PTTopic.slug == data.slug))).scalar_one_or_none()
     if topic is None:
-        topic = PTTopic(slug=data.slug, title=data.title, sort_order=data.sort_order, icon_key=data.icon_key)
+        topic = PTTopic(
+            slug=data.slug, title=data.title, sort_order=data.sort_order, icon_key=data.icon_key,
+            boss_key=data.boss_key,
+        )
         session.add(topic)
         report.created.append(f"topic:{data.slug}")
     else:
         topic.title, topic.sort_order, topic.icon_key = data.title, data.sort_order, data.icon_key
+        topic.boss_key = data.boss_key
         report.updated.append(f"topic:{data.slug}")
     await session.flush()
 
@@ -138,7 +169,17 @@ async def upsert_topic(session: AsyncSession, data: TopicIn) -> ContentReport:
     for order, sub_in in enumerate(data.subtopics):
         known_steps = [s for s in sub_in.steps if lc_catalog.get(s.problem_slug) is not None]
         report.skipped_steps += [f"{sub_in.slug}:{s.problem_slug}" for s in sub_in.steps if s not in known_steps]
-        if not known_steps:
+        known_pool = {
+            difficulty: [slug for slug in slugs if lc_catalog.get(slug) is not None]
+            for difficulty, slugs in sub_in.pool.items()
+        }
+        report.skipped_pool += [
+            f"{sub_in.slug}:{slug}"
+            for slugs in sub_in.pool.values()
+            for slug in slugs
+            if lc_catalog.get(slug) is None
+        ]
+        if not known_steps and not any(known_pool.values()):
             report.skipped_subtopics.append(sub_in.slug)
             continue
 
@@ -155,6 +196,9 @@ async def upsert_topic(session: AsyncSession, data: TopicIn) -> ContentReport:
             lecture_slug=sub_in.lecture_slug,
             cues_json=json.dumps([c.strip() for c in sub_in.cues if c.strip()]),
             template_code=sub_in.template_code,
+            enemy_key=sub_in.enemy_key,
+            round_plan_json=json.dumps(sub_in.rounds),
+            gate_pattern=sub_in.gate_pattern,
         )
         if sub is None:
             sub = PTSubtopic(topic_id=topic.id, slug=sub_in.slug, **values)
@@ -167,6 +211,7 @@ async def upsert_topic(session: AsyncSession, data: TopicIn) -> ContentReport:
         await session.flush()
         slug_to_id[sub_in.slug] = sub.id
         await _write_steps(session, sub, known_steps)
+        await _write_pool(session, sub, known_pool)
 
     for item in data.gate_items:
         await _write_gate_item(session, topic, slug_to_id, item, report)
@@ -208,6 +253,27 @@ async def _write_steps(session: AsyncSession, sub: PTSubtopic, steps: list[StepI
     await session.flush()
 
 
+async def _write_pool(session: AsyncSession, sub: PTSubtopic, pool: dict[str, list[str]]) -> None:
+    """Replace the path's real problem pool with `pool` (difficulty from the pool key)."""
+    existing = {
+        row.problem_slug: row
+        for row in (
+            await session.execute(select(PTPathProblem).where(PTPathProblem.subtopic_id == sub.id))
+        ).scalars()
+    }
+    wanted = {slug: difficulty for difficulty, slugs in pool.items() for slug in slugs}
+    for slug, row in existing.items():
+        if slug not in wanted:
+            await session.delete(row)
+    for slug, difficulty in wanted.items():
+        row = existing.get(slug)
+        if row is None:
+            session.add(PTPathProblem(subtopic_id=sub.id, problem_slug=slug, difficulty=difficulty))
+        else:
+            row.difficulty = difficulty
+    await session.flush()
+
+
 async def _write_gate_item(
     session: AsyncSession,
     topic: PTTopic,
@@ -222,6 +288,11 @@ async def _write_gate_item(
     right_id: Optional[int] = None
     if item.right_subtopic_slug:
         right_id = slug_to_id.get(item.right_subtopic_slug)
+        if right_id is None:
+            # A distractor whose answer is a path in another topic (RPG content).
+            right_id = (
+                await session.execute(select(PTSubtopic.id).where(PTSubtopic.slug == item.right_subtopic_slug))
+            ).scalar_one_or_none()
         if right_id is None:
             # The path it points at was skipped (no known problems yet).
             report.skipped_gate_items.append(label)
@@ -270,11 +341,19 @@ async def list_trails(session: AsyncSession) -> list[dict]:
             steps = (
                 await session.execute(select(PTStep).where(PTStep.subtopic_id == sub.id).order_by(PTStep.position))
             ).scalars().all()
+            pool = (
+                await session.execute(select(PTPathProblem).where(PTPathProblem.subtopic_id == sub.id))
+            ).scalars().all()
             sub_out.append(
                 {
                     "slug": sub.slug,
                     "title": sub.title,
                     "lecture_slug": sub.lecture_slug,
+                    "enemy_key": sub.enemy_key,
+                    "rounds": json.loads(sub.round_plan_json or "[]"),
+                    "pool": {
+                        d: [p.problem_slug for p in pool if p.difficulty == d] for d in DIFFICULTIES
+                    },
                     "steps": [
                         {"position": s.position, "problem_slug": s.problem_slug, "difficulty": s.difficulty}
                         for s in steps

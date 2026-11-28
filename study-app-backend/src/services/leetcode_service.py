@@ -321,6 +321,8 @@ class LeetCodeService:
         seed_title: str = "",
         subtopic: Optional[str] = None,
         provider: Optional[str] = None,
+        cues: Optional[list[str]] = None,
+        with_reference: bool = False,
     ) -> LCGeneratedCustomProblem:
         """Reskin a seed problem into a fresh Daily KojoCode problem on the given topic
         (and, when targeting a weak area, subtopic) at the given difficulty.
@@ -365,6 +367,8 @@ class LeetCodeService:
                 seed_title=title,
                 seed_statement=seed_statement,
                 provider=provider,
+                cues=cues,
+                with_reference=with_reference,
             )
         except Exception as exc:
             raise LLMException("Kojo couldn't generate today's problem. Try again.") from exc

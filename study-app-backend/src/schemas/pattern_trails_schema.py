@@ -1,10 +1,10 @@
 """Request / response shapes for /pattern-trails (spec section 5)."""
 from datetime import datetime
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 
-from src.schemas.leetcode_schema import LeetCodeExample
+from src.schemas.leetcode_schema import LCGeneratedCustomProblem, LeetCodeExample
 
 # getTimezoneOffset() range: UTC-14 .. UTC+12, in minutes behind UTC.
 _TZ = Field(default=0, ge=-14 * 60, le=14 * 60)
@@ -43,6 +43,41 @@ class PTStats(BaseModel):
     weak: bool = False
 
 
+# ── RPG pieces (spec-pattern-trails-rpg.md) ───────────────────────────────────
+
+
+class PTEnemy(BaseModel):
+    key: str
+    name: str
+    tier: str  # Easy | Medium | Hard | Boss
+
+
+class PTFightSummary(BaseModel):
+    """A path's enemy and how far the user got. Null on paths without a pool."""
+
+    enemy: PTEnemy
+    rounds: int
+    rounds_won: int
+    defeated: bool
+    open_fight_id: Optional[int] = None
+
+
+class PTPlayerSummary(BaseModel):
+    level: int
+    xp: int
+    level_start_xp: int
+    next_level_xp: int
+
+
+class PTRewardsOut(BaseModel):
+    xp: int = 0
+    level_before: int = 1
+    level_after: int = 1
+    leveled_up: bool = False
+    helpers: dict[str, int] = Field(default_factory=dict)
+    unlocked: list[str] = Field(default_factory=list)
+
+
 # ── Map ───────────────────────────────────────────────────────────────────────
 
 
@@ -56,6 +91,7 @@ class PTSubtopicSummary(BaseModel):
     step_states: list[str]
     passed_count: int
     stats: PTStats
+    fight: Optional[PTFightSummary] = None
 
 
 class PTGateState(BaseModel):
@@ -77,6 +113,7 @@ class PTTopicSummary(BaseModel):
     finished: bool
     gate: PTGateState
     stats: PTStats
+    boss: Optional[PTEnemy] = None
 
 
 class PTWeakest(BaseModel):
@@ -95,6 +132,7 @@ class PTMapResponse(BaseModel):
     redos_due: list[PTRedoOut]
     redos_waiting: int
     weakest: Optional[PTWeakest] = None
+    player: Optional[PTPlayerSummary] = None
 
 
 # ── Path ──────────────────────────────────────────────────────────────────────
@@ -135,6 +173,7 @@ class PTPathResponse(BaseModel):
     finished: bool
     solved_count: int
     next_subtopic_slug: Optional[str] = None
+    fight: Optional[PTFightSummary] = None
 
 
 class PTStepResultRequest(BaseModel):
@@ -208,6 +247,7 @@ class PTRedoResultResponse(BaseModel):
     passed: bool
     retired: bool
     redo: Optional[PTRedoOut] = None
+    rewards: Optional[PTRewardsOut] = None
 
 
 # ── Gate ──────────────────────────────────────────────────────────────────────
@@ -271,6 +311,8 @@ class PTPickResponse(BaseModel):
     # Null when Kojo could not write one (provider failure, timeout, limits).
     kojo_note: Optional[str] = None
     attempt: PTGateAttemptOut
+    # Set on the pick that beats the boss (the gate passes).
+    rewards: Optional[PTRewardsOut] = None
 
 
 class PTGateSolveRequest(BaseModel):
@@ -284,3 +326,141 @@ class PTGateSolveResponse(BaseModel):
     solved: bool
     slow: bool
     redo: Optional[PTRedoOut] = None
+    rewards: Optional[PTRewardsOut] = None
+
+
+# ── Fights (RPG) ──────────────────────────────────────────────────────────────
+
+
+class PTFighter(BaseModel):
+    key: str
+    name: str
+    sprite: Optional[str] = None
+
+
+class PTRoundProblem(BaseModel):
+    slug: str
+    difficulty: str
+    time_limit_s: int
+    source: str  # real | kojo
+
+
+class PTFightOut(BaseModel):
+    id: int
+    subtopic_slug: str
+    subtopic_title: str
+    topic_slug: str
+    enemy: PTEnemy
+    fighter: PTFighter
+    round_plan: list[str]
+    round_index: int
+    rounds: int
+    hearts: int
+    max_hearts: int
+    shield: bool
+    refight: bool
+    problem: Optional[PTRoundProblem] = None
+    round_submits: int
+    round_best_pct: int
+    extra_time_s: int
+    round_started_at: Optional[datetime] = None
+    retreats: int
+    defeated: bool
+    defeated_at: Optional[datetime] = None
+    # The round has no problem yet: ask Kojo (POST .../kojo-problem).
+    needs_kojo_problem: bool = False
+    # Few unseen real problems remain: fetch a spare Kojo problem in the background.
+    prefetch_kojo: bool = False
+    helpers: dict[str, int] = Field(default_factory=dict)
+
+
+class PTFightSubmitRequest(BaseModel):
+    # The client's run of the full tests. The server decides hearts, rounds and XP.
+    accepted: bool
+    cases_passed: int = Field(0, ge=0, le=10000)
+    cases_total: int = Field(0, ge=0, le=10000)
+    seconds: int = _SECONDS
+    tz_offset_minutes: int = _TZ
+
+
+class PTFightSubmitResponse(BaseModel):
+    # hit: wrong Submit, a heart lost (or the shield took it) | retreat: hearts ran
+    # out, new problem | round_won | defeated: the last round, the enemy is beaten
+    result: Literal["hit", "retreat", "round_won", "defeated"]
+    damage_pct: int
+    hearts_lost: int
+    shield_used: bool = False
+    over_time: bool = False
+    rewards: PTRewardsOut
+    rematch: Optional[PTRedoOut] = None
+    next_subtopic_opened: Optional[str] = None
+    gate_opened: bool = False
+    fight: PTFightOut
+
+
+class PTKojoProblemRequest(BaseModel):
+    # True: a spare for later (the round already has a problem).
+    prefetch: bool = False
+
+
+class PTKojoProblemOut(BaseModel):
+    difficulty: str
+    problem: LCGeneratedCustomProblem
+
+
+class PTKojoAcceptRequest(BaseModel):
+    difficulty: Literal["Easy", "Medium", "Hard"]
+    problem: LCGeneratedCustomProblem
+    # The browser self-check outcome (lib/verifyGeneratedProblem.ts). Failed ones are
+    # never posted.
+    status: Literal["passed", "trimmed"]
+
+
+class PTHelperUseRequest(BaseModel):
+    fight_id: Optional[int] = None
+    redo_id: Optional[int] = None
+    gate_attempt_id: Optional[int] = None
+
+
+class PTHelperUseResponse(BaseModel):
+    key: str
+    left: int
+    fight: Optional[PTFightOut] = None
+    redo: Optional[PTRedoOut] = None
+
+
+class PTCatalogEntry(BaseModel):
+    key: str
+    name: str
+    kind: str  # helper | cosmetic | character
+    description: str
+    sprite: Optional[str] = None
+    slot: Optional[str] = None
+    unlock: str
+    unlocked: bool
+    equipped: bool = False
+    count: int = 0
+
+
+class PTPlayerOut(BaseModel):
+    level: int
+    xp: int
+    level_start_xp: int
+    next_level_xp: int
+    rounds_won: int
+    first_try_wins: int
+    first_try_rate: float
+    character_key: str
+    helper_cap: int
+    helpers: dict[str, int]
+    catalog: list[PTCatalogEntry]
+
+
+class PTEquipRequest(BaseModel):
+    equipped: bool = True
+
+
+class PTRoundWriteupResponse(BaseModel):
+    # Null when Kojo could not grade it (no bonus then, the round stays won).
+    grade: Optional["PTWriteupGrade"] = None
+    rewards: PTRewardsOut

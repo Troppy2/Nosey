@@ -3250,3 +3250,85 @@ export async function postTrailRedoResult(
 ): Promise<{ passed: boolean; retired: boolean; redo: import("./types").PTRedo | null }> {
   return request(`/pattern-trails/redos/${redoId}/result`, { method: "POST", body: JSON.stringify(body) });
 }
+
+// ── Pattern Trails fights (RPG). One call per action; the server owns the rules. ──
+
+export async function startTrailFight(subtopicSlug: string): Promise<import("./types").PTFight> {
+  return request<import("./types").PTFight>(`/pattern-trails/subtopics/${encodeURIComponent(subtopicSlug)}/fight`, {
+    method: "POST",
+  });
+}
+
+export async function fetchTrailFight(fightId: number): Promise<import("./types").PTFight> {
+  return request<import("./types").PTFight>(`/pattern-trails/fights/${fightId}`);
+}
+
+export async function submitTrailFight(
+  fightId: number,
+  body: { accepted: boolean; cases_passed: number; cases_total: number; seconds: number },
+): Promise<import("./types").PTFightSubmitResult> {
+  return request<import("./types").PTFightSubmitResult>(`/pattern-trails/fights/${fightId}/submit`, {
+    method: "POST",
+    body: JSON.stringify({ ...body, tz_offset_minutes: new Date().getTimezoneOffset() }),
+  });
+}
+
+/** One Kojo call: a new problem in the path's pattern. Nothing is saved until accepted. */
+export async function requestTrailKojoProblem(fightId: number, prefetch = false): Promise<import("./types").PTKojoProblem> {
+  return request<import("./types").PTKojoProblem>(`/pattern-trails/fights/${fightId}/kojo-problem`, {
+    method: "POST",
+    body: JSON.stringify({ prefetch }),
+  });
+}
+
+export async function acceptTrailKojoProblem(
+  fightId: number,
+  body: { difficulty: string; problem: import("./types").LCGeneratedCustomProblem; status: "passed" | "trimmed" },
+): Promise<import("./types").PTFight> {
+  return request<import("./types").PTFight>(`/pattern-trails/fights/${fightId}/kojo-problem/accept`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export async function reuseTrailRealProblem(fightId: number): Promise<import("./types").PTFight> {
+  return request<import("./types").PTFight>(`/pattern-trails/fights/${fightId}/reuse`, { method: "POST" });
+}
+
+export async function postTrailRoundWriteup(
+  fightId: number,
+  roundIndex: number,
+  body: { code: string; approach: string; how_it_works: string; complexity: string; thought_process: string },
+): Promise<import("./types").PTRoundWriteupResponse> {
+  return request<import("./types").PTRoundWriteupResponse>(`/pattern-trails/fights/${fightId}/rounds/${roundIndex}/writeup`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export async function fetchTrailPlayer(): Promise<import("./types").PTPlayer> {
+  return request<import("./types").PTPlayer>("/pattern-trails/player");
+}
+
+export async function spendTrailHelper(
+  key: string,
+  target: { fight_id?: number; redo_id?: number },
+): Promise<import("./types").PTHelperUse> {
+  return request<import("./types").PTHelperUse>(`/pattern-trails/helpers/${encodeURIComponent(key)}/use`, {
+    method: "POST",
+    body: JSON.stringify(target),
+  });
+}
+
+export async function equipTrailCosmetic(key: string, equipped: boolean): Promise<import("./types").PTPlayer> {
+  return request<import("./types").PTPlayer>(`/pattern-trails/cosmetics/${encodeURIComponent(key)}/equip`, {
+    method: "POST",
+    body: JSON.stringify({ equipped }),
+  });
+}
+
+export async function selectTrailCharacter(key: string): Promise<import("./types").PTPlayer> {
+  return request<import("./types").PTPlayer>(`/pattern-trails/characters/${encodeURIComponent(key)}/select`, {
+    method: "POST",
+  });
+}

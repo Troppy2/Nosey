@@ -121,3 +121,19 @@ def fight_pool(path: dict[str, Any]) -> dict[str, list[str]]:
 
 def pattern_of(path: dict[str, Any]) -> str:
     return path.get("gate_pattern") or path["slug"]
+
+
+# Each topic's boss (the gate), by key.
+BOSSES: dict[str, str] = {t["boss"]["key"]: t["boss"]["name"] for t in ALL_TOPICS}
+
+
+def enemy_info(key: Optional[str], *, boss: bool = False) -> tuple[str, str, str]:
+    """(key, name, tier) for a path enemy or a topic boss key; unknown keys fall back
+    to a generic one so a fight never breaks on a content typo."""
+    if boss:
+        if key and key in BOSSES:
+            return key, BOSSES[key], "Boss"
+        return "boss", "Boss", "Boss"
+    if key and key in ENEMIES:
+        return key, ENEMIES[key]["name"], ENEMIES[key]["tier"]
+    return "off-by-one", ENEMIES["off-by-one"]["name"], ENEMIES["off-by-one"]["tier"]

@@ -35,6 +35,7 @@ TOPIC = {
                 "Remove, keep or compact some elements while keeping the order.",
                 "The answer is a length k, with the first k slots filled in.",
             ],
+            "rounds": ["Easy", "Easy", "Easy", "Medium", "Medium"],
             "pool": {
                 "Easy": ["remove-element", "remove-duplicates-from-sorted-array", "duplicate-zeros",
                          "apply-operations-to-an-array"],
@@ -72,7 +73,8 @@ TOPIC = {
                 "One pass, remembering only the best so far, is enough.",
             ],
             "pool": {
-                "Easy": ["maximum-difference-between-increasing-elements", "maximum-ascending-subarray-sum"],
+                "Easy": ["maximum-difference-between-increasing-elements", "maximum-ascending-subarray-sum",
+                         "maximum-value-of-an-ordered-triplet-i"],
                 "Medium": ["best-time-to-buy-and-sell-stock-ii", "maximum-subarray", "maximum-product-subarray",
                            "increasing-triplet-subsequence", "best-sightseeing-pair", "maximum-sum-circular-subarray"],
                 "Hard": ["best-time-to-buy-and-sell-stock-iii", "best-time-to-buy-and-sell-stock-iv"],
@@ -92,7 +94,7 @@ TOPIC = {
             "pool": {
                 "Easy": ["valid-palindrome", "squares-of-a-sorted-array", "two-sum-iv-input-is-a-bst"],
                 "Medium": ["3sum", "4sum", "3sum-closest", "container-with-most-water", "boats-to-save-people"],
-                "Hard": ["trapping-rain-water"],
+                "Hard": ["trapping-rain-water", "find-k-th-smallest-pair-distance"],
             },
         },
         {
@@ -110,7 +112,7 @@ TOPIC = {
                          "merge-strings-alternately", "minimum-common-value"],
                 "Medium": ["interval-list-intersections", "compare-version-numbers",
                            "longest-word-in-dictionary-through-deleting"],
-                "Hard": ["median-of-two-sorted-arrays"],
+                "Hard": ["median-of-two-sorted-arrays", "get-the-maximum-score"],
             },
         },
     ],

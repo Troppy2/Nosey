@@ -20,7 +20,7 @@ TOPIC = {
                          "baseball-game", "make-the-string-great"],
                 "Medium": ["asteroid-collision", "evaluate-reverse-polish-notation", "min-stack",
                            "minimum-remove-to-make-valid-parentheses", "removing-stars-from-a-string"],
-                "Hard": ["longest-valid-parentheses"],
+                "Hard": ["longest-valid-parentheses", "parse-lisp-expression"],
             },
         },
         {
@@ -33,6 +33,7 @@ TOPIC = {
                 "For each element, the next (or previous) greater or smaller one.",
                 "Spans, widths or areas bounded by the nearest smaller value.",
             ],
+            "rounds": ["Easy", "Medium", "Medium", "Medium", "Hard"],
             "pool": {
                 "Easy": ["next-greater-element-i", "final-prices-with-a-special-discount-in-a-shop"],
                 "Medium": ["next-greater-element-ii", "online-stock-span", "remove-k-digits",

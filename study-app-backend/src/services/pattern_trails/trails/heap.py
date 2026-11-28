@@ -53,7 +53,8 @@ TOPIC = {
             "rounds": ["Medium", "Medium", "Hard"],
             "pool": {
                 "Easy": [],
-                "Medium": ["process-tasks-using-servers", "maximum-subsequence-score"],
+                "Medium": ["process-tasks-using-servers", "maximum-subsequence-score",
+                           "the-number-of-the-smallest-unoccupied-chair"],
                 "Hard": ["sliding-window-median", "minimum-number-of-refueling-stops"],
             },
         },

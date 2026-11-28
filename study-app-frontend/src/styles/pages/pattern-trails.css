@@ -1387,3 +1387,6 @@ a.pt-gate-row.is-cleared:hover {
 .shell.shell--full {
   grid-template-columns: minmax(0, 1fr);
 }
+
+/* RPG: the level chip sits beside the solved count. */
+.pt-map-badges { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
