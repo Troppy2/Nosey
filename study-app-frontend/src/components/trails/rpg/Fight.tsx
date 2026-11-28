@@ -6,14 +6,28 @@ import { createPortal } from "react-dom";
 import { ChevronLeftIcon } from "../../../icons";
 import { fightClock, HELPER_NAMES, hpBlocks, levelProgress, rewardLines, roundLabel, roundsLeft } from "../../../lib/trailFight";
 import type { PTFight, PTFightSubmitResult, PTPlayerSummary } from "../../../lib/types";
-import { PixelSprite, hasSprite } from "./PixelSprite";
+import { PixelSprite, hasSprite, type SpriteLayer } from "./PixelSprite";
+import { ANCHORS } from "./sprites";
 
-/** The fighter's drawing with its equipped cosmetics layered on the same grid. */
-export function fighterLayers(sprite: string | null | undefined, gear: readonly string[] = []): string[] {
+/** The fighter's drawing with anchored cosmetics placed at its anchor points. */
+export function fighterLayers(
+  sprite: string | null | undefined,
+  gear: readonly string[] = [],
+): SpriteLayer[] {
   const base = hasSprite(sprite) ? sprite : "kojo";
-  if (gear.includes("straw-hat") && base === "kojo") return ["kojo-tall", "straw-hat-worn"];
-  // Cosmetics drawn for the Kojo grid sit at its anchors; other bodies get them in v3.
-  return base === "kojo" ? [base, ...gear.filter((g) => g === "scarf" || g === "beanie")] : [base];
+  const anchor = ANCHORS[base];
+  if (!anchor) return [{ name: base, x: 0, y: 0 }];
+  const layers: SpriteLayer[] = [{ name: base, x: 0, y: 0 }];
+  for (const item of gear) {
+    if (item === "beanie") {
+      layers.push({ name: "beanie-piece", x: anchor.head[0], y: anchor.head[1] });
+    } else if (item === "scarf") {
+      layers.push({ name: "scarf-piece", x: anchor.neck[0], y: anchor.neck[1] });
+    } else if (item === "straw-hat") {
+      layers.push({ name: "straw-hat-piece", x: anchor.head[0] - 1, y: anchor.head[1] - 1 });
+    }
+  }
+  return layers;
 }
 
 export function Hearts({ hearts, max, px = 3, flashLost = false }: { hearts: number; max: number; px?: number; flashLost?: boolean }) {

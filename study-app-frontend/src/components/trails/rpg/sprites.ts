@@ -484,3 +484,10 @@ export const SPRITES: Record<string, readonly string[]> = {
     "y................y",
   ],
 };
+
+export const ANCHORS: Record<string, { head: [number, number]; neck: [number, number] }> = {
+  kojo: { head: [9, 0], neck: [8, 4] },
+  pip: { head: [7, 0], neck: [6, 5] },
+  quill: { head: [9, 2], neck: [8, 6] },
+  moss: { head: [10, 4], neck: [9, 6] },
+};

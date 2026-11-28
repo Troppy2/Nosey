@@ -9,20 +9,46 @@ const TONES: Record<string, string> = {
   s: "storm", p: "lilac", P: "violet", o: "pink",
 };
 
+export type SpriteLayer = {
+  name: string;
+  x?: number;
+  y?: number;
+};
+
 type Run = { x: number; y: number; w: number; tone: string };
 
 const cache = new Map<string, { runs: Run[]; cols: number; rows: number }>();
 
-function runsFor(names: readonly string[]) {
-  const id = names.join("+");
+export function computeSpriteLayout(layers: readonly (string | SpriteLayer)[]) {
+  const items: SpriteLayer[] = layers.map((item) =>
+    typeof item === "string" ? { name: item, x: 0, y: 0 } : { name: item.name, x: item.x ?? 0, y: item.y ?? 0 },
+  );
+  const id = items.map((l) => `${l.name}@${l.x},${l.y}`).join("+");
   const hit = cache.get(id);
   if (hit) return hit;
-  const layers = names.map((name) => SPRITES[name]).filter(Boolean);
-  const rows = layers[0]?.length ?? 0;
-  const cols = layers[0]?.[0]?.length ?? 0;
+
+  const valid = items
+    .map((l) => ({ ...l, map: SPRITES[l.name] }))
+    .filter((entry): entry is SpriteLayer & { map: readonly string[] } => !!entry.map && entry.map.length > 0);
+
+  if (valid.length === 0) {
+    const empty = { runs: [], cols: 0, rows: 0 };
+    cache.set(id, empty);
+    return empty;
+  }
+
+  const minX = Math.min(...valid.map((l) => l.x ?? 0));
+  const minY = Math.min(...valid.map((l) => l.y ?? 0));
+  const maxX = Math.max(...valid.map((l) => (l.x ?? 0) + l.map[0].length));
+  const maxY = Math.max(...valid.map((l) => (l.y ?? 0) + l.map.length));
+  const cols = maxX - minX;
+  const rows = maxY - minY;
+
   const runs: Run[] = [];
-  for (const map of layers) {
-    map.forEach((row, y) => {
+  for (const entry of valid) {
+    const ox = (entry.x ?? 0) - minX;
+    const oy = (entry.y ?? 0) - minY;
+    entry.map.forEach((row, y) => {
       let x = 0;
       while (x < row.length) {
         const tone = TONES[row[x]];
@@ -32,11 +58,12 @@ function runsFor(names: readonly string[]) {
         }
         let w = 1;
         while (x + w < row.length && row[x + w] === row[x]) w += 1;
-        runs.push({ x, y, w, tone });
+        runs.push({ x: x + ox, y: y + oy, w, tone });
         x += w;
       }
     });
   }
+
   const out = { runs, cols, rows };
   cache.set(id, out);
   return out;
@@ -58,14 +85,13 @@ export function PixelSprite({
   className = "",
   label,
 }: {
-  name: string | readonly string[];
+  name: string | readonly (string | SpriteLayer)[];
   px?: number;
   flip?: boolean;
   className?: string;
   label?: string;
 }) {
-  const names = typeof name === "string" ? [name] : name;
-  const { runs, cols, rows } = runsFor(names);
+  const { runs, cols, rows } = computeSpriteLayout(typeof name === "string" ? [name] : name);
   if (!cols) return null;
   const scale = Math.max(1, Math.round(px));
   return (

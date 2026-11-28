@@ -6,6 +6,7 @@ import { TextInput } from "../components/Field";
 import { InlineLoading } from "../components/Loaders";
 import { Skeleton, SkeletonTrailGate } from "../components/Skeletons";
 import { YarnBall } from "../components/trails/YarnBall";
+import { PixelSprite, hasSprite } from "../components/trails/rpg/PixelSprite";
 import { usePageTour } from "../components/tours/usePageTour";
 import { AlertIcon, CheckCircleIcon, ChevronLeftIcon, CrossCircleIcon, SummitIcon } from "../icons";
 import { fetchTrailGateAttempt, fetchTrailGateProblem, fetchTrailMap, pickTrailGate, startTrailGate } from "../lib/api";
@@ -26,8 +27,9 @@ import {
   statementParagraphs,
   withoutFollowUp,
 } from "../lib/trailGate";
+import { rewardLines } from "../lib/trailFight";
 import { dueIn, formatMinutes } from "../lib/trailView";
-import type { PTGateAttempt, PTGateItem, PTGateProblem, PTGateState } from "../lib/types";
+import type { PTEnemy, PTGateAttempt, PTGateItem, PTGateProblem, PTGateState } from "../lib/types";
 import { useMobileShell } from "../lib/useMobileShell";
 import "../styles/pages/pattern-trails.css";
 
@@ -223,6 +225,29 @@ function GateEnd({ attempt }: { attempt: PTGateAttempt }) {
   );
 }
 
+function BossHeaderCard({ boss, need, correctCount }: { boss: PTEnemy; need: number; correctCount: number }) {
+  const needed = Math.max(0, need - correctCount);
+  return (
+    <div className="ptf pt-gate-boss-card" aria-label={`${boss.name}, Boss`}>
+      {hasSprite(boss.key) ? <PixelSprite name={boss.key} px={3} flip /> : null}
+      <div className="pt-gate-boss-info">
+        <div className="pt-gate-boss-title-row">
+          <span className="pt-gate-boss-name">{boss.name}</span>
+          <span className="pt-gate-boss-badge">Boss</span>
+        </div>
+        <div className="pt-gate-boss-hp-row">
+          <span className="ptf-hp" role="img" aria-label={`${needed} of ${need} needed`}>
+            {Array.from({ length: need }, (_, i) => (
+              <i key={i} className={i < needed ? "" : "is-gone"} />
+            ))}
+          </span>
+          <span className="ptf-num">{needed}</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function PatternTrailGate() {
   const { topicSlug = "" } = useParams();
   const [params, setParams] = useSearchParams();
@@ -342,6 +367,10 @@ export default function PatternTrailGate() {
       const res = await pickTrailGate(attempt.attempt_id, { item_id: id, picked_key: picked, reason: text });
       setReasons((m) => ({ ...m, [id]: text }));
       setAttempt(res.attempt);
+      if (res.rewards) {
+        const lines = rewardLines(res.rewards);
+        toast.success(`+${res.rewards.xp} XP`, lines.length ? lines.join(", ") : undefined);
+      }
       setAnnounce(
         res.correct
           ? `Right, ${res.right_pattern.title}. ${progressLine(res.attempt)}.`
@@ -371,6 +400,9 @@ export default function PatternTrailGate() {
           <h1>{title} gate</h1>
           <p className="muted">Unlabeled problems, mixed with patterns you have walked. Name the technique before you solve.</p>
         </div>
+        {attempt?.boss ? (
+          <BossHeaderCard boss={attempt.boss} need={attempt.need} correctCount={attempt.correct_count} />
+        ) : null}
         {attempt ? (
           <div className="pt-gate-progress">
             <GateDots attempt={attempt} current={turn?.item.id ?? null} />

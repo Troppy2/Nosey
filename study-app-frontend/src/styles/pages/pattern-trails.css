@@ -1077,6 +1077,48 @@ a.pt-gate-row.is-cleared:hover {
   max-width: 60ch;
   margin: var(--space-1) 0 0;
 }
+.pt-gate-boss-card {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  background: var(--white);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+.pt-gate-boss-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.pt-gate-boss-title-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.pt-gate-boss-name {
+  font-family: var(--ptf-font);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--ink);
+}
+.pt-gate-boss-badge {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent-danger);
+  background: var(--accent-danger-tint);
+  border-radius: var(--radius-pill);
+  padding: 1px 6px;
+  line-height: 1.2;
+}
+.pt-gate-boss-hp-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
 .pt-gate-progress {
   display: grid;
   justify-items: end;

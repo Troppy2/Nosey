@@ -283,6 +283,7 @@ class PTGateAttemptOut(BaseModel):
     locked_until: Optional[datetime] = None
     options: list[PTPattern]
     items: list[PTGateItemOut]
+    boss: Optional[PTEnemy] = None
 
 
 class PTGateProblemOut(BaseModel):
