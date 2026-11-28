@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Iterable, Mapping, Optional
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.models.pattern_trail import PTGateAttempt, PTInventory, PTPlayer, PTTopic, PTUnlock, PTXPEvent
@@ -92,11 +92,15 @@ async def add_helpers(
 
 
 async def take_helper(session: AsyncSession, user_id: int, key: str) -> bool:
-    row = (await inventory(session, user_id)).get(key)
-    if row is None or row.count <= 0:
-        return False
-    row.count -= 1
-    return True
+    """Spend one helper. One conditional UPDATE, so two requests racing for the last
+    one cannot both spend it (the database decides, not a read-then-write)."""
+    result = await session.execute(
+        update(PTInventory)
+        .where(PTInventory.user_id == user_id, PTInventory.item_key == key, PTInventory.count > 0)
+        .values(count=PTInventory.count - 1)
+        .execution_options(synchronize_session="fetch")
+    )
+    return result.rowcount == 1
 
 
 async def unlock_rows(session: AsyncSession, user_id: int) -> dict[str, PTUnlock]:
