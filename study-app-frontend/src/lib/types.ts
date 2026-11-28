@@ -1706,6 +1706,7 @@ export type PTGateAttempt = {
   locked_until: string | null;
   options: PTPattern[];
   items: PTGateItem[];
+  boss?: PTEnemy | null;
 };
 
 /** A gate item's statement: no title, slug or tags. */
@@ -1727,6 +1728,7 @@ export type PTPickResponse = {
   /** Null when Kojo could not write one; the pick still counts. */
   kojo_note: string | null;
   attempt: PTGateAttempt;
+  rewards?: PTRewards | null;
 };
 
 export type PTGateSolveResponse = {

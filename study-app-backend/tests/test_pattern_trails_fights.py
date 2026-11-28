@@ -386,6 +386,7 @@ async def _beat_boss(client, db_session_maker) -> dict:
     for slug in ("pa", "pb", "pb-variant"):
         await _win_path(client, slug)
     attempt = (await client.post(f"/pattern-trails/gates/{TOPIC}/start")).json()
+    assert attempt["boss"]["name"]
     keys = [o["key"] for o in attempt["options"]]
     assert keys.count("pb") == 1 and "pb-variant" not in keys  # shared gate pattern, one answer
     async with db_session_maker() as session:

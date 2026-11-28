@@ -892,6 +892,7 @@ class PatternTrailService:
             locked_until=_aware(attempt.locked_until),
             options=options,
             items=items,
+            boss=self._boss(topic),
         )
 
     async def get_attempt(self, session: AsyncSession, user_id: int, attempt_id: int) -> PTGateAttemptOut:
