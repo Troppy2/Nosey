@@ -423,6 +423,31 @@ DP|Edit Distance|Medium|edit-distance|
 DP|Burst Balloons|Hard|burst-balloons|
 DP|Maximum Alternating Subsequence Sum|Medium|maximum-alternating-subsequence-sum|extra
 DP|Integer Break|Medium|integer-break|extra
+DP|Fibonacci Number|Easy|fibonacci-number|
+DP|N-th Tribonacci Number|Easy|n-th-tribonacci-number|
+DP|Delete and Earn|Medium|delete-and-earn|
+DP|Count Vowels Permutation|Hard|count-vowels-permutation|
+DP|Student Attendance Record II|Hard|student-attendance-record-ii|
+DP|Pascal's Triangle|Easy|pascals-triangle|
+DP|Pascal's Triangle II|Easy|pascals-triangle-ii|
+DP|Unique Paths II|Medium|unique-paths-ii|
+DP|Minimum Path Sum|Medium|minimum-path-sum|
+DP|Triangle|Medium|triangle|
+DP|Maximal Square|Medium|maximal-square|
+DP|Minimum Falling Path Sum|Medium|minimum-falling-path-sum|
+DP|Dungeon Game|Hard|dungeon-game|
+DP|Cherry Pickup II|Hard|cherry-pickup-ii|
+DP|Ones and Zeroes|Medium|ones-and-zeroes|
+DP|Number of Dice Rolls With Target Sum|Medium|number-of-dice-rolls-with-target-sum|
+DP|Profitable Schemes|Hard|profitable-schemes|
+DP|Tallest Billboard|Hard|tallest-billboard|
+DP|Longest Palindromic Subsequence|Medium|longest-palindromic-subsequence|
+DP|Delete Operation for Two Strings|Medium|delete-operation-for-two-strings|
+DP|Uncrossed Lines|Medium|uncrossed-lines|
+DP|Minimum ASCII Delete Sum for Two Strings|Medium|minimum-ascii-delete-sum-for-two-strings|
+DP|Shortest Common Supersequence|Hard|shortest-common-supersequence|
+DP|Minimum Cost For Tickets|Medium|minimum-cost-for-tickets|
+DP|Cherry Pickup|Hard|cherry-pickup|
 Backtracking|Subsets|Medium|subsets|
 Backtracking|Combination Sum|Medium|combination-sum|
 Backtracking|Combination Sum II|Medium|combination-sum-ii|
@@ -433,6 +458,22 @@ Backtracking|Word Search|Medium|word-search|
 Backtracking|Palindrome Partitioning|Medium|palindrome-partitioning|
 Backtracking|N-Queens|Hard|n-queens|
 Backtracking|Restore IP Addresses|Medium|restore-ip-addresses|
+Backtracking|Binary Watch|Easy|binary-watch|
+Backtracking|Sum of All Subset XOR Totals|Easy|sum-of-all-subset-xor-totals|
+Backtracking|Combinations|Medium|combinations|
+Backtracking|Combination Sum III|Medium|combination-sum-iii|
+Backtracking|Maximum Score Words Formed by Letters|Hard|maximum-score-words-formed-by-letters|
+Backtracking|Permutations II|Medium|permutations-ii|
+Backtracking|Letter Tile Possibilities|Medium|letter-tile-possibilities|
+Backtracking|N-Queens II|Hard|n-queens-ii|
+Backtracking|Sudoku Solver|Hard|sudoku-solver|
+Backtracking|Split a String Into the Max Number of Unique Substrings|Medium|split-a-string-into-the-max-number-of-unique-substrings|
+Backtracking|Partition to K Equal Sum Subsets|Medium|partition-to-k-equal-sum-subsets|
+Backtracking|Matchsticks to Square|Medium|matchsticks-to-square|
+Backtracking|Word Break II|Hard|word-break-ii|
+Backtracking|Letter Case Permutation|Medium|letter-case-permutation|
+Backtracking|Beautiful Arrangement|Medium|beautiful-arrangement|
+Backtracking|Split Array into Fibonacci Sequence|Medium|split-array-into-fibonacci-sequence|
 Graph|Number of Islands|Medium|number-of-islands|
 Graph|Max Area of Island|Medium|max-area-of-island|
 Graph|Clone Graph|Medium|clone-graph|
@@ -521,8 +562,41 @@ Design|Design Twitter|Medium|design-twitter|
 Design|Design Circular Queue|Medium|design-circular-queue|
 Design|Seat Reservation Manager|Medium|seat-reservation-manager|
 Design|Time Based Key-Value Store|Medium|time-based-key-value-store|
+Design|Design HashMap|Easy|design-hashmap|
+Design|Design HashSet|Easy|design-hashset|
+Design|Design Parking System|Easy|design-parking-system|
+Design|Snapshot Array|Medium|snapshot-array|
+Design|Design a Number Container System|Medium|design-a-number-container-system|
+Design|Design Authentication Manager|Medium|design-authentication-manager|
+Design|Design Browser History|Medium|design-browser-history|
+Design|Design Linked List|Medium|design-linked-list|
+Design|Implement Queue using Stacks|Easy|implement-queue-using-stacks|
+Design|Implement Stack using Queues|Easy|implement-stack-using-queues|
+Design|Design an Ordered Stream|Easy|design-an-ordered-stream|
+Design|Design Front Middle Back Queue|Medium|design-front-middle-back-queue|
+Design|Design a Stack With Increment Operation|Medium|design-a-stack-with-increment-operation|
+Design|Dinner Plate Stacks|Hard|dinner-plate-stacks|
+Design|Design Underground System|Medium|design-underground-system|
+Design|Stock Price Fluctuation|Medium|stock-price-fluctuation|
+Design|Design Circular Deque|Medium|design-circular-deque|
 Advanced|Implement Trie (Prefix Tree)|Medium|implement-trie-prefix-tree|
 Advanced|Word Search II|Hard|word-search-ii|
+Advanced|Replace Words|Medium|replace-words|
+Advanced|Map Sum Pairs|Medium|map-sum-pairs|
+Advanced|Longest Word in Dictionary|Medium|longest-word-in-dictionary|
+Advanced|Search Suggestions System|Medium|search-suggestions-system|
+Advanced|Palindrome Pairs|Hard|palindrome-pairs|
+Advanced|Stream of Characters|Hard|stream-of-characters|
+Advanced|Queries on a Permutation With Key|Medium|queries-on-a-permutation-with-key|
+Advanced|Count Number of Teams|Medium|count-number-of-teams|
+Advanced|Count of Smaller Numbers After Self|Hard|count-of-smaller-numbers-after-self|
+Advanced|Reverse Pairs|Hard|reverse-pairs|
+Advanced|Create Sorted Array through Instructions|Hard|create-sorted-array-through-instructions|
+Advanced|Range Sum Query - Mutable|Medium|range-sum-query-mutable|
+Advanced|Implement Magic Dictionary|Medium|implement-magic-dictionary|
+Advanced|Short Encoding of Words|Medium|short-encoding-of-words|
+Advanced|Count of Range Sum|Hard|count-of-range-sum|
+Advanced|Number of Pairs Satisfying Inequality|Hard|number-of-pairs-satisfying-inequality|
 Math|Rotate Image|Medium|rotate-image|
 Math|Spiral Matrix|Medium|spiral-matrix|
 Math|Set Matrix Zeroes|Medium|set-matrix-zeroes|

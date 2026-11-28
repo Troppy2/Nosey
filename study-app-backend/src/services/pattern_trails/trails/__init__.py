@@ -39,9 +39,13 @@ from collections import Counter
 from typing import Any, Optional
 
 from . import (
+    advanced,
     arrays,
+    backtracking,
     binary_search,
     bit_manipulation,
+    design,
+    dp,
     graph,
     hash_table,
     heap,
@@ -82,7 +86,7 @@ ENEMIES: dict[str, dict[str, str]] = {
     "squeeze-toad": {"name": "Squeeze Toad", "tier": "Medium"},
 }
 
-# Map order: foundations first, graphs last.
+# Map order: foundations first, then graphs; the later lands (2026-11-28) follow.
 ALL_TOPICS: list[dict[str, Any]] = [
     arrays.TOPIC,
     strings.TOPIC,
@@ -97,6 +101,10 @@ ALL_TOPICS: list[dict[str, Any]] = [
     math_matrix.TOPIC,
     bit_manipulation.TOPIC,
     graph.TOPIC,
+    backtracking.TOPIC,
+    dp.TOPIC,
+    design.TOPIC,
+    advanced.TOPIC,
 ]
 
 
