@@ -436,11 +436,14 @@ async def test_catalog_hides_unapproved_and_locks_cosmetics(client) -> None:
     player = (await client.get("/pattern-trails/player")).json()
     keys = {e["key"] for e in player["catalog"]}
     assert {"kojo", "extra-time", "red-scarf", "legendary-straw-hat"} <= keys
-    assert not {"pip", "quill", "moss", "night-palette"} & keys  # art not approved yet
+    assert "night-palette" not in keys  # art not approved yet
+    pip = next(e for e in player["catalog"] if e["key"] == "pip")
+    assert pip["unlocked"] is False and pip["unlock"] == "Beat the arrays boss"
     assert player["character_key"] == "kojo" and player["level"] == 1
     res = await client.post("/pattern-trails/cosmetics/red-scarf/equip", json={"equipped": True})
     assert res.status_code == 409 and "Level 4" in res.json()["detail"]
-    assert (await client.post("/pattern-trails/characters/pip/select")).status_code == 404
+    res = await client.post("/pattern-trails/characters/pip/select")
+    assert res.status_code == 409 and "arrays boss" in res.json()["detail"]
     assert (await client.post("/pattern-trails/characters/kojo/select")).status_code == 200
 
 
