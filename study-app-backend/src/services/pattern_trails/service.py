@@ -15,7 +15,7 @@ from typing import Optional
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.models.lc_sync import LCActivityDate, LCProgress
+from src.models.lc_sync import LCActivityDate, LCLecture, LCProgress
 from src.models.pattern_trail import (
     PTFight,
     PTGateAnswer,
@@ -55,7 +55,7 @@ from src.schemas.pattern_trails_schema import (
 )
 from src.services import lc_catalog
 from src.services.pattern_trails import rpg_player, rpg_rules, rules
-from src.services.pattern_trails.trails import enemy_info
+from src.services.pattern_trails.trails import enemy_info, lesson_lecture
 from src.utils.exceptions import ResourceNotFoundException, StudyAppException
 
 
@@ -125,6 +125,8 @@ class _Content:
     step_by_id: dict[int, PTStep]
     # RPG: each path's real problem pool. A path with a pool is fought, not stepped.
     problems_by_subtopic: dict[int, list[PTPathProblem]] = field(default_factory=dict)
+    # Lecture slugs that exist (lc_lectures), so a lesson links only a video that plays.
+    lectures: set[str] = field(default_factory=set)
 
     def fought(self, sub_id: int) -> bool:
         return bool(self.problems_by_subtopic.get(sub_id))
@@ -173,6 +175,7 @@ class PatternTrailService:
             topic_by_id={topic.id: topic for topic in topics},
             step_by_id={step.id: step for step in steps},
             problems_by_subtopic=by_problem,
+            lectures=set((await session.execute(select(LCLecture.slug))).scalars().all()),
         )
 
     async def _progress(self, session: AsyncSession, user_id: int, content: _Content) -> _Progress:
@@ -313,7 +316,7 @@ class PatternTrailService:
             template_code=sub.template_code,
             open=is_open,
             locked_reason=None if is_open else f"Finish {siblings[index - 1].title} first",
-            lesson=PTLesson(lecture_slug=sub.lecture_slug, watched=watched, watched_at=_aware(lesson.watched_at) if lesson else None),
+            lesson=PTLesson(lecture_slug=lesson_lecture(sub.lecture_slug, content.lectures), watched=watched, watched_at=_aware(lesson.watched_at) if lesson else None),
             steps=steps_out,
             finished=progress.finished[sub.id],
             solved_count=sum(1 for state in states if state == rules.PASSED),

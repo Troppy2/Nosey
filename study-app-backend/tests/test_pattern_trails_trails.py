@@ -13,9 +13,11 @@ from src.services.pattern_trails.trails import (
     DIFFICULTIES,
     ENEMIES,
     GENERIC_ENEMIES,
+    RELATED_LECTURES,
     UNGRADABLE,
     enemy_for,
     fight_pool,
+    lesson_lecture,
     pattern_of,
     rounds_for,
 )
@@ -113,3 +115,22 @@ def test_sliding_window_paths_have_themed_enemies_others_stay_generic():
             assert enemy_for(path) == expected_themed[slug]
         else:
             assert enemy_for(path) in GENERIC_ENEMIES
+
+
+def test_related_lectures_are_curated_and_never_solve_a_round():
+    from src.services.lecture_service import CATALOG_BY_SLUG
+
+    lectures = {path["lecture"]: path for _, path in PATHS}
+    for own, related in RELATED_LECTURES.items():
+        assert own in lectures, f"{own} is no path's lecture"
+        assert related in CATALOG_BY_SLUG, f"{related} is not a curated lecture"
+        pool = {s for slugs in lectures[own]["pool"].values() for s in slugs}
+        assert CATALOG_BY_SLUG[related].problem_slug not in pool, f"{related} solves a round of {own}"
+
+
+def test_lesson_lecture_prefers_own_then_related():
+    assert lesson_lecture("grid-bfs", {"grid-bfs", "grid-dfs-bfs"}) == "grid-bfs"
+    assert lesson_lecture("grid-bfs", {"grid-dfs-bfs"}) == "grid-dfs-bfs"
+    assert lesson_lecture("grid-bfs", set()) is None
+    assert lesson_lecture("cursor-parsing", set()) is None
+    assert lesson_lecture(None, {"x"}) is None

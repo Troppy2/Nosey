@@ -129,6 +129,30 @@ def pattern_of(path: dict[str, Any]) -> str:
     return path.get("gate_pattern") or path["slug"]
 
 
+# A path whose own lecture is not recorded yet plays a related curated lecture
+# (lecture_service.CATALOG) instead of falling back to notes. Only where that lecture's
+# worked problem is not one of the path's round problems (a test checks), so the video
+# never solves a fight round. The path's own lecture wins as soon as it exists.
+RELATED_LECTURES: dict[str, str] = {
+    "reverse-in-place": "two-pointers-opposite",
+    "two-pointers-with-a-gap": "fast-slow-pointers",
+    "sliding-window-shortest-valid-window": "sliding-window-variable",
+    "xor-pairing-find-the-missing-number": "bit-tricks",
+    "grid-bfs": "grid-dfs-bfs",
+    "union-find-quick-union": "union-find",
+    "union-find-path-compression": "union-find",
+}
+
+
+def lesson_lecture(own: Optional[str], recorded: set[str]) -> Optional[str]:
+    """The lecture a path's lesson plays: its own once recorded, else a recorded related
+    one, else None (the lesson shows Kojo's notes, with no failed video fetch)."""
+    if not own or own in recorded:
+        return own if own in recorded else None
+    related = RELATED_LECTURES.get(own)
+    return related if related in recorded else None
+
+
 # Each topic's boss (the gate), by key.
 BOSSES: dict[str, str] = {t["boss"]["key"]: t["boss"]["name"] for t in ALL_TOPICS}
 
