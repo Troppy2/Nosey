@@ -624,27 +624,13 @@
 }
 
 /* Kojo's notes (lesson without a video). Size and layout only. */
-.modal-card.pt-notes {
-  display: flex;
-  flex-direction: column;
+/* Kojo's notes: the pixel window of the gear screen (ptf-hud-card), reading text in
+   the app's sans so the notes stay easy to read. */
+.ptf-hud-card.pt-notes {
   width: min(640px, calc(100vw - 32px));
-  max-width: none;
   max-height: min(86dvh, 760px);
-  padding: 0;
-  overflow: hidden;
 }
-.pt-notes-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-4) var(--space-5) var(--space-2);
-}
-.pt-notes-head h2 {
-  margin: 0;
-  font-family: var(--font-serif);
-}
-.pt-notes-head h2:focus {
+.pt-notes .ptf-hud-titlebar h2:focus {
   outline: none;
 }
 .pt-notes-kicker {
@@ -655,12 +641,16 @@
 .pt-notes-body {
   display: grid;
   gap: var(--space-4);
-  padding: 0 var(--space-5) var(--space-4);
+  padding: var(--space-4) var(--space-5);
   overflow: auto;
+  font-family: var(--font-sans);
+  background: var(--white);
 }
 .pt-notes-body h3 {
   margin: 0 0 var(--space-2);
-  font-size: var(--text-base);
+  font-family: var(--ptf-font);
+  font-weight: 600;
+  font-size: var(--text-lg);
 }
 .pt-notes-cues {
   display: grid;
@@ -669,9 +659,10 @@
   padding-left: var(--space-5);
 }
 .pt-notes-foot {
+  display: flex;
   justify-content: flex-end;
-  padding: var(--space-3) var(--space-5) var(--space-4);
-  border-top: 1px solid var(--border);
+  padding: var(--space-2) var(--space-4);
+  border-top: 4px solid var(--ink);
 }
 
 /* ── Map page ──────────────────────────────────────────────────────────── */
@@ -1432,3 +1423,197 @@ a.pt-gate-row.is-cleared:hover {
 
 /* RPG: the level chip sits beside the solved count. */
 .pt-map-badges { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+
+/* ── Pixel look (2026-11-28): the scene is pixel art (lib/pixelBackdrop.ts); frames,
+   stops, signs and panels follow with ink borders, hard shadows, square corners and
+   stepped motion. Fonts come from pt-rpg.css (Pixelify Sans, VT323). ─────────── */
+
+.pt-scene {
+  border: 3px solid var(--ink);
+  border-radius: 0;
+  box-shadow: 6px 6px 0 var(--ink);
+  background: var(--pt-sky);
+}
+.pt-scene-art { image-rendering: pixelated; }
+
+/* Footprints on the walked road: square pixels, not round dots. */
+.pt-trail-steps {
+  stroke-linecap: butt;
+  stroke-width: 8;
+  stroke-dasharray: 8 16;
+}
+
+.pt-stop {
+  border: 3px solid var(--ink);
+  border-radius: 0;
+  box-shadow: 4px 4px 0 var(--ink);
+  font: 400 calc(var(--text-lg) * 1.2) / 1 "VT323", var(--font-mono);
+}
+.pt-stop.is-done {
+  border-color: var(--ink);
+  background: var(--accent-positive);
+}
+.pt-stop.is-current {
+  border-color: var(--ink);
+  background: var(--green-dark);
+}
+.pt-stop.is-locked {
+  background: var(--green-lightest);
+}
+.pt-stop:hover {
+  border-color: var(--ink);
+  background: var(--green-light);
+}
+.pt-stop.is-current:hover,
+.pt-stop.is-done:hover {
+  background: var(--green-dark-mid);
+}
+.pt-stop.is-selected {
+  box-shadow: 4px 4px 0 var(--ink), 0 0 0 4px var(--pt-yarn);
+}
+.pt-stop--land.is-current {
+  border-color: var(--ink);
+}
+.pt-stop--summit {
+  background: var(--white);
+}
+.pt-stop--yarn,
+.pt-stop--yarn.is-done,
+.pt-stop--yarn.is-locked,
+.pt-stop--yarn:hover {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.pt-stop--yarn .pt-stop-glyph {
+  animation: pt-px-hop 1.4s steps(1) infinite;
+}
+.pt-stop-pulse {
+  inset: -9px;
+  border: 3px solid var(--pt-yarn);
+  border-radius: 0;
+  animation: pt-px-pulse 1.2s steps(1) infinite;
+}
+
+.pt-sign {
+  border: 2px solid var(--ink);
+  border-radius: 0;
+  background: var(--white);
+  box-shadow: 3px 3px 0 var(--ink);
+}
+.pt-sign b {
+  font-family: "Pixelify Sans", var(--font-mono);
+  font-weight: 600;
+  font-size: calc(var(--text-xs) * 1.15);
+  font-variant-ligatures: none;
+}
+.pt-sign.is-selected {
+  border-color: var(--ink);
+  background: color-mix(in srgb, var(--pt-yarn) 22%, var(--white));
+}
+
+.pt-kojo .kojo-sprite {
+  animation: pt-px-bob 1.2s steps(1) infinite;
+}
+
+/* Scene art motion: two-frame bobs, blinking sun rays, a flapping flag. */
+.pt-px-bob { animation: pt-px-bob-cell 1.2s steps(1) infinite; }
+.pt-px-bob--slow { animation-duration: 2s; }
+.pt-px-rays { animation: pt-px-blink 1.6s steps(1) infinite; }
+.pt-px-flag { animation: pt-px-bob-cell 0.8s steps(1) infinite; }
+
+@keyframes pt-px-bob { 0%, 49% { translate: 0 0; } 50%, 100% { translate: 0 -3px; } }
+@keyframes pt-px-bob-cell { 0%, 49% { transform: translateY(0); } 50%, 100% { transform: translateY(-8px); } }
+@keyframes pt-px-hop { 0%, 59% { transform: translateY(0); } 60%, 100% { transform: translateY(-8px); } }
+@keyframes pt-px-blink { 0%, 59% { opacity: 1; } 60%, 100% { opacity: 0.35; } }
+@keyframes pt-px-pulse { 0%, 49% { transform: scale(1); opacity: 1; } 50%, 100% { transform: scale(1.15); opacity: 0.5; } }
+
+/* Map page chrome: pixel title, counter and panels. */
+.pt-map-head h1 {
+  font-family: "Pixelify Sans", var(--font-mono);
+  font-weight: 600;
+  font-variant-ligatures: none;
+}
+.pt-count strong {
+  font: 400 calc(var(--text-lg) * 1.5) / 1 "VT323", var(--font-mono);
+}
+.pt-panel {
+  border: 3px solid var(--ink);
+  border-radius: 0;
+  box-shadow: 5px 5px 0 var(--ink);
+}
+.pt-panel h2 {
+  font-family: "Pixelify Sans", var(--font-mono);
+  font-weight: 600;
+  font-variant-ligatures: none;
+}
+.pt-path-row {
+  border: 2px solid var(--ink);
+  border-radius: 0;
+  box-shadow: inset 0 -3px 0 var(--green-light);
+}
+.pt-path-row.is-locked {
+  border-style: dashed;
+  box-shadow: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pt-px-bob,
+  .pt-px-rays,
+  .pt-px-flag,
+  .pt-stop-pulse,
+  .pt-kojo .kojo-sprite,
+  .pt-stop--yarn .pt-stop-glyph {
+    animation: none;
+  }
+}
+
+/* Linear map (2026-11-28): signs above the road stand on tall posts so Kojo can walk
+   under them; the post is a wooden pixel stick down to the stop. */
+.pt-scene--linear.pt-scene--horizontal .pt-sign--above {
+  --pt-gap: calc(var(--pt-node) / 2 + 48px);
+}
+.pt-scene--linear.pt-scene--horizontal .pt-sign--above::after {
+  content: "";
+  position: absolute;
+  left: calc(50% - 2px);
+  top: 100%;
+  width: 4px;
+  height: 44px;
+  margin-top: 2px;
+  background: var(--pt-wood);
+}
+
+/* The long linear map scrolls sideways inside the pixel frame: wheel or drag. */
+.pt-scroller {
+  --pt-scroll-h: 540px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  border: 3px solid var(--ink);
+  box-shadow: 6px 6px 0 var(--ink);
+  background: var(--pt-sky);
+  cursor: grab;
+  overscroll-behavior-x: contain;
+  scrollbar-color: var(--ink) var(--green-light);
+}
+.pt-scroller.is-dragging {
+  cursor: grabbing;
+  user-select: none;
+}
+.pt-scroller .pt-scene {
+  border: 0;
+  box-shadow: none;
+}
+@media (max-width: 1100px) {
+  .pt-scroller {
+    --pt-scroll-h: 480px;
+  }
+}
+
+/* A land still being workshopped: a pixel question mark instead of its icon. */
+.pt-land-mystery {
+  font: 600 26px / 1 "Pixelify Sans", var(--font-mono);
+  color: var(--muted);
+}
+.pt-notes-foot { gap: var(--space-2); }
+.pt-notes-lectures { display: inline-flex; align-items: center; margin-right: auto; text-decoration: none; }

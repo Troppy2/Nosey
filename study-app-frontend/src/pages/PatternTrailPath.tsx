@@ -171,9 +171,7 @@ export default function PatternTrailPath() {
   }
 
   const fought = path.fight != null;
-  const solvedLine = path.fight
-    ? `${path.fight.rounds_won} of ${path.fight.rounds} rounds won`
-    : `${path.solved_count} of ${path.steps.length} solved`;
+  const solvedLine = `${path.solved_count} of ${path.steps.length} solved`;
   const questAction = fought ? null : action();
 
   return (
@@ -181,40 +179,39 @@ export default function PatternTrailPath() {
       <p className="sr-only" aria-live="polite">
         {announce}
       </p>
-      <div className="pt-stage">
-        <header className="pt-hud pt-hud--title" data-tour="pt-path-title">
-          <Link to="/pattern-trails" className="pt-back">
-            <ChevronLeftIcon size={16} /> Pattern trails
-          </Link>
-          <p className="pt-kicker">{path.topic_title}</p>
-          <h1>{path.title}</h1>
-          <p className="muted">
-            {path.fight
-              ? `Beat ${path.fight.enemy.name} to open the next path.`
-              : "Each step is one problem. Pass it and Kojo walks on."}
-          </p>
-        </header>
-        <div className="pt-hud pt-hud--count" aria-label={solvedLine}>
-          <YarnBall size={34} />
-          <div>
-            <strong>{solvedLine}</strong>
-            <span className="muted">{fought ? "Every round won is +1 solved" : "Every step passed is +1"}</span>
+      {fought ? (
+        <FightPanel path={path} onWatchLesson={() => setLessonOpen(true)} />
+      ) : (
+        <div className="pt-stage">
+          <header className="pt-hud pt-hud--title" data-tour="pt-path-title">
+            <Link to="/pattern-trails" className="pt-back">
+              <ChevronLeftIcon size={16} /> Pattern trails
+            </Link>
+            <p className="pt-kicker">{path.topic_title}</p>
+            <h1>{path.title}</h1>
+            <p className="muted">Each step is one problem. Pass it and Kojo walks on.</p>
+          </header>
+          <div className="pt-hud pt-hud--count" aria-label={solvedLine}>
+            <YarnBall size={34} />
+            <div>
+              <strong>{solvedLine}</strong>
+              <span className="muted">Every step passed is +1</span>
+            </div>
           </div>
+          <TrailScene
+            stops={sceneStops(stops)}
+            orientation={mobile ? "vertical" : "horizontal"}
+            variant="path"
+            selected={active}
+            onSelect={setSelected}
+            kojoAt={kojoAt}
+            walkFrom={walk?.from ?? null}
+            onWalkEnd={onWalkEnd}
+            floatLabel={walk?.float ?? null}
+            label={`${path.title} path. Kojo is at ${stops[kojoAt]?.short ?? "the start"}.`}
+          />
         </div>
-        <TrailScene
-          stops={sceneStops(stops)}
-          orientation={mobile ? "vertical" : "horizontal"}
-          variant="path"
-          selected={active}
-          onSelect={setSelected}
-          kojoAt={kojoAt}
-          walkFrom={walk?.from ?? null}
-          onWalkEnd={onWalkEnd}
-          floatLabel={walk?.float ?? null}
-          label={`${path.title} path. Kojo is at ${stops[kojoAt]?.short ?? "the start"}.`}
-        />
-      </div>
-      {fought ? <FightPanel path={path} onWatchLesson={() => setLessonOpen(true)} /> : null}
+      )}
       {stop && !fought ? (
         <section className={`pt-quest is-${stop.state}`} aria-labelledby="pt-quest-title" data-tour="pt-quest">
           <div className="pt-quest-head">

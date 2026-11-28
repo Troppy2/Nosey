@@ -19,10 +19,17 @@ export type TrailLayout = {
   /** Cumulative arc length at each point (0 at the first, `total` at the last). */
   lengths: number[];
   total: number;
+  /** One straight-ish road (the map) instead of the high/low zigzag. */
+  linear: boolean;
 };
 
 /** Scene sizes per orientation. Vertical grows with the number of stops. */
 export const HORIZONTAL = { width: 1000, height: 560, marginX: 80, high: 300, low: 430 } as const;
+/** Height of the linear road on a wide scene. */
+const LINEAR_Y = 300;
+const LINEAR_HEIGHT = 500;
+/** Road between two stops on the linear map; the scene grows to fit and scrolls. */
+export const LINEAR_GAP = 170;
 export const VERTICAL = { width: 400, gap: 150, padTop: 150, padBottom: 110, left: 120, right: 280 } as const;
 
 function round(n: number) {
@@ -33,20 +40,28 @@ function round(n: number) {
  * Stops along a gently winding trail: left to right on wide screens (alternating
  * high and low), bottom to top on phones (alternating left and right).
  */
-export function trailLayout(count: number, orientation: Orientation, marginX: number = HORIZONTAL.marginX): TrailLayout {
+export function trailLayout(
+  count: number,
+  orientation: Orientation,
+  marginX: number = HORIZONTAL.marginX,
+  linear = false,
+): TrailLayout {
   const n = Math.max(count, 1);
   let width: number;
   let height: number;
   const points: Point[] = [];
   if (orientation === "horizontal") {
-    width = HORIZONTAL.width;
-    height = HORIZONTAL.height;
+    width = linear ? Math.max(HORIZONTAL.width, marginX * 2 + LINEAR_GAP * (n - 1)) : HORIZONTAL.width;
+    height = linear ? LINEAR_HEIGHT : HORIZONTAL.height;
     const span = width - marginX * 2;
     for (let i = 0; i < n; i++) {
       const x = n === 1 ? width / 2 : marginX + (span * i) / (n - 1);
       // The trail starts low and climbs a little toward the finish.
       const climb = n === 1 ? 0 : (i / (n - 1)) * 70;
-      const y = (i % 2 === 0 ? HORIZONTAL.low : HORIZONTAL.high) - climb;
+      // Linear: one road through the middle with a slow wave, like a single path.
+      const y = linear
+        ? LINEAR_Y + Math.round(Math.sin(i * 1.1) * 10) - climb / 2
+        : (i % 2 === 0 ? HORIZONTAL.low : HORIZONTAL.high) - climb;
       points.push({ x: round(x), y: round(y) });
     }
   } else {
@@ -54,7 +69,7 @@ export function trailLayout(count: number, orientation: Orientation, marginX: nu
     height = VERTICAL.padTop + VERTICAL.padBottom + VERTICAL.gap * (n - 1);
     for (let i = 0; i < n; i++) {
       const y = height - VERTICAL.padBottom - VERTICAL.gap * i;
-      const x = i % 2 === 0 ? VERTICAL.left : VERTICAL.right;
+      const x = linear ? width / 2 + Math.round(Math.sin(i * 1.1) * 26) : i % 2 === 0 ? VERTICAL.left : VERTICAL.right;
       points.push({ x, y });
     }
   }
@@ -74,7 +89,7 @@ export function trailLayout(count: number, orientation: Orientation, marginX: nu
     segments.map((s) => ` C${s.c1.x} ${s.c1.y} ${s.c2.x} ${s.c2.y} ${s.p1.x} ${s.p1.y}`).join("");
   const lengths = [0];
   for (const s of segments) lengths.push(lengths[lengths.length - 1] + segmentLength(s));
-  return { orientation, width, height, points, segments, d, lengths, total: lengths[lengths.length - 1] };
+  return { orientation, width, height, points, segments, d, lengths, total: lengths[lengths.length - 1], linear };
 }
 
 export function bezierPoint(s: Segment, t: number): Point {
@@ -177,6 +192,11 @@ export function walkDuration(fromIndex: number, toIndex: number): number {
  */
 export function signSide(layout: TrailLayout, index: number): "above" | "below" | "left" | "right" {
   const p = layout.points[index];
+  if (layout.linear) {
+    // A straight road has no bends to hide behind: alternate sides by order.
+    if (layout.orientation === "horizontal") return index % 2 === 0 ? "below" : "above";
+    return index % 2 === 0 ? "right" : "left";
+  }
   if (layout.orientation === "horizontal") return p.y <= HORIZONTAL.high ? "above" : "below";
   return p.x < layout.width / 2 ? "right" : "left";
 }

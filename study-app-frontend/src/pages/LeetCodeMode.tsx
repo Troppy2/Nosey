@@ -2210,7 +2210,10 @@ export default function LeetCodeMode() {
   const fightPrefetched = useRef("");
   const fightCode = useRef("");
   const mobileShell = useMobileShell();
-  const [view, setView] = useState<View>(() => (initialLecture ? { type: "lectures" } : loadSavedView()));
+  // ?lecture=<slug> opens that lecture; ?view=lectures opens the library (Pattern Trails notes link here).
+  const [view, setView] = useState<View>(() =>
+    initialLecture || new URLSearchParams(window.location.search).get("view") === "lectures" ? { type: "lectures" } : loadSavedView(),
+  );
   const lectureOrigin = useRef(false);
   useEffect(() => {
     if (view.type !== "problem") lectureOrigin.current = false;
