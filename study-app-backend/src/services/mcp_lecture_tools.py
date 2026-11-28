@@ -14,6 +14,7 @@ from sqlalchemy import select
 
 from src.config import settings
 from src.models.lc_sync import LCLecture, LCLectureRequest
+from src.models.pattern_trail import PTPathProblem, PTSubtopic
 from src.services import lc_catalog
 from src.services.lecture_service import (
     CATALOG,
@@ -182,6 +183,27 @@ class CreateLectureArgs(LectureContent):
     problem_slug: Optional[str] = Field(default=None, max_length=200,
                                         description="Built-in KojoCode problem worked in chapter 4 (new topics).")
     request_id: Optional[int] = Field(default=None, description="The request this fulfills (marks it done).")
+    trail_path: Optional[str] = Field(
+        default=None, max_length=120,
+        description="A Pattern Trails path slug (list_trails). The path's lesson then plays this lecture.",
+    )
+
+
+async def _trail_path(ctx: McpContext, path_slug: str, worked_problem: str) -> PTSubtopic:
+    """The path to link, refused when the lecture's worked problem is one of the path's
+    fight rounds (the video would hand over a round's solution)."""
+    sub = (await ctx.session.execute(select(PTSubtopic).where(PTSubtopic.slug == path_slug))).scalar_one_or_none()
+    if sub is None:
+        raise ToolInputError(f"no trail path {path_slug!r} (list_trails shows the paths).")
+    rounds = set(
+        (await ctx.session.execute(select(PTPathProblem.problem_slug).where(PTPathProblem.subtopic_id == sub.id)))
+        .scalars().all()
+    )
+    if worked_problem in rounds:
+        raise ToolInputError(
+            f"{worked_problem!r} is a fight round on {path_slug!r}; work a different problem in chapter 4."
+        )
+    return sub
 
 
 async def _save(ctx: McpContext, row: LCLecture, content: LectureContent, title: str) -> dict[str, Any]:
@@ -212,16 +234,40 @@ async def create_lecture(ctx: McpContext, args: CreateLectureArgs) -> dict[str, 
         raise ToolInputError(f"problem_slug {problem!r} is not a built-in KojoCode problem (list_leetcode_problems).")
     if (await ctx.session.execute(select(LCLecture.id).where(LCLecture.slug == slug))).first():
         raise ToolInputError(f"lecture {slug!r} already exists; use edit_lecture to change it.")
+    sub = await _trail_path(ctx, args.trail_path, problem) if args.trail_path else None
     row = LCLecture(slug=slug, category=category, problem_slug=problem, source=source, author_id=ctx.user.id)
     await _save(ctx, row, args, title)
     ctx.session.add(row)
+    if sub is not None:
+        sub.lecture_slug = slug
     if args.request_id is not None:
         req = await ctx.session.get(LCLectureRequest, args.request_id)
         if req is None:
             raise ToolInputError(f"no request {args.request_id}.")
         req.status, req.lecture_slug = "done", slug
     await ctx.session.commit()
-    return {"slug": slug, "title": title, "url": _lecture_url(slug)}
+    out: dict[str, Any] = {"slug": slug, "title": title, "url": _lecture_url(slug)}
+    if sub is not None:
+        out["trail_path"] = sub.slug
+    return out
+
+
+class LinkTrailLectureArgs(ToolArgs):
+    trail_path: str = Field(min_length=2, max_length=120, description="Pattern Trails path slug (list_trails).")
+    lecture: str = Field(min_length=2, max_length=120, description="An existing lecture slug (list_lecture_catalog).")
+
+
+async def link_trail_lecture(ctx: McpContext, args: LinkTrailLectureArgs) -> dict[str, Any]:
+    _require_beta(ctx)
+    _require_admin(ctx)
+    row = (await ctx.session.execute(select(LCLecture).where(LCLecture.slug == args.lecture))).scalar_one_or_none()
+    if row is None:
+        raise ToolInputError(f"no lecture {args.lecture!r} yet; write it with create_lecture(trail_path=...).")
+    sub = await _trail_path(ctx, args.trail_path, row.problem_slug)
+    previous = sub.lecture_slug
+    sub.lecture_slug = row.slug
+    await ctx.session.commit()
+    return {"trail_path": sub.slug, "lecture": row.slug, "previous": previous, "url": _lecture_url(row.slug)}
 
 
 class EditLectureArgs(LectureContent):
@@ -269,6 +315,10 @@ LECTURE_TOOLS: tuple[McpTool, ...] = (
             "(with an ink sketch), how to spot the pattern, a Python template, and a worked built-in problem (ink "
             "trace + solution code). Every spoken line is short and conversational, like a NeetCode video.",
             CreateLectureArgs, create_lecture, read_only=False),
+    McpTool("link_trail_lecture", "Link a lecture to a trail path",
+            "Admin only. Point a Pattern Trails path's lesson at an existing lecture (it plays instead of Kojo's "
+            "notes). Refused if the lecture works one of the path's fight problems.",
+            LinkTrailLectureArgs, link_trail_lecture, read_only=False),
     McpTool("edit_lecture", "Rewrite a Kojo lecture", "Admin only. Replace a lecture's content.",
             EditLectureArgs, edit_lecture, read_only=False),
     McpTool("reject_lecture_request", "Reject a lecture request", "Admin only. Close a request without a lecture.",

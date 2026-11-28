@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.models.lc_sync import LCLecture
 from src.models.pattern_trail import PTGateItem, PTPathProblem, PTStep, PTSubtopic, PTTopic
 from src.services import lc_catalog
 from src.services.pattern_trails import rules
@@ -205,6 +206,14 @@ async def upsert_topic(session: AsyncSession, data: TopicIn) -> ContentReport:
             session.add(sub)
             report.created.append(f"subtopic:{sub_in.slug}")
         else:
+            # A lecture linked by MCP (create_lecture trail_path / link_trail_lecture) that
+            # is recorded outlives a re-seed: only replace it when it has no video.
+            if sub.lecture_slug and sub.lecture_slug != sub_in.lecture_slug:
+                recorded = (
+                    await session.execute(select(LCLecture.id).where(LCLecture.slug == sub.lecture_slug))
+                ).first()
+                if recorded:
+                    values["lecture_slug"] = sub.lecture_slug
             for key, value in values.items():
                 setattr(sub, key, value)
             report.updated.append(f"subtopic:{sub_in.slug}")
@@ -329,6 +338,7 @@ async def _write_gate_item(
 async def list_trails(session: AsyncSession) -> list[dict]:
     """Every topic with its paths, steps and gate pool, for the MCP list tool."""
     topics = (await session.execute(select(PTTopic).order_by(PTTopic.sort_order, PTTopic.id))).scalars().all()
+    recorded = set((await session.execute(select(LCLecture.slug))).scalars().all())
     out: list[dict] = []
     for topic in topics:
         subs = (
@@ -349,6 +359,8 @@ async def list_trails(session: AsyncSession) -> list[dict]:
                     "slug": sub.slug,
                     "title": sub.title,
                     "lecture_slug": sub.lecture_slug,
+                    # False: the lesson shows Kojo's notes until this lecture is written.
+                    "lecture_recorded": sub.lecture_slug in recorded,
                     "enemy_key": sub.enemy_key,
                     "rounds": json.loads(sub.round_plan_json or "[]"),
                     "pool": {
