@@ -1,0 +1,128 @@
+"""Linked List: six paths, from fast and slow pointers to a dummy head."""
+
+TOPIC = {
+    "slug": "linked-list",
+    "title": "Linked List",
+    "boss": {"key": "chain-serpent", "name": "Chain Serpent"},
+    "paths": [
+        {
+            "slug": "fast-slow-pointers",
+            "title": "Fast and Slow Pointers",
+            "lecture": "fast-slow-pointers",
+            "worked_example": "linked-list-cycle",
+            "summary": "One pointer moves twice as fast: it finds cycles and middles in one pass.",
+            "cues": [
+                "Is there a cycle, or where does it start?",
+                "Find the middle without counting the length first.",
+            ],
+            "rounds": ["Easy", "Easy", "Medium", "Medium", "Medium"],
+            "pool": {
+                "Easy": ["middle-of-the-linked-list", "palindrome-linked-list", "happy-number"],
+                "Medium": ["linked-list-cycle-ii", "reorder-list", "find-the-duplicate-number",
+                           "maximum-twin-sum-of-a-linked-list", "delete-the-middle-node-of-a-linked-list"],
+                "Hard": [],
+            },
+        },
+        {
+            "slug": "list-reversal",
+            "title": "Linked List Reversal",
+            "lecture": "linked-list-reversal",
+            "worked_example": "reverse-linked-list",
+            "summary": "Flip next pointers one node at a time with prev, curr and next.",
+            "cues": [
+                "Reverse the whole list, or part of it, in place.",
+                "Compare or combine the list with itself backwards.",
+            ],
+            "rounds": ["Medium", "Medium", "Medium", "Hard"],
+            "pool": {
+                "Easy": [],
+                "Medium": ["reverse-linked-list-ii", "swap-nodes-in-pairs", "rotate-list", "add-two-numbers-ii"],
+                "Hard": ["reverse-nodes-in-k-group"],
+            },
+        },
+        {
+            "slug": "clone-with-map",
+            "title": "Cloning a List With a Hash Map",
+            "lecture": "cloning-a-list-with-a-hash-map",
+            "worked_example": "copy-list-with-random-pointer",
+            "summary": "Map each old node to its copy, then wire the copies with the map.",
+            "cues": [
+                "Make a deep copy where nodes point at other nodes, not just next.",
+                "You need to find a node's copy from the original node.",
+            ],
+            "rounds": ["Medium", "Medium", "Hard"],
+            "pool": {
+                "Easy": ["intersection-of-two-linked-lists"],
+                "Medium": ["clone-graph", "lru-cache"],
+                "Hard": ["all-oone-data-structure", "lfu-cache"],
+            },
+        },
+        {
+            "slug": "carry-addition",
+            "title": "Digit Addition With a Carry",
+            "lecture": "digit-addition-with-a-carry",
+            "worked_example": "add-two-numbers",
+            "summary": "Add digit by digit from the low end and carry the overflow.",
+            "cues": [
+                "Numbers are given as digits: in a list, a string or an array.",
+                "Too big for an integer, so add the way you would on paper.",
+            ],
+            "rounds": ["Easy", "Easy", "Medium", "Medium"],
+            "pool": {
+                "Easy": ["add-binary", "plus-one", "add-strings", "add-to-array-form-of-integer"],
+                "Medium": ["add-two-numbers-ii", "multiply-strings"],
+                "Hard": [],
+            },
+        },
+        {
+            "slug": "dummy-node",
+            "title": "Dummy Node: Building and Editing Lists",
+            "lecture": "dummy-node-building-and-editing-lists",
+            "worked_example": "merge-two-sorted-lists",
+            "summary": "Start from a fake head so the first real node is never a special case.",
+            "cues": [
+                "Build a new list node by node, or delete nodes that may include the head.",
+                "Return dummy.next at the end.",
+            ],
+            "pool": {
+                "Easy": ["remove-linked-list-elements", "remove-duplicates-from-sorted-list"],
+                "Medium": ["partition-list", "remove-duplicates-from-sorted-list-ii", "odd-even-linked-list",
+                           "insertion-sort-list"],
+                "Hard": ["merge-k-sorted-lists"],
+            },
+        },
+        {
+            "slug": "gap-pointers",
+            "title": "Two Pointers With a Gap",
+            "lecture": "two-pointers-with-a-gap",
+            "worked_example": "remove-nth-node-from-end-of-list",
+            "summary": "Start one pointer k nodes ahead; when it ends, the other is k from the end.",
+            "cues": [
+                "Something k from the end of a list, in one pass.",
+                "You cannot index from the back of a singly linked list.",
+            ],
+            "rounds": ["Medium", "Medium", "Medium"],
+            "pool": {
+                "Easy": [],
+                "Medium": ["swapping-nodes-in-a-linked-list", "rotate-list", "delete-the-middle-node-of-a-linked-list"],
+                "Hard": [],
+            },
+        },
+    ],
+    "gate": [
+        {"slug": "convert-binary-number-in-a-linked-list-to-integer", "pattern": "carry-addition",
+         "cue": "Read the digits in order and build the number."},
+        {"slug": "remove-zero-sum-consecutive-nodes-from-linked-list", "pattern": "prefix-sums",
+         "cue": "A run that sums to zero: equal prefix sums."},
+        {"slug": "linked-list-components", "pattern": "hash-map-counting",
+         "cue": "Membership checks against a given set."},
+        {"slug": "insert-greatest-common-divisors-in-linked-list", "pattern": "dummy-node",
+         "cue": "Insert new nodes between neighbors while walking the list."},
+        {"slug": "split-linked-list-in-parts", "pattern": "dummy-node",
+         "cue": "Build several new lists from one."},
+        {"slug": "next-greater-node-in-linked-list", "pattern": "monotonic-stack",
+         "cue": "The next greater value for each element: a decreasing stack."},
+        {"slug": "circular-array-loop", "pattern": "fast-slow-pointers",
+         "cue": "Following jumps may loop forever: a fast and a slow walker."},
+    ],
+}

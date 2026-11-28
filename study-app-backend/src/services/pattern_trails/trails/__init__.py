@@ -1,0 +1,123 @@
+"""Pattern Trails content: every topic, path, problem pool, enemy and gate item.
+
+Plain data, one module per topic, so a trail is changed by editing a list:
+- Add a path: append a dict to the topic's PATHS (order = the order on the map).
+- Remove a path: delete its dict. Reorder: move it.
+- More or fewer rounds: set `rounds` on the path (one difficulty per round).
+- More problems: add LeetCode slugs to the path's `pool` under their difficulty.
+- A themed enemy: set `enemy` to a key in ENEMIES (None = a generic one by tier).
+
+Spec: .claude/plans/specs/spec-pattern-trails-rpg.md. Nothing here touches the
+database; the seed (after migration 093) reads ALL_TOPICS. tests/test_pattern_trails_trails.py
+checks the structure, so a typo fails a test instead of a seed.
+
+Path fields
+    slug            unique across all topics (lowercase-hyphens)
+    title           shown on the map
+    lecture         the lecture slug that opens the path (LCLecture)
+    worked_example  the problem the lecture walks through; never drawn as a round
+    summary         one line under the title
+    cues            2-3 lines: what in a problem says "use this"
+    pool            {"Easy": [...], "Medium": [...], "Hard": [...]} real LeetCode slugs
+    rounds          optional; default DEFAULT_ROUNDS. Each entry is a difficulty.
+    enemy           optional enemy key; None = generic by the path's tier
+    gate_pattern    optional; paths that are the same pattern to a reader share one
+                    (the union find variants), so the gate never asks to tell them apart
+    needs_runner    optional reason; the path waits for editor runner support (no fights yet)
+
+UNGRADABLE lists problems the editor's runner cannot grade yet (inputs or outputs it
+cannot build). They stay in the pools for when it can, but a fight never draws them, so
+round plans must fit without them.
+
+Gate items (the topic boss): {"slug", "pattern", "cue"}. `pattern` is any path slug or
+gate_pattern, also from another topic (a distractor). Gate problems are kept out of
+the pools so nobody meets a gate problem they already solved in a round.
+"""
+from __future__ import annotations
+
+from collections import Counter
+from typing import Any, Optional
+
+from . import (
+    arrays,
+    binary_search,
+    bit_manipulation,
+    graph,
+    hash_table,
+    heap,
+    intervals,
+    linked_list,
+    math_matrix,
+    sliding_window,
+    stack,
+    strings,
+    tree,
+)
+
+DIFFICULTIES = ("Easy", "Medium", "Hard")
+
+# The runner grades design classes, in-place answers, Node graphs, random pointers,
+# cycles and node references since 2026-11-27. These two still need special input:
+# two lists joined at a node, and an answer given as "tail connects to node index 1".
+UNGRADABLE: dict[str, str] = {
+    "intersection-of-two-linked-lists": "two lists joined at a node",
+    "linked-list-cycle-ii": "answer is a node in a cycle",
+}
+DEFAULT_ROUNDS = ("Easy", "Easy", "Medium", "Medium", "Hard")
+
+# Generic enemies by tier (design-previews/pattern-trails-rpg). Repeated across paths
+# until a path gets its own themed enemy.
+ENEMIES: dict[str, dict[str, str]] = {
+    "off-by-one": {"name": "Off-by-One", "tier": "Easy"},
+    "null-ghost": {"name": "Null Ghost", "tier": "Easy"},
+    "loop-snail": {"name": "Loop Snail", "tier": "Medium"},
+    "race-bats": {"name": "Race Bats", "tier": "Medium"},
+    "stack-golem": {"name": "Stack Golem", "tier": "Hard"},
+    "leak-jelly": {"name": "Leak Jelly", "tier": "Hard"},
+}
+
+# Map order: foundations first, graphs last.
+ALL_TOPICS: list[dict[str, Any]] = [
+    arrays.TOPIC,
+    strings.TOPIC,
+    hash_table.TOPIC,
+    linked_list.TOPIC,
+    stack.TOPIC,
+    binary_search.TOPIC,
+    sliding_window.TOPIC,
+    tree.TOPIC,
+    heap.TOPIC,
+    intervals.TOPIC,
+    math_matrix.TOPIC,
+    bit_manipulation.TOPIC,
+    graph.TOPIC,
+]
+
+
+def rounds_for(path: dict[str, Any]) -> tuple[str, ...]:
+    return tuple(path.get("rounds") or DEFAULT_ROUNDS)
+
+
+def tier_for(path: dict[str, Any]) -> str:
+    """The most common round difficulty; a tie goes to the harder one."""
+    counts = Counter(rounds_for(path))
+    return max(DIFFICULTIES, key=lambda d: (counts[d], DIFFICULTIES.index(d)))
+
+
+def enemy_for(path: dict[str, Any]) -> str:
+    """The path's enemy key: its own, else a generic one of its tier (stable per slug)."""
+    own: Optional[str] = path.get("enemy")
+    if own:
+        return own
+    tier = tier_for(path)
+    choices = sorted(k for k, e in ENEMIES.items() if e["tier"] == tier)
+    return choices[sum(map(ord, path["slug"])) % len(choices)]
+
+
+def fight_pool(path: dict[str, Any]) -> dict[str, list[str]]:
+    """The problems a fight may draw today: the pool without UNGRADABLE ones."""
+    return {d: [s for s in slugs if s not in UNGRADABLE] for d, slugs in path["pool"].items()}
+
+
+def pattern_of(path: dict[str, Any]) -> str:
+    return path.get("gate_pattern") or path["slug"]
