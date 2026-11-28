@@ -62,7 +62,9 @@ def test_path_shape(topic, path):
 
 @pytest.mark.parametrize("topic,path", PATHS, ids=_ids(PATHS))
 def test_round_plan_fits_the_real_pool(topic, path):
-    """Every round can be a real problem the editor grades today (Kojo only tops up)."""
+    """Every round can be a real problem the editor grades today, plus one spare per
+    difficulty so a retreat draws a fresh real problem (user, 2026-11-28). Kojo only
+    tops up past that."""
     rounds = rounds_for(path)
     assert 2 <= len(rounds) <= 8
     assert all(d in DIFFICULTIES for d in rounds)
@@ -72,7 +74,8 @@ def test_round_plan_fits_the_real_pool(topic, path):
     for difficulty in DIFFICULTIES:
         need = rounds.count(difficulty)
         have = len(pool[difficulty])
-        assert have >= need, f"{difficulty}: {need} rounds but {have} gradable real problems"
+        if need:
+            assert have >= need + 1, f"{difficulty}: {need} rounds need {need + 1} gradable real problems, have {have}"
 
 
 def test_only_known_slugs_are_ungradable():

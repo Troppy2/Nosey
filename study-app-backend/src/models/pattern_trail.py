@@ -43,6 +43,8 @@ class PTTopic(Base, TimestampMixin):
     title: Mapped[str] = mapped_column(String(160), nullable=False)
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     icon_key: Mapped[Optional[str]] = mapped_column(String(60), nullable=True)
+    # RPG (093): the topic gate's boss, a key in trails.BOSSES. Null = a generic boss.
+    boss_key: Mapped[Optional[str]] = mapped_column(String(60), nullable=True)
 
 
 class PTSubtopic(Base, TimestampMixin):
@@ -65,6 +67,12 @@ class PTSubtopic(Base, TimestampMixin):
     # JSON list of short strings: the cues that give this pattern away.
     cues_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]", server_default="[]")
     template_code: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    # RPG (093). enemy_key: a key in trails.ENEMIES. round_plan_json: one difficulty per
+    # round ("[]" = rpg_rules.DEFAULT_ROUNDS). gate_pattern: paths that read as the same
+    # pattern (the union find variants) share one gate answer, the slug of the base path.
+    enemy_key: Mapped[Optional[str]] = mapped_column(String(60), nullable=True)
+    round_plan_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]", server_default="[]")
+    gate_pattern: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
 
 
 class PTStep(Base, TimestampMixin):
@@ -228,3 +236,176 @@ class PTGateAnswer(Base, TimestampMixin):
     kojo_note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     solved: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
     seconds: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+
+
+# ── RPG layer (093, spec-pattern-trails-rpg.md section 5) ─────────────────────
+
+
+class PTPathProblem(Base, TimestampMixin):
+    """A real catalog problem in a path's pool. Fights draw each round from here (by
+    the round's difficulty); Kojo-made problems live per user in pt_user_pool."""
+
+    __tablename__ = "pt_path_problems"
+    __table_args__ = (UniqueConstraint("subtopic_id", "problem_slug", name="uq_pt_path_problems"),)
+
+    id: Mapped[int] = mapped_column(BIGINT_ID, primary_key=True, autoincrement=True)
+    subtopic_id: Mapped[int] = mapped_column(
+        BIGINT_ID, ForeignKey("pt_subtopics.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    problem_slug: Mapped[str] = mapped_column(String(200), nullable=False)
+    difficulty: Mapped[str] = mapped_column(String(20), nullable=False, default="Medium")
+    time_limit_s: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+
+
+class PTUserPool(Base, TimestampMixin):
+    """A Kojo-made problem (an LCCustomProblem slug) that passed its own tests and
+    joined this user's pool for a path. Never used in a boss gate."""
+
+    __tablename__ = "pt_user_pool"
+    __table_args__ = (UniqueConstraint("user_id", "subtopic_id", "problem_slug", name="uq_pt_user_pool"),)
+
+    id: Mapped[int] = mapped_column(BIGINT_ID, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        BIGINT_ID, ForeignKey(_USER_FK, ondelete="CASCADE"), nullable=False, index=True
+    )
+    subtopic_id: Mapped[int] = mapped_column(
+        BIGINT_ID, ForeignKey("pt_subtopics.id", ondelete="CASCADE"), nullable=False
+    )
+    problem_slug: Mapped[str] = mapped_column(String(200), nullable=False)
+    difficulty: Mapped[str] = mapped_column(String(20), nullable=False, default="Medium")
+    source: Mapped[str] = mapped_column(String(20), nullable=False, default="kojo", server_default="kojo")
+
+
+class PTFight(Base, TimestampMixin):
+    """One fight against a path's enemy, in rounds. Saved between rounds: one open
+    fight per (user, path) (partial unique index). The plan and the fighter are
+    snapshotted at the start so a content edit or a character switch cannot change a
+    running fight. The server owns hearts, rounds and XP."""
+
+    __tablename__ = "pt_fights"
+    __table_args__ = (
+        Index(
+            "uq_pt_fights_open",
+            "user_id",
+            "subtopic_id",
+            unique=True,
+            postgresql_where=text("defeated_at IS NULL"),
+            sqlite_where=text("defeated_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BIGINT_ID, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        BIGINT_ID, ForeignKey(_USER_FK, ondelete="CASCADE"), nullable=False, index=True
+    )
+    subtopic_id: Mapped[int] = mapped_column(
+        BIGINT_ID, ForeignKey("pt_subtopics.id", ondelete="CASCADE"), nullable=False
+    )
+    round_plan_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    round_index: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    hearts: Mapped[int] = mapped_column(Integer, nullable=False)
+    max_hearts: Mapped[int] = mapped_column(Integer, nullable=False)
+    # Second chance is up: the next wrong Submit costs no heart.
+    shield: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    character_key: Mapped[str] = mapped_column(String(60), nullable=False, default="kojo")
+    # A fight against an enemy already beaten: XP, no helpers (no farming loops).
+    refight: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    # The running round. Null problem = waiting on Kojo (the pool is used up).
+    current_problem_slug: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    current_difficulty: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    current_time_limit_s: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    round_submits: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    # Best share of cases passed this round, 0..100 (the hit shown on its HP slice).
+    round_best_pct: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    extra_time_s: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    round_started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    retreats: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    defeated_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class PTFightRound(Base, TimestampMixin):
+    """A finished round (won) or a problem a retreat left behind. Also the user's
+    "seen" history, so draws prefer problems they have not met."""
+
+    __tablename__ = "pt_fight_rounds"
+
+    id: Mapped[int] = mapped_column(BIGINT_ID, primary_key=True, autoincrement=True)
+    fight_id: Mapped[int] = mapped_column(
+        BIGINT_ID, ForeignKey("pt_fights.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    user_id: Mapped[int] = mapped_column(
+        BIGINT_ID, ForeignKey(_USER_FK, ondelete="CASCADE"), nullable=False, index=True
+    )
+    round_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    problem_slug: Mapped[str] = mapped_column(String(200), nullable=False)
+    difficulty: Mapped[str] = mapped_column(String(20), nullable=False)
+    result: Mapped[str] = mapped_column(String(10), nullable=False)  # won | retreat
+    seconds: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    first_try: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
+    over_time: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    xp: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+
+
+class PTPlayer(Base, TimestampMixin):
+    """A player's XP and counters. The level is computed (rpg_rules.level_for)."""
+
+    __tablename__ = "pt_players"
+
+    id: Mapped[int] = mapped_column(BIGINT_ID, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        BIGINT_ID, ForeignKey(_USER_FK, ondelete="CASCADE"), nullable=False, unique=True
+    )
+    xp: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    rounds_won: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    first_try_wins: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    character_key: Mapped[str] = mapped_column(String(60), nullable=False, default="kojo", server_default="kojo")
+    rounds_since_drop: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    drop_rotation: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+
+
+class PTXPEvent(Base):
+    """One XP payment. Unique per (user, source_kind, source_id), so a result posted
+    twice never pays twice."""
+
+    __tablename__ = "pt_xp_events"
+    __table_args__ = (UniqueConstraint("user_id", "source_kind", "source_id", name="uq_pt_xp_events_source"),)
+
+    id: Mapped[int] = mapped_column(BIGINT_ID, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        BIGINT_ID, ForeignKey(_USER_FK, ondelete="CASCADE"), nullable=False, index=True
+    )
+    source_kind: Mapped[str] = mapped_column(String(30), nullable=False)
+    source_id: Mapped[str] = mapped_column(String(120), nullable=False)
+    xp: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+
+
+class PTInventory(Base, TimestampMixin):
+    """Helper counts (rpg_items keys of kind helper)."""
+
+    __tablename__ = "pt_inventory"
+    __table_args__ = (UniqueConstraint("user_id", "item_key", name="uq_pt_inventory"),)
+
+    id: Mapped[int] = mapped_column(BIGINT_ID, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        BIGINT_ID, ForeignKey(_USER_FK, ondelete="CASCADE"), nullable=False, index=True
+    )
+    item_key: Mapped[str] = mapped_column(String(60), nullable=False)
+    count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+
+class PTUnlock(Base, TimestampMixin):
+    """A cosmetic or character the user has earned (rpg_items keys). Sticky: once a
+    row exists it stays unlocked, even if a rate later dips (the straw hat)."""
+
+    __tablename__ = "pt_unlocks"
+    __table_args__ = (UniqueConstraint("user_id", "item_key", name="uq_pt_unlocks"),)
+
+    id: Mapped[int] = mapped_column(BIGINT_ID, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        BIGINT_ID, ForeignKey(_USER_FK, ondelete="CASCADE"), nullable=False, index=True
+    )
+    item_key: Mapped[str] = mapped_column(String(60), nullable=False)
+    unlocked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    equipped: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")

@@ -6,6 +6,7 @@ import { SkeletonTrailPath } from "../components/Skeletons";
 import { TrailLesson } from "../components/trails/TrailLesson";
 import { TrailScene, type SceneStop } from "../components/trails/TrailScene";
 import { YarnBall } from "../components/trails/YarnBall";
+import { FightPanel } from "../components/trails/rpg/FightPanel";
 import { usePageTour } from "../components/tours/usePageTour";
 import { AlertIcon, CheckIcon, ChevronLeftIcon, PlayIcon } from "../icons";
 import { fetchTrailPath, markTrailLessonWatched } from "../lib/api";
@@ -103,9 +104,13 @@ export default function PatternTrailPath() {
       const next = await markTrailLessonWatched(path.slug);
       setLessonOpen(false);
       setPath(next);
-      setSelected(1);
-      setWalk({ from: 0, float: null });
-      toast.success("Step 1 is open", "Kojo walks on each time you pass a step.");
+      if (next.fight) {
+        toast.success("The fight is open", `${next.fight.enemy.name} is waiting.`);
+      } else {
+        setSelected(1);
+        setWalk({ from: 0, float: null });
+        toast.success("Step 1 is open", "Kojo walks on each time you pass a step.");
+      }
     } catch (e) {
       toast.error("Could not save the lesson", e instanceof Error ? e.message : "Try again in a moment.");
     } finally {
@@ -165,8 +170,11 @@ export default function PatternTrailPath() {
     return null;
   }
 
-  const solvedLine = `${path.solved_count} of ${path.steps.length} solved`;
-  const questAction = action();
+  const fought = path.fight != null;
+  const solvedLine = path.fight
+    ? `${path.fight.rounds_won} of ${path.fight.rounds} rounds won`
+    : `${path.solved_count} of ${path.steps.length} solved`;
+  const questAction = fought ? null : action();
 
   return (
     <div className={`page pt-page pt-path-page${mobile && questAction ? " has-quest-bar" : ""}`}>
@@ -180,13 +188,17 @@ export default function PatternTrailPath() {
           </Link>
           <p className="pt-kicker">{path.topic_title}</p>
           <h1>{path.title}</h1>
-          <p className="muted">Each step is one problem. Pass it and Kojo walks on.</p>
+          <p className="muted">
+            {path.fight
+              ? `Beat ${path.fight.enemy.name} to open the next path.`
+              : "Each step is one problem. Pass it and Kojo walks on."}
+          </p>
         </header>
         <div className="pt-hud pt-hud--count" aria-label={solvedLine}>
           <YarnBall size={34} />
           <div>
             <strong>{solvedLine}</strong>
-            <span className="muted">Every step passed is +1</span>
+            <span className="muted">{fought ? "Every round won is +1 solved" : "Every step passed is +1"}</span>
           </div>
         </div>
         <TrailScene
@@ -202,7 +214,8 @@ export default function PatternTrailPath() {
           label={`${path.title} path. Kojo is at ${stops[kojoAt]?.short ?? "the start"}.`}
         />
       </div>
-      {stop ? (
+      {fought ? <FightPanel path={path} onWatchLesson={() => setLessonOpen(true)} /> : null}
+      {stop && !fought ? (
         <section className={`pt-quest is-${stop.state}`} aria-labelledby="pt-quest-title" data-tour="pt-quest">
           <div className="pt-quest-head">
             <h2 id="pt-quest-title">{stop.title}</h2>

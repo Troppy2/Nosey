@@ -5859,6 +5859,8 @@ Return only the JSON object."""
         seed_statement: str = "",
         subtopic: Optional[str] = None,
         provider: Optional[str] = None,
+        cues: Optional[list[str]] = None,
+        with_reference: bool = False,
     ) -> dict[str, object]:
         """Reskin a real seed problem (story, variable names, and numbers rewritten)
         into a fresh problem on the same topic (and, when given, the same weak
@@ -5869,7 +5871,9 @@ Return only the JSON object."""
         seed_statement is optional. The normal path passes only a seed_title drawn from
         the KojoCode catalog and lets the model work from its own knowledge of that
         well-known problem, because no statement text is stored anywhere in the app."""
-        prompt = self._build_daily_problem_prompt(topic, target_difficulty, seed_title, seed_statement, subtopic)
+        prompt = self._build_daily_problem_prompt(
+            topic, target_difficulty, seed_title, seed_statement, subtopic, cues=cues, with_reference=with_reference
+        )
         return await self._complete_json(prompt, provider=provider)
 
     def _build_daily_problem_prompt(
@@ -5879,6 +5883,8 @@ Return only the JSON object."""
         seed_title: str,
         seed_statement: str = "",
         subtopic: Optional[str] = None,
+        cues: Optional[list[str]] = None,
+        with_reference: bool = False,
     ) -> str:
         topic_line = (topic or "").strip()[:200] or "general problem solving"
         difficulty = (target_difficulty or "").strip().capitalize()
@@ -5913,6 +5919,24 @@ than a garbled recollection."""
             seed_block = """No seed problem was supplied. Invent a fresh problem that drills the target topic,
 subtopic, and difficulty below."""
 
+        # Pattern Trails top-up: the path's cues keep the reskin on the drilled pattern,
+        # and a reference solution lets the browser check the tests before a fight uses it.
+        cue_lines = [c.strip()[:200] for c in (cues or []) if c and c.strip()][:4]
+        cue_block = (
+            "\nPATTERN CUES (the problem must still call for the technique in the same way):\n"
+            + "\n".join(f"- {c}" for c in cue_lines)
+            + "\n"
+            if cue_lines
+            else ""
+        )
+        reference_rule = (
+            "\n- \"reference_solution\": a complete, correct Python solution: the SAME `class Solution` and "
+            "method signature as starter_code, fully implemented, that returns exactly each test case's "
+            "output_text. It is used to check that every test case runs; the student never sees it."
+            if with_reference
+            else ""
+        )
+
         return f"""You are generating today's "Daily KojoCode" practice problem for a student.
 
 Take the SEED PROBLEM below and RESKIN it: rewrite the story, the entity and variable
@@ -5924,7 +5948,7 @@ copy of the original. Do NOT restate the seed's story or reuse its title.
 TARGET TOPIC (the pattern to preserve): {topic_line}
 TARGET SUBTOPIC (the finer technique to preserve): {subtopic_line}
 TARGET DIFFICULTY (keep the problem exactly at this level): {difficulty}
-
+{cue_block}
 {seed_block}
 
 Return a JSON object ONLY (no prose, no code fences) with EXACTLY these keys:
@@ -5940,7 +5964,7 @@ CRITICAL rules for "test_cases" so they can actually run:
 - "input_text" MUST be Python named arguments matching the Solution method's parameters exactly (excluding self), comma separated, e.g. `nums = [2, 7, 11, 15], target = 9`. Use the real parameter names. Do not wrap it in a function call.
 - "output_text" MUST be a single Python literal that equals the expected return value, e.g. `[0, 1]` or `True` or `"abc"`.
 - Cover normal cases plus at least one edge case when applicable.
-- Every test case must be correct for the given starter_code.
+- Every test case must be correct for the given starter_code.{reference_rule}
 
 Return only the JSON object."""
 

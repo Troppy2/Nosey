@@ -1,0 +1,305 @@
+/* Pattern Trails RPG: pixel retro on fight screens only (spec-pattern-trails-rpg.md
+   section 6; approved design preview v2). Map and path keep their soft scenes.
+   Fonts: Pixelify Sans for words, VT323 for every number (Pixelify draws 5 like S).
+   Both are OFL and self-hosted in public/fonts/pixel. */
+
+@font-face {
+  font-family: "Pixelify Sans";
+  src: url("/fonts/pixel/PixelifySans.ttf") format("truetype");
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "VT323";
+  src: url("/fonts/pixel/VT323-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-display: swap;
+}
+
+.ptf {
+  --ptf-font: "Pixelify Sans", var(--font-mono);
+  --ptf-num: "VT323", var(--font-mono);
+  --ptf-edge: 4px;
+  /* Two tones the app has no token for, scoped to the pixel art. */
+  --ptf-water: color-mix(in srgb, var(--accent-info) 55%, var(--white));
+  --ptf-violet: color-mix(in srgb, var(--pt-petal-lilac) 60%, var(--ink));
+  --ptf-hp-gone: color-mix(in srgb, var(--accent-danger) 35%, var(--ink));
+  --ptf-xp-gone: color-mix(in srgb, var(--pt-yarn) 25%, var(--ink));
+  font-family: var(--ptf-font);
+}
+
+/* ── Sprites ─────────────────────────────────────────────────────────────── */
+
+.ptf-sprite { display: block; flex: none; image-rendering: pixelated; }
+.ptf-t-dark { fill: var(--green-dark); }
+.ptf-t-dark-mid { fill: var(--green-dark-mid); }
+.ptf-t-mid { fill: var(--green-mid); }
+.ptf-t-light { fill: var(--green-light); }
+.ptf-t-lightest { fill: var(--green-lightest); }
+.ptf-t-white { fill: var(--white); }
+.ptf-t-ink { fill: var(--ink); }
+.ptf-t-danger { fill: var(--accent-danger); }
+.ptf-t-yarn { fill: var(--pt-yarn); }
+.ptf-t-caution { fill: var(--accent-caution); }
+.ptf-t-water { fill: var(--ptf-water, var(--accent-info)); }
+.ptf-t-info { fill: var(--accent-info); }
+.ptf-t-storm { fill: var(--pt-storm); }
+.ptf-t-lilac { fill: var(--pt-petal-lilac); }
+.ptf-t-violet { fill: var(--ptf-violet, var(--pt-petal-lilac)); }
+.ptf-t-pink { fill: var(--pt-petal-pink); }
+
+/* ── Pixel kit ───────────────────────────────────────────────────────────── */
+
+.ptf-num { font-family: var(--ptf-num); font-size: 1.3em; line-height: 1; }
+
+/* Notched pixel frame: side shadows leave the corners open. */
+.ptf-box {
+  position: relative;
+  margin: var(--ptf-edge);
+  background: var(--green-lightest);
+  box-shadow:
+    0 calc(var(--ptf-edge) * -1) 0 0 var(--ink),
+    0 var(--ptf-edge) 0 0 var(--ink),
+    calc(var(--ptf-edge) * -1) 0 0 0 var(--ink),
+    var(--ptf-edge) 0 0 0 var(--ink),
+    inset 0 calc(var(--ptf-edge) * -1) 0 0 var(--green-light);
+}
+
+.ptf-btn {
+  min-height: 44px;
+  margin: var(--ptf-edge);
+  padding: var(--space-2) var(--space-4) 10px;
+  border: 0;
+  cursor: pointer;
+  font-family: var(--ptf-font);
+  font-size: 18px;
+  color: var(--green-lightest);
+  background: var(--green-dark);
+  box-shadow:
+    0 calc(var(--ptf-edge) * -1) 0 0 var(--ink),
+    0 var(--ptf-edge) 0 0 var(--ink),
+    calc(var(--ptf-edge) * -1) 0 0 0 var(--ink),
+    var(--ptf-edge) 0 0 0 var(--ink),
+    inset 0 calc(var(--ptf-edge) * -1) 0 0 var(--green-dark-mid);
+  transition: background var(--transition-fast);
+}
+.ptf-btn:hover { background: var(--green-dark-mid); }
+.ptf-btn--ghost {
+  color: var(--ink);
+  background: var(--green-lightest);
+  box-shadow:
+    0 calc(var(--ptf-edge) * -1) 0 0 var(--ink),
+    0 var(--ptf-edge) 0 0 var(--ink),
+    calc(var(--ptf-edge) * -1) 0 0 0 var(--ink),
+    var(--ptf-edge) 0 0 0 var(--ink),
+    inset 0 calc(var(--ptf-edge) * -1) 0 0 var(--green-light);
+}
+.ptf-btn--ghost:hover { background: var(--green-light); }
+.ptf-btn:focus-visible { outline: 3px dashed var(--accent-info); outline-offset: 6px; }
+.ptf-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.ptf-hp { display: flex; gap: 2px; padding: 3px; background: var(--ink); }
+.ptf-hp i { display: block; width: 9px; height: 9px; background: var(--accent-danger); }
+.ptf-hp i.is-gone { background: var(--ptf-hp-gone); }
+.ptf-hp i.is-hit { background: var(--white); }
+.ptf-hp i.is-gap { margin-left: 3px; }
+.ptf-hp--big i { width: 12px; height: 10px; }
+
+.ptf-hearts { display: flex; gap: 3px; align-items: center; }
+
+.ptf-xpbar { display: flex; height: 14px; padding: 3px; background: var(--ink); }
+.ptf-xpbar b { display: block; height: 100%; background: var(--pt-yarn); }
+.ptf-xpbar span { flex: 1; background: var(--ptf-xp-gone); }
+
+/* Two-frame bob, off under reduced motion. */
+@keyframes ptf-bob { 0%, 49% { transform: translateY(0); } 50%, 100% { transform: translateY(-4px); } }
+@keyframes ptf-shake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
+@keyframes ptf-flash { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0.25; } }
+.ptf-bob { animation: ptf-bob 1s steps(1) infinite; }
+.ptf-bob--slow { animation-duration: 1.4s; }
+.ptf-shake { animation: ptf-shake 0.3s steps(2) 2; }
+.ptf-flash { animation: ptf-flash 0.4s steps(1) 3; }
+@media (prefers-reduced-motion: reduce) {
+  .ptf-bob, .ptf-shake, .ptf-flash { animation: none; }
+}
+
+/* ── Fight top bar: the existing top bar with the HUD in place of the title ── */
+
+.ptf-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  overflow: hidden;
+}
+.ptf-vs { color: var(--muted); font-size: 15px; }
+.ptf-name { font-size: 16px; font-weight: 600; line-height: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ptf-col { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.ptf-hp-row { display: flex; align-items: center; gap: var(--space-2); }
+.ptf-note { font-size: 14px; color: var(--accent-caution); white-space: nowrap; }
+.ptf-note--good { color: var(--accent-positive-strong, var(--accent-positive)); }
+.ptf-round { font-size: 15px; color: var(--muted); white-space: nowrap; }
+.ptf-tools { display: flex; align-items: center; gap: var(--space-2); }
+.ptf-helper {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 2px var(--space-2) 4px;
+  border: 0;
+  cursor: pointer;
+  color: var(--ink);
+  font-family: var(--ptf-num);
+  font-size: 20px;
+}
+.ptf-helper:hover:not(:disabled) { background: var(--green-light); }
+.ptf-helper:disabled { opacity: 0.45; cursor: not-allowed; }
+.ptf-clock {
+  min-width: 92px;
+  padding: 0 10px 2px;
+  text-align: center;
+  font-family: var(--ptf-num);
+  font-size: 28px;
+  font-weight: 600;
+}
+.ptf-clock.is-over { color: var(--accent-caution); }
+
+/* Narrow top bars (1024 to 1100px): names and notes give way first. */
+@container (max-width: 980px) {
+  .ptf-note { display: none; }
+}
+@media (max-width: 1180px) {
+  .ptf-note { display: none; }
+  .ptf-name { max-width: 120px; }
+}
+
+/* ── Overlays: intro, results, Kojo writing ──────────────────────────────── */
+
+.ptf-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: grid;
+  place-items: center;
+  padding: var(--space-6);
+  background: color-mix(in srgb, var(--ink) 45%, transparent);
+}
+
+.ptf-scene {
+  position: relative;
+  width: 760px;
+  max-width: 100%;
+  height: 420px;
+  overflow: hidden;
+  border: var(--ptf-edge) solid var(--ink);
+  background:
+    repeating-linear-gradient(0deg, transparent 0 8px, color-mix(in srgb, var(--green-dark) 6%, transparent) 8px 12px),
+    var(--green-lightest);
+}
+.ptf-ground {
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 170px;
+  background:
+    linear-gradient(var(--green-mid) 0 8px, transparent 8px),
+    repeating-linear-gradient(90deg, var(--green-light) 0 8px, var(--green-light-mid, var(--green-mid)) 8px 12px, var(--green-light) 12px 24px);
+}
+.ptf-pad { position: absolute; height: 16px; background: var(--green-mid); box-shadow: 0 4px 0 var(--green-dark-mid); }
+.ptf-who { position: absolute; }
+.ptf-card { position: absolute; top: 22px; padding: 10px 14px; }
+.ptf-card--me { left: 22px; }
+.ptf-card--foe { right: 22px; min-width: 230px; }
+.ptf-card-name { display: flex; justify-content: space-between; gap: 10px; margin-bottom: 6px; font-size: 18px; }
+.ptf-boss-tag { color: var(--accent-danger); }
+.ptf-dialog {
+  position: absolute;
+  inset: auto 20px 18px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: 14px 18px;
+}
+.ptf-say { font-size: 22px; line-height: 1.25; }
+.ptf-meta { margin-top: 6px; font-size: 16px; color: var(--muted); }
+
+.ptf-result { width: 440px; max-width: 100%; padding: 22px 24px 20px; }
+.ptf-result h3 { margin: 0; font-family: var(--ptf-font); font-size: 30px; line-height: 1.1; color: var(--ink); }
+.ptf-result--over h3 { color: var(--accent-caution); }
+.ptf-hero { display: flex; align-items: flex-end; gap: 18px; margin: 14px 0 12px; }
+.ptf-hero-note { margin-top: 6px; font-size: 16px; color: var(--muted); }
+.ptf-line { margin: 0 0 6px; font-size: 18px; }
+.ptf-xp { display: flex; justify-content: space-between; margin: 6px 0; padding-top: 8px; border-top: var(--ptf-edge) solid var(--ink); font-size: 22px; font-weight: 700; }
+.ptf-lv { display: flex; justify-content: space-between; margin-bottom: 6px; font-family: var(--ptf-num); font-size: 22px; }
+.ptf-earned { display: flex; align-items: center; gap: 10px; margin: 14px 0 4px; padding: var(--space-2) 10px; font-size: 17px; background: var(--green-light); }
+.ptf-earned--caution { background: var(--accent-caution-tint); }
+.ptf-acts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+
+.ptf-writing { display: flex; align-items: center; gap: var(--space-4); padding: 18px 22px; font-size: 20px; }
+
+/* ── Path page panel (soft page, pixel fight card) ───────────────────────── */
+
+.ptf-path { display: flex; align-items: center; gap: var(--space-5); padding: 18px; }
+.ptf-path-art { display: flex; align-items: flex-end; gap: 18px; }
+.ptf-path-body { flex: 1; min-width: 0; }
+.ptf-path-title { margin: 0; font-size: 22px; }
+.ptf-path-sub { margin: 6px 0 0; font-family: var(--font-sans); font-size: 14px; line-height: 1.5; color: var(--muted); }
+.ptf-path .ptf-hp { margin-top: 10px; width: max-content; }
+
+.ptf-level { display: inline-flex; align-items: center; gap: var(--space-2); font-size: 15px; }
+.ptf-level .ptf-xpbar { width: 96px; height: 10px; padding: 2px; }
+
+@media (max-width: 760px) {
+  .ptf-path { flex-direction: column; align-items: flex-start; }
+}
+
+/* ── Gear (cosmetics and characters) ─────────────────────────────────────── */
+
+.ptf-gear { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--space-3); }
+.ptf-gear-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: var(--space-3);
+  text-align: center;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--white);
+}
+.ptf-gear-item.is-on { border-color: var(--green-dark); box-shadow: inset 0 0 0 1px var(--green-dark); }
+.ptf-gear-item.is-locked { opacity: 0.6; }
+.ptf-gear-stage { display: flex; align-items: flex-end; justify-content: center; height: 72px; }
+.ptf-gear-name { font-size: 17px; font-weight: 600; }
+.ptf-gear-note { font-family: var(--font-sans); font-size: var(--text-xs); color: var(--muted); line-height: 1.4; }
+
+.ptf-gear-card { width: min(760px, 100%); max-height: calc(100vh - 48px); overflow: auto; }
+.ptf-gear-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.ptf-gear-head h2 { margin: 0; }
+.ptf-gear-body { display: grid; gap: var(--space-3); margin-top: var(--space-3); }
+.ptf-gear-level { display: flex; align-items: flex-end; gap: var(--space-4); }
+.ptf-gear-level > div { flex: 1; max-width: 320px; }
+.ptf-gear-section { margin: var(--space-3) 0 0; font-size: 18px; }
+
+.ptf-level-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--white);
+  color: var(--ink);
+  cursor: pointer;
+  transition: background var(--transition-fast);
+}
+.ptf-level-chip:hover { background: var(--green-lightest); }
+.ptf-level-chip:focus-visible { outline: 2px solid var(--green-dark); outline-offset: 2px; }
+.ptf-level-gear { font-family: var(--font-sans); font-size: var(--text-sm); color: var(--muted); }
+
+/* The path card sits on the soft page: white body, pixel frame, button at the end. */
+.ptf-path { margin: var(--space-4) var(--ptf-edge) var(--ptf-edge); background: var(--white); }
+.ptf-path-title { font-family: var(--ptf-font); font-weight: 600; color: var(--ink); }
+.ptf-path > .ptf-btn, .ptf-path > .button-row { flex: none; }

@@ -35,7 +35,7 @@ TOPIC = {
             ],
             "rounds": ["Easy", "Easy", "Medium", "Medium"],
             "pool": {
-                "Easy": ["find-the-difference", "decode-xored-array"],
+                "Easy": ["find-the-difference", "decode-xored-array", "find-the-xor-of-numbers-which-appear-twice"],
                 "Medium": ["single-number-iii", "find-the-original-array-of-prefix-xor", "xor-queries-of-a-subarray",
                            "count-triplets-that-can-form-two-arrays-of-equal-xor"],
                 "Hard": [],

@@ -153,6 +153,8 @@ export function pathStops(path: PTPath, now: Date = new Date()): PathStop[] {
 /** The stop Kojo stands on: the lesson until watched, then the open step, the yarn when done. */
 export function kojoIndex(path: PTPath): number {
   if (!path.lesson.watched) return 0;
+  // A fought path has no steps: Kojo waits at the lesson until the enemy falls.
+  if (path.fight) return path.fight.defeated ? path.steps.length + 1 : 0;
   if (path.finished) return path.steps.length + 1;
   const open = path.steps.findIndex((s) => s.state === "open");
   return open >= 0 ? open + 1 : path.steps.filter((s) => s.state === "passed").length + 1;
@@ -168,6 +170,10 @@ export function subtopicStatus(sub: PTSubtopicSummary, index: number, subs: PTSu
   if (sub.finished) return "Path finished";
   if (!sub.open) return `Opens after ${subs[index - 1]?.title ?? "the path above"}`;
   if (!sub.lesson_watched) return "Start with Kojo's lesson";
+  if (sub.fight) {
+    const f = sub.fight;
+    return f.rounds_won ? `${f.enemy.name}: round ${f.rounds_won + 1} of ${f.rounds}` : `${f.enemy.name} blocks the path`;
+  }
   if (sub.passed_count === 0) return "Kojo is at step 1";
   return `Kojo is at step ${Math.min(sub.passed_count + 1, sub.step_states.length)} of ${sub.step_states.length}`;
 }
@@ -187,8 +193,12 @@ export function gateStatus(gate: PTGateState, now: Date = new Date()): string {
 
 /** Share of a topic's steps passed, 0..1, for the land's progress ring. */
 export function topicProgress(topic: PTTopicSummary): number {
-  const total = topic.subtopics.reduce((n, s) => n + s.step_states.length, 0);
-  const passed = topic.subtopics.reduce((n, s) => n + s.passed_count, 0);
+  // Fought paths count rounds; older step paths count steps.
+  const total = topic.subtopics.reduce((n, s) => n + (s.fight ? s.fight.rounds : s.step_states.length), 0);
+  const passed = topic.subtopics.reduce(
+    (n, s) => n + (s.fight ? (s.fight.defeated ? s.fight.rounds : s.fight.rounds_won) : s.passed_count),
+    0,
+  );
   return total ? passed / total : 0;
 }
 

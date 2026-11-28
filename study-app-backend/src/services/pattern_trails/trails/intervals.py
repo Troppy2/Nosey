@@ -17,7 +17,7 @@ TOPIC = {
             ],
             "rounds": ["Easy", "Medium", "Medium", "Medium", "Hard"],
             "pool": {
-                "Easy": ["maximum-population-year"],
+                "Easy": ["maximum-population-year", "check-if-all-the-integers-in-a-range-are-covered"],
                 "Medium": ["car-pooling", "my-calendar-i", "corporate-flight-bookings",
                            "minimum-number-of-arrows-to-burst-balloons"],
                 "Hard": ["minimum-interval-to-include-each-query", "the-skyline-problem"],

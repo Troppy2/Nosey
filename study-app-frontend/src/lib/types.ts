@@ -1598,6 +1598,7 @@ export type PTSubtopicSummary = {
   step_states: PTStepState[];
   passed_count: number;
   stats: PTStats;
+  fight?: PTFightSummary | null;
 };
 
 export type PTGateState = {
@@ -1618,6 +1619,7 @@ export type PTTopicSummary = {
   finished: boolean;
   gate: PTGateState;
   stats: PTStats;
+  boss?: PTEnemy | null;
 };
 
 export type PTWeakest = {
@@ -1636,6 +1638,7 @@ export type PTMap = {
   redos_due: PTRedo[];
   redos_waiting: number;
   weakest: PTWeakest | null;
+  player?: PTPlayerSummary | null;
 };
 
 export type PTLesson = { lecture_slug: string | null; watched: boolean; watched_at: string | null };
@@ -1669,6 +1672,7 @@ export type PTPath = {
   finished: boolean;
   solved_count: number;
   next_subtopic_slug: string | null;
+  fight?: PTFightSummary | null;
 };
 
 export type PTRedoList = { due: PTRedo[]; waiting: PTRedo[] };
@@ -1725,7 +1729,13 @@ export type PTPickResponse = {
   attempt: PTGateAttempt;
 };
 
-export type PTGateSolveResponse = { item_id: number; solved: boolean; slow: boolean; redo: PTRedo | null };
+export type PTGateSolveResponse = {
+  item_id: number;
+  solved: boolean;
+  slow: boolean;
+  redo: PTRedo | null;
+  rewards?: PTRewards | null;
+};
 
 export type PTStepResult = {
   passed: boolean;
@@ -1744,3 +1754,94 @@ export type PTStepResult = {
 export type PTWriteupPartKey = "approach" | "how_it_works" | "complexity" | "thought_process";
 export type PTWriteupGrade = Record<PTWriteupPartKey, { ok: boolean; note: string }> & { summary: string };
 export type PTWriteupResponse = { grade: PTWriteupGrade | null; tries_left: number; result: PTStepResult };
+
+// ── Pattern Trails RPG (spec-pattern-trails-rpg.md). The server decides hearts,
+// rounds and XP; these only describe what it sent. ─────────────────────────────
+
+export type PTDifficulty = "Easy" | "Medium" | "Hard";
+export type PTEnemy = { key: string; name: string; tier: PTDifficulty | "Boss" };
+export type PTFightSummary = {
+  enemy: PTEnemy;
+  rounds: number;
+  rounds_won: number;
+  defeated: boolean;
+  open_fight_id: number | null;
+};
+export type PTPlayerSummary = { level: number; xp: number; level_start_xp: number; next_level_xp: number };
+export type PTRewards = {
+  xp: number;
+  level_before: number;
+  level_after: number;
+  leveled_up: boolean;
+  helpers: Record<string, number>;
+  unlocked: string[];
+};
+export type PTFighter = { key: string; name: string; sprite: string | null };
+export type PTRoundProblem = { slug: string; difficulty: PTDifficulty; time_limit_s: number; source: "real" | "kojo" };
+export type PTFight = {
+  id: number;
+  subtopic_slug: string;
+  subtopic_title: string;
+  topic_slug: string;
+  enemy: PTEnemy;
+  fighter: PTFighter;
+  round_plan: PTDifficulty[];
+  round_index: number;
+  rounds: number;
+  hearts: number;
+  max_hearts: number;
+  shield: boolean;
+  refight: boolean;
+  problem: PTRoundProblem | null;
+  round_submits: number;
+  round_best_pct: number;
+  extra_time_s: number;
+  round_started_at: string | null;
+  retreats: number;
+  defeated: boolean;
+  defeated_at: string | null;
+  needs_kojo_problem: boolean;
+  prefetch_kojo: boolean;
+  helpers: Record<string, number>;
+};
+export type PTFightResultKind = "hit" | "retreat" | "round_won" | "defeated";
+export type PTFightSubmitResult = {
+  result: PTFightResultKind;
+  damage_pct: number;
+  hearts_lost: number;
+  shield_used: boolean;
+  over_time: boolean;
+  rewards: PTRewards;
+  rematch: PTRedo | null;
+  next_subtopic_opened: string | null;
+  gate_opened: boolean;
+  fight: PTFight;
+};
+export type PTKojoProblem = { difficulty: PTDifficulty; problem: LCGeneratedCustomProblem };
+export type PTCatalogEntry = {
+  key: string;
+  name: string;
+  kind: "helper" | "cosmetic" | "character";
+  description: string;
+  sprite: string | null;
+  slot: "head" | "neck" | "palette" | null;
+  unlock: string;
+  unlocked: boolean;
+  equipped: boolean;
+  count: number;
+};
+export type PTPlayer = {
+  level: number;
+  xp: number;
+  level_start_xp: number;
+  next_level_xp: number;
+  rounds_won: number;
+  first_try_wins: number;
+  first_try_rate: number;
+  character_key: string;
+  helper_cap: number;
+  helpers: Record<string, number>;
+  catalog: PTCatalogEntry[];
+};
+export type PTHelperUse = { key: string; left: number; fight: PTFight | null; redo: PTRedo | null };
+export type PTRoundWriteupResponse = { grade: PTWriteupGrade | null; rewards: PTRewards };

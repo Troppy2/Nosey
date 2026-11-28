@@ -148,6 +148,9 @@ Arrays|Range Sum Query - Immutable|Easy|range-sum-query-immutable|
 Arrays|Next Permutation|Medium|next-permutation|
 Arrays|Range Sum Query 2D - Immutable|Medium|range-sum-query-2d-immutable|
 Arrays|Sort Colors|Medium|sort-colors|
+Arrays|Maximum Value of an Ordered Triplet I|Easy|maximum-value-of-an-ordered-triplet-i|
+Arrays|Find K-th Smallest Pair Distance|Hard|find-k-th-smallest-pair-distance|
+Arrays|Get the Maximum Score|Hard|get-the-maximum-score|
 Strings|Valid Anagram|Easy|valid-anagram|
 Strings|Valid Palindrome|Easy|valid-palindrome|
 Strings|Valid Palindrome II|Easy|valid-palindrome-ii|
@@ -220,6 +223,7 @@ Hash Table|Sort Characters By Frequency|Medium|sort-characters-by-frequency|
 Hash Table|Word Subsets|Medium|word-subsets|
 Hash Table|Max Points on a Line|Hard|max-points-on-a-line|
 Hash Table|Substring with Concatenation of All Words|Hard|substring-with-concatenation-of-all-words|
+Hash Table|Insert Delete GetRandom O(1)|Medium|insert-delete-getrandom-o1|
 Linked List|Reverse Linked List|Easy|reverse-linked-list|
 Linked List|Reverse Linked List II|Medium|reverse-linked-list-ii|
 Linked List|Merge Two Sorted Lists|Easy|merge-two-sorted-lists|
@@ -253,6 +257,9 @@ Linked List|Swap Nodes in Pairs|Medium|swap-nodes-in-pairs|
 Linked List|Swapping Nodes in a Linked List|Medium|swapping-nodes-in-a-linked-list|
 Linked List|All O'one Data Structure|Hard|all-oone-data-structure|
 Linked List|LFU Cache|Hard|lfu-cache|
+Linked List|Reverse Nodes in Even Length Groups|Medium|reverse-nodes-in-even-length-groups|
+Linked List|Merge Nodes in Between Zeros|Medium|merge-nodes-in-between-zeros|
+Linked List|Merge In Between Linked Lists|Medium|merge-in-between-linked-lists|
 Stack|Valid Parentheses|Easy|valid-parentheses|
 Stack|Min Stack|Medium|min-stack|
 Stack|Evaluate Reverse Polish Notation|Medium|evaluate-reverse-polish-notation|
@@ -281,6 +288,7 @@ Stack|Sum of Subarray Minimums|Medium|sum-of-subarray-minimums|
 Stack|Longest Valid Parentheses|Hard|longest-valid-parentheses|
 Stack|Maximal Rectangle|Hard|maximal-rectangle|
 Stack|Online Stock Span|Medium|online-stock-span|
+Stack|Parse Lisp Expression|Hard|parse-lisp-expression|
 Heap / Priority Queue|Kth Largest Element in a Stream|Easy|kth-largest-element-in-a-stream|
 Heap / Priority Queue|Last Stone Weight|Easy|last-stone-weight|
 Heap / Priority Queue|K Closest Points to Origin|Medium|k-closest-points-to-origin|
@@ -313,6 +321,7 @@ Heap / Priority Queue|Minimum Cost to Hire K Workers|Hard|minimum-cost-to-hire-k
 Heap / Priority Queue|Minimum Number of Refueling Stops|Hard|minimum-number-of-refueling-stops|
 Heap / Priority Queue|Sliding Window Median|Hard|sliding-window-median|
 Heap / Priority Queue|Trapping Rain Water II|Hard|trapping-rain-water-ii|
+Heap / Priority Queue|The Number of the Smallest Unoccupied Chair|Medium|the-number-of-the-smallest-unoccupied-chair|
 Tree|Invert Binary Tree|Easy|invert-binary-tree|
 Tree|Maximum Depth of Binary Tree|Easy|maximum-depth-of-binary-tree|
 Tree|Diameter of Binary Tree|Easy|diameter-of-binary-tree|
@@ -392,6 +401,9 @@ Sliding Window|Minimum Number of K Consecutive Bit Flips|Hard|minimum-number-of-
 Sliding Window|Shortest Subarray with Sum at Least K|Hard|shortest-subarray-with-sum-at-least-k|
 Sliding Window|Smallest Range Covering Elements from K Lists|Hard|smallest-range-covering-elements-from-k-lists|
 Sliding Window|Subarrays with K Different Integers|Hard|subarrays-with-k-different-integers|
+Sliding Window|Substrings of Size Three with Distinct Characters|Easy|substrings-of-size-three-with-distinct-characters|
+Sliding Window|Continuous Subarrays|Medium|continuous-subarrays|
+Sliding Window|Shortest Subarray to be Removed to Make Array Sorted|Medium|shortest-subarray-to-be-removed-to-make-array-sorted|
 DP|Climbing Stairs|Easy|climbing-stairs|
 DP|Min Cost Climbing Stairs|Easy|min-cost-climbing-stairs|
 DP|House Robber|Medium|house-robber|
@@ -503,6 +515,7 @@ Graph|Shortest Path in a Grid with Obstacles Elimination|Hard|shortest-path-in-a
 Graph|Similar String Groups|Hard|similar-string-groups|
 Graph|Sort Items by Groups Respecting Dependencies|Hard|sort-items-by-groups-respecting-dependencies|
 Graph|Word Ladder II|Hard|word-ladder-ii|
+Graph|Number of Good Paths|Hard|number-of-good-paths|
 Design|LRU Cache|Medium|lru-cache|
 Design|Design Twitter|Medium|design-twitter|
 Design|Design Circular Queue|Medium|design-circular-queue|
@@ -527,6 +540,7 @@ Math|Spiral Matrix II|Medium|spiral-matrix-ii|
 Math|Spiral Matrix III|Medium|spiral-matrix-iii|
 Math|Spiral Matrix IV|Medium|spiral-matrix-iv|
 Math|Game of Life|Medium|game-of-life|
+Math|Adding Two Negabinary Numbers|Medium|adding-two-negabinary-numbers|
 Bit Manipulation|Single Number|Easy|single-number|
 Bit Manipulation|Number of 1 Bits|Easy|number-of-1-bits|
 Bit Manipulation|Counting Bits|Easy|counting-bits|
@@ -551,6 +565,7 @@ Bit Manipulation|Maximum XOR of Two Numbers in an Array|Medium|maximum-xor-of-tw
 Bit Manipulation|Single Number II|Medium|single-number-ii|
 Bit Manipulation|Single Number III|Medium|single-number-iii|
 Bit Manipulation|XOR Queries of a Subarray|Medium|xor-queries-of-a-subarray|
+Bit Manipulation|Find the XOR of Numbers Which Appear Twice|Easy|find-the-xor-of-numbers-which-appear-twice|
 Intervals|Insert Interval|Medium|insert-interval|
 Intervals|Merge Intervals|Medium|merge-intervals|
 Intervals|Non-overlapping Intervals|Medium|non-overlapping-intervals|
@@ -571,6 +586,7 @@ Intervals|Russian Doll Envelopes|Hard|russian-doll-envelopes|
 Intervals|The Skyline Problem|Hard|the-skyline-problem|
 Intervals|My Calendar I|Medium|my-calendar-i|
 Intervals|Data Stream as Disjoint Intervals|Hard|data-stream-as-disjoint-intervals|
+Intervals|Check if All the Integers in a Range Are Covered|Easy|check-if-all-the-integers-in-a-range-are-covered|
 Extra|4Sum|Medium|4sum|
 Extra|Maximum Subarray Min-Product|Medium|maximum-subarray-min-product|
 Extra|Longest Happy String|Medium|longest-happy-string|

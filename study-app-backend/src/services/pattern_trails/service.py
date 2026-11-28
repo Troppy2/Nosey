@@ -17,9 +17,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.models.lc_sync import LCActivityDate, LCProgress
 from src.models.pattern_trail import (
+    PTFight,
     PTGateAnswer,
     PTGateAttempt,
     PTGateItem,
+    PTPathProblem,
+    PTPlayer,
     PTRedo,
     PTStep,
     PTSubtopic,
@@ -28,6 +31,8 @@ from src.models.pattern_trail import (
     PTUserStep,
 )
 from src.schemas.pattern_trails_schema import (
+    PTEnemy,
+    PTFightSummary,
     PTGateAttemptOut,
     PTGateItemOut,
     PTGateSolveResponse,
@@ -36,9 +41,11 @@ from src.schemas.pattern_trails_schema import (
     PTMapResponse,
     PTPathResponse,
     PTPattern,
+    PTPlayerSummary,
     PTRedoListResponse,
     PTRedoOut,
     PTRedoResultResponse,
+    PTRewardsOut,
     PTStats,
     PTStepOut,
     PTStepResultResponse,
@@ -46,7 +53,9 @@ from src.schemas.pattern_trails_schema import (
     PTTopicSummary,
     PTWeakest,
 )
-from src.services.pattern_trails import rules
+from src.services import lc_catalog
+from src.services.pattern_trails import rpg_player, rpg_rules, rules
+from src.services.pattern_trails.trails import enemy_info
 from src.utils.exceptions import ResourceNotFoundException, StudyAppException
 
 
@@ -74,6 +83,30 @@ def _cues(raw: str) -> list[str]:
     return [str(cue) for cue in value if isinstance(cue, str)] if isinstance(value, list) else []
 
 
+def round_plan_of(sub: PTSubtopic) -> tuple[str, ...]:
+    try:
+        raw = json.loads(sub.round_plan_json or "[]")
+    except (TypeError, ValueError):
+        raw = []
+    return rpg_rules.round_plan([d for d in raw if isinstance(d, str)] if isinstance(raw, list) else [])
+
+
+def rewards_out(rewards: rpg_player.Rewards) -> PTRewardsOut:
+    return PTRewardsOut(
+        xp=rewards.xp,
+        level_before=rewards.level_before,
+        level_after=rewards.level_after,
+        leveled_up=rewards.leveled_up,
+        helpers=dict(rewards.helpers),
+        unlocked=list(rewards.unlocked),
+    )
+
+
+def problem_difficulty(slug: str) -> str:
+    known = lc_catalog.get(slug)
+    return known.difficulty if known else "Medium"
+
+
 def _local_day(now: datetime, tz_offset_minutes: int) -> str:
     # tz_offset is Date.getTimezoneOffset(): minutes BEHIND UTC (same as mock interviews).
     return (now - timedelta(minutes=tz_offset_minutes)).strftime("%Y-%m-%d")
@@ -90,6 +123,11 @@ class _Content:
     subtopic_by_id: dict[int, PTSubtopic]
     topic_by_id: dict[int, PTTopic]
     step_by_id: dict[int, PTStep]
+    # RPG: each path's real problem pool. A path with a pool is fought, not stepped.
+    problems_by_subtopic: dict[int, list[PTPathProblem]] = field(default_factory=dict)
+
+    def fought(self, sub_id: int) -> bool:
+        return bool(self.problems_by_subtopic.get(sub_id))
 
 
 @dataclass
@@ -97,6 +135,9 @@ class _Progress:
     lessons: dict[int, PTUserLesson]
     user_steps: dict[int, PTUserStep]
     live_redos: list[PTRedo]
+    # RPG: paths whose enemy the user beat, and the open fight per path.
+    defeated: set[int] = field(default_factory=set)
+    open_fights: dict[int, PTFight] = field(default_factory=dict)
     # Computed: per subtopic id
     states: dict[int, list[str]] = field(default_factory=dict)
     finished: dict[int, bool] = field(default_factory=dict)
@@ -114,6 +155,10 @@ class PatternTrailService:
             await session.execute(select(PTSubtopic).order_by(PTSubtopic.sort_order, PTSubtopic.id))
         ).scalars().all()
         steps = (await session.execute(select(PTStep).order_by(PTStep.position))).scalars().all()
+        problems = (await session.execute(select(PTPathProblem).order_by(PTPathProblem.id))).scalars().all()
+        by_problem: dict[int, list[PTPathProblem]] = {}
+        for problem in problems:
+            by_problem.setdefault(problem.subtopic_id, []).append(problem)
         by_topic: dict[int, list[PTSubtopic]] = {topic.id: [] for topic in topics}
         for sub in subtopics:
             by_topic.setdefault(sub.topic_id, []).append(sub)
@@ -127,6 +172,7 @@ class PatternTrailService:
             subtopic_by_id={sub.id: sub for sub in subtopics},
             topic_by_id={topic.id: topic for topic in topics},
             step_by_id={step.id: step for step in steps},
+            problems_by_subtopic=by_problem,
         )
 
     async def _progress(self, session: AsyncSession, user_id: int, content: _Content) -> _Progress:
@@ -152,6 +198,12 @@ class PatternTrailService:
             ).scalars().all()
         )
         progress = _Progress(lessons=lessons, user_steps=user_steps, live_redos=redos)
+        fights = (await session.execute(select(PTFight).where(PTFight.user_id == user_id))).scalars().all()
+        for fight in fights:
+            if fight.defeated_at is not None:
+                progress.defeated.add(fight.subtopic_id)
+            else:
+                progress.open_fights[fight.subtopic_id] = fight
         for topic in content.topics:
             finished_flags: list[bool] = []
             for index, sub in enumerate(content.subtopics_by_topic.get(topic.id, [])):
@@ -163,7 +215,11 @@ class PatternTrailService:
                 ]
                 states = rules.step_states(sub.id in lessons, passed, count=len(steps))
                 progress.states[sub.id] = states
-                progress.finished[sub.id] = rules.path_finished(states)
+                # A path with a pool is finished when its enemy is beaten; an older
+                # step-only path keeps the step rule.
+                progress.finished[sub.id] = (
+                    sub.id in progress.defeated if content.fought(sub.id) else rules.path_finished(states)
+                )
                 progress.open[sub.id] = rules.subtopic_open(index, finished_flags)
                 finished_flags.append(progress.finished[sub.id])
         return progress
@@ -172,6 +228,33 @@ class PatternTrailService:
         return rules.gate_open([progress.finished[sub.id] for sub in content.subtopics_by_topic.get(topic_id, [])])
 
     # ── Serializers ───────────────────────────────────────────────────────────
+
+    def _fight_summary(self, content: _Content, progress: _Progress, sub: PTSubtopic) -> Optional[PTFightSummary]:
+        if not content.fought(sub.id):
+            return None
+        key, name, tier = enemy_info(sub.enemy_key)
+        plan = round_plan_of(sub)
+        fight = progress.open_fights.get(sub.id)
+        defeated = sub.id in progress.defeated
+        won = len(plan) if defeated and fight is None else (fight.round_index if fight else 0)
+        return PTFightSummary(
+            enemy=PTEnemy(key=key, name=name, tier=tier),
+            rounds=len(plan),
+            rounds_won=won,
+            defeated=defeated,
+            open_fight_id=fight.id if fight else None,
+        )
+
+    def _boss(self, topic: PTTopic) -> PTEnemy:
+        key, name, tier = enemy_info(topic.boss_key, boss=True)
+        return PTEnemy(key=key, name=name, tier=tier)
+
+    def _pattern(self, sub: PTSubtopic, content: _Content) -> PTPattern:
+        """The gate answer a path stands for. Paths sharing a gate_pattern (the union
+        find variants) are one answer, named after the base path."""
+        key = sub.gate_pattern or sub.slug
+        base = next((s for s in content.subtopic_by_id.values() if s.slug == key), sub)
+        return PTPattern(key=key, title=base.title)
 
     def _redo_out(self, redo: PTRedo, content: _Content, now: datetime) -> PTRedoOut:
         step = content.step_by_id.get(redo.step_id) if redo.step_id else None
@@ -235,6 +318,7 @@ class PatternTrailService:
             finished=progress.finished[sub.id],
             solved_count=sum(1 for state in states if state == rules.PASSED),
             next_subtopic_slug=nxt.slug if nxt else None,
+            fight=self._fight_summary(content, progress, sub),
         )
 
     # ── Map ───────────────────────────────────────────────────────────────────
@@ -277,12 +361,14 @@ class PatternTrailService:
                             step_states=progress.states[sub.id],
                             passed_count=progress.states[sub.id].count(rules.PASSED),
                             stats=self._stats_out(sub_stats[sub.id]),
+                            fight=self._fight_summary(content, progress, sub),
                         )
                         for sub in subs
                     ],
                     finished=finished,
                     gate=self._gate_state(finished, attempts.get(topic.id, []), now),
                     stats=PTStats(**{**self._stats_out(land).model_dump(), "weak": land.weak or any(s.weak for s in stats)}),
+                    boss=self._boss(topic),
                 )
             )
 
@@ -299,6 +385,10 @@ class PatternTrailService:
             )
 
         due = [self._redo_out(redo, content, now) for redo in progress.live_redos]
+        player_xp = (
+            await session.execute(select(PTPlayer.xp).where(PTPlayer.user_id == user_id))
+        ).scalar_one_or_none()
+        info = rpg_rules.level_info(player_xp or 0)
         return PTMapResponse(
             topics=topics_out,
             current_topic_slug=current or first_unfinished or (content.topics[-1].slug if content.topics else None),
@@ -306,6 +396,9 @@ class PatternTrailService:
             redos_due=[redo for redo in due if redo.due],
             redos_waiting=sum(1 for redo in due if not redo.due),
             weakest=weakest,
+            player=PTPlayerSummary(
+                level=info.level, xp=info.xp, level_start_xp=info.level_start_xp, next_level_xp=info.next_level_xp
+            ),
         )
 
     def _stats_out(self, stat: rules.PatternStat) -> PTStats:
@@ -621,6 +714,16 @@ class PatternTrailService:
         if _aware(redo.due_at) > now:
             raise TrailConflict("This redo is not due yet.")
         passed = accepted and 0 <= seconds <= redo.time_limit_s
+        rewards: Optional[PTRewardsOut] = None
+        if passed:
+            row = await rpg_player.player(session, user_id)
+            earned = rpg_player.start_rewards(row)
+            await rpg_player.award_xp(
+                session, row, earned, kind="rematch", source_id=f"{redo.id}:{redo.interval_index}",
+                xp=rpg_rules.rematch_xp(problem_difficulty(redo.problem_slug)),
+            )
+            await rpg_player.sync_unlocks(session, row, now, earned)
+            rewards = rewards_out(earned)
         nxt = rules.next_redo(redo.interval_index, passed, now)
         redo.last_result = "passed" if passed else "failed"
         if nxt.retired:
@@ -634,14 +737,14 @@ class PatternTrailService:
             passed=passed,
             retired=nxt.retired,
             redo=None if nxt.retired else self._redo_out(redo, content, now),
+            rewards=rewards,
         )
 
     # ── Gate ──────────────────────────────────────────────────────────────────
 
     def _right_pattern(self, item: PTGateItem, content: _Content) -> PTPattern:
         if item.right_subtopic_id is not None and item.right_subtopic_id in content.subtopic_by_id:
-            sub = content.subtopic_by_id[item.right_subtopic_id]
-            return PTPattern(key=sub.slug, title=sub.title)
+            return self._pattern(content.subtopic_by_id[item.right_subtopic_id], content)
         key = item.right_pattern_key or "unknown"
         return PTPattern(key=key, title=item.right_pattern_title or key)
 
@@ -667,14 +770,17 @@ class PatternTrailService:
             elif item.topic_id in finished_topics and self._is_own(item, content):
                 others.append(item)
 
-        options: list[PTPattern] = [
-            PTPattern(key=sub.slug, title=sub.title) for sub in content.subtopics_by_topic.get(topic.id, [])
-        ]
+        options: list[PTPattern] = []
+        for sub in content.subtopics_by_topic.get(topic.id, []):
+            pattern = self._pattern(sub, content)
+            if all(option.key != pattern.key for option in options):
+                options.append(pattern)
         extra: dict[str, PTPattern] = {}
         for t in content.topics:
             if t.id in finished_topics:
                 for sub in content.subtopics_by_topic.get(t.id, []):
-                    extra[sub.slug] = PTPattern(key=sub.slug, title=sub.title)
+                    pattern = self._pattern(sub, content)
+                    extra.setdefault(pattern.key, pattern)
         for item in items:
             if item.topic_id == topic.id and not self._is_own(item, content):
                 pattern = self._right_pattern(item, content)
@@ -756,7 +862,7 @@ class PatternTrailService:
                     id=item.id,
                     position=answer.position,
                     difficulty=item.difficulty,
-                    time_limit_s=rules.step_time_limit(item.difficulty, None),
+                    time_limit_s=rpg_rules.time_limit_s(item.difficulty, boss=True),
                     picked_key=answer.picked_key,
                     correct=answer.correct,
                     right_pattern=self._right_pattern(item, content) if picked else None,
@@ -804,10 +910,11 @@ class PatternTrailService:
 
     async def record_pick(
         self, session: AsyncSession, user_id: int, attempt_id: int, *, item_id: int, picked_key: str, reason: str
-    ) -> tuple[PTGateAttemptOut, PTGateItem, PTPattern, PTPattern, bool]:
+    ) -> tuple[PTGateAttemptOut, PTGateItem, PTPattern, PTPattern, bool, Optional[PTRewardsOut]]:
         """Stores the verdict (decided here, never by the model) and finishes the attempt
-        on the last pick. Returns (attempt, item, picked pattern, right pattern, correct);
-        the route asks Kojo for the note afterwards, outside this transaction."""
+        on the last pick. Returns (attempt, item, picked pattern, right pattern, correct,
+        rewards when this pick beat the boss); the route asks Kojo for the note
+        afterwards, outside this transaction."""
         now = _utcnow()
         attempt = await self._owned_attempt(session, user_id, attempt_id)
         content = await self._content(session)
@@ -830,15 +937,46 @@ class PatternTrailService:
         answer.correct = correct
         answer.reason_text = reason
         picks = [a for a, _ in answers]
+        rewards: Optional[PTRewardsOut] = None
         if all(a.picked_key is not None for a in picks):
             attempt.finished_at = now
             attempt.correct_count = sum(1 for a in picks if a.correct)
             attempt.passed = rules.gate_passed(attempt.correct_count)
             attempt.locked_until = None if attempt.passed else rules.gate_lock_until(now)
+            if attempt.passed:
+                await session.flush()
+                rewards = await self._boss_beaten(session, user_id, attempt, now)
         else:
             attempt.correct_count = sum(1 for a in picks if a.correct)
         await session.commit()
-        return await self._attempt_out(session, content, progress, attempt), item, picked, right, correct
+        out = await self._attempt_out(session, content, progress, attempt)
+        return out, item, picked, right, correct, rewards
+
+    async def _boss_beaten(
+        self, session: AsyncSession, user_id: int, attempt: PTGateAttempt, now: datetime
+    ) -> PTRewardsOut:
+        """Boss XP every win; helpers (one of each) only the first time this boss falls,
+        so re-fighting a beaten boss pays XP but no helpers. Unlocks follow."""
+        row = await rpg_player.player(session, user_id)
+        rewards = rpg_player.start_rewards(row)
+        await rpg_player.award_xp(
+            session, row, rewards, kind="boss", source_id=str(attempt.id), xp=rpg_rules.defeat_xp(boss=True)
+        )
+        earlier = (
+            await session.execute(
+                select(PTGateAttempt.id).where(
+                    PTGateAttempt.user_id == user_id,
+                    PTGateAttempt.topic_id == attempt.topic_id,
+                    PTGateAttempt.passed.is_(True),
+                    PTGateAttempt.id != attempt.id,
+                )
+            )
+        ).first()
+        if earlier is None:
+            effects = await rpg_player.effects_for(session, user_id, row.character_key, boss=True)
+            await rpg_player.add_helpers(session, user_id, rpg_rules.boss_drop(effects), effects, rewards)
+        await rpg_player.sync_unlocks(session, row, now, rewards)
+        return rewards_out(rewards)
 
     async def save_note(self, session: AsyncSession, attempt_id: int, item_id: int, note: str) -> None:
         answer = (
@@ -865,11 +1003,22 @@ class PatternTrailService:
         answer, item = match
         if answer.picked_key is None:
             raise TrailConflict("Pick a pattern first.")
-        limit = rules.step_time_limit(item.difficulty, None)
+        limit = rpg_rules.time_limit_s(item.difficulty, boss=True)
         solved = accepted and 0 <= seconds <= limit
         slow = solved and rules.is_slow(seconds, limit)
+        first_post = answer.solved is None
         answer.solved = solved
         answer.seconds = seconds
+        rewards: Optional[PTRewardsOut] = None
+        if solved and first_post:
+            row = await rpg_player.player(session, user_id)
+            earned = rpg_player.start_rewards(row)
+            await rpg_player.award_xp(
+                session, row, earned, kind="gate_solve", source_id=f"{attempt_id}:{item.id}",
+                xp=rpg_rules.round_xp(item.difficulty, seconds, limit, first_try=False, boss=True),
+            )
+            await rpg_player.sync_unlocks(session, row, now, earned)
+            rewards = rewards_out(earned)
         redo: Optional[PTRedo] = None
         if not solved or slow:
             redo = await self._schedule_redo(
@@ -880,4 +1029,5 @@ class PatternTrailService:
         return PTGateSolveResponse(
             item_id=item.id, solved=solved, slow=slow,
             redo=self._redo_out(redo, content, now) if redo else None,
+            rewards=rewards,
         )

@@ -46,6 +46,13 @@ import {
   fetchLCNotes,
   syncLCNotes,
   fetchTrailRedos,
+  fetchTrailFight,
+  fetchTrailPlayer,
+  submitTrailFight,
+  requestTrailKojoProblem,
+  acceptTrailKojoProblem,
+  reuseTrailRealProblem,
+  spendTrailHelper,
   postTrailRedoResult,
   postTrailStepResult,
   fetchLCWorkspace,
@@ -97,7 +104,10 @@ import { ExecutionVisualizer } from "../components/ExecutionVisualizer";
 import { Link, useNavigate } from "react-router-dom";
 import { clock, readTrailRun, trailLimit, type TrailRun } from "../lib/trailEditor";
 import { TrailWriteup } from "../components/trails/TrailWriteup";
-import type { PTStepResult } from "../lib/types";
+import { FightBarEnd, FightBarStart, FightResult, KojoWriting } from "../components/trails/rpg/Fight";
+import { caseCounts, HELPER_NAMES, roundElapsed } from "../lib/trailFight";
+import { useMobileShell } from "../lib/useMobileShell";
+import type { PTFight, PTFightSubmitResult, PTPlayer, PTStepResult } from "../lib/types";
 import type {
   LeetCodeProblemData,
   LeetCodeComplexityCheckResponse,
@@ -2190,6 +2200,16 @@ export default function LeetCodeMode() {
   const [trailRedoSlugs, setTrailRedoSlugs] = useState<Record<number, string>>({});
   const [trailBlank, setTrailBlank] = useState<{ slug: string; name: string; pass: number } | null>(null);
   const trailOpened = useRef(false);
+  // Pattern Trails RPG fight (trail.kind === "fight"). The server owns hearts, rounds and XP.
+  const [fight, setFight] = useState<PTFight | null>(null);
+  const [fightResult, setFightResult] = useState<PTFightSubmitResult | null>(null);
+  const [fightNote, setFightNote] = useState<{ text: string; good?: boolean; lost?: boolean } | null>(null);
+  const [fightPlayer, setFightPlayer] = useState<PTPlayer | null>(null);
+  const [kojoWriting, setKojoWriting] = useState(false);
+  const [fightWriteup, setFightWriteup] = useState<{ roundIndex: number; code: string; xp: number; title: string } | null>(null);
+  const fightPrefetched = useRef("");
+  const fightCode = useRef("");
+  const mobileShell = useMobileShell();
   const [view, setView] = useState<View>(() => (initialLecture ? { type: "lectures" } : loadSavedView()));
   const lectureOrigin = useRef(false);
   useEffect(() => {
@@ -4555,8 +4575,9 @@ export default function LeetCodeMode() {
       }
 
       // Interview realism: a real interviewer never tells you the bug or the fix, so Kojo
-      // does not grade the run. The pass/fail cases above are all the user sees.
-      if (result.cases?.length && !interviewRealism) {
+      // does not grade the run. The pass/fail cases above are all the user sees. Fights
+      // skip it too: hearts are the feedback, and no reward or Submit gives a hint.
+      if (result.cases?.length && !interviewRealism && trail?.kind !== "fight") {
         const customForGrade = customProblems.find((cp) => cp.slug === problemAtRun.slug);
         setGradeLoading(true);
         const testResultsSummary = JSON.stringify(
@@ -4978,6 +4999,26 @@ export default function LeetCodeMode() {
   useEffect(() => {
     if (!trail || trailOpened.current) return;
     trailOpened.current = true;
+    if (trail.kind === "fight") {
+      const backTo = trail.pathSlug ? `/pattern-trails/${trail.pathSlug}` : "/pattern-trails";
+      if (mobileShell) {
+        // Fights are off on phones (and small tablets): the map and path stay.
+        toast.info("Fights need a bigger screen", "Open this path on a computer. Your progress is saved.");
+        navigate(backTo);
+        return;
+      }
+      fetchTrailPlayer().then(setFightPlayer).catch(() => undefined);
+      fetchTrailFight(trail.fightId)
+        .then((loaded) => {
+          if (loaded.defeated) navigate(backTo);
+          else void openFightRound(loaded, true);
+        })
+        .catch((e) => {
+          toast.error("Could not load this fight", e instanceof Error ? e.message : undefined);
+          navigate(backTo);
+        });
+      return;
+    }
     openTrailProblem(trail.slug);
     if (trail.kind === "redo") {
       fetchTrailRedos()
@@ -5013,12 +5054,15 @@ export default function LeetCodeMode() {
     return () => window.clearInterval(id);
   }, [trailStartedAt]);
 
-  const trailLimitS = trailLimit(currentProblem?.difficulty);
+  const trailLimitS =
+    trail?.kind === "fight" && fight?.problem ? fight.problem.time_limit_s : trailLimit(currentProblem?.difficulty);
   const trailElapsed = trailStartedAt == null ? 0 : (trailNow - trailStartedAt) / 1000;
 
   // The clock ran out before the tests passed: the attempt counts as missed.
   useEffect(() => {
     if (!trail || trailStartedAt == null || trailWriteup || trailBusy || trailTimeUp.current) return;
+    // A fight round runs on past the limit: over time is a smaller win, never a loss.
+    if (trail.kind === "fight") return;
     if (trailElapsed <= trailLimitS) return;
     trailTimeUp.current = true;
     toast.info("Time is up", "Kojo stays put and this one comes back as a redo.");
@@ -5027,7 +5071,7 @@ export default function LeetCodeMode() {
   }, [trailElapsed > trailLimitS]);
 
   function leaveTrail() {
-    if (trail?.kind === "step" && trail.pathSlug) navigate(`/pattern-trails/${trail.pathSlug}`);
+    if ((trail?.kind === "step" || trail?.kind === "fight") && trail.pathSlug) navigate(`/pattern-trails/${trail.pathSlug}`);
     else navigate("/pattern-trails");
   }
 
@@ -5051,8 +5095,182 @@ export default function LeetCodeMode() {
     });
   }
 
-  async function trailSubmitted(ok: boolean) {
+  // ── Fight rounds ─────────────────────────────────────────────────────────────
+
+  /** Open the fight's running round in the editor (a real or a Kojo-made problem). */
+  async function openFightRound(next: PTFight, resume = false) {
+    setFight(next);
+    setFightNote(null);
+    if (!next.problem) {
+      if (!next.defeated) void kojoTopUp(next);
+      return;
+    }
+    const slug = next.problem.slug;
+    if (next.problem.source === "kojo") {
+      if (!customProblems.some((cp) => cp.slug === slug)) {
+        const fresh = await fetchLCCustomProblems();
+        const mine = fresh.find((cp) => cp.slug === slug);
+        if (mine) persistCustomProblems([...customProblems.filter((cp) => cp.slug !== slug), mine]);
+      }
+      openProblem(CUSTOM_CATEGORY_ID, slug);
+      trailTimeUp.current = false;
+    } else {
+      openTrailProblem(slug);
+    }
+    // A reload resumes the round's clock from the server; a new round starts now.
+    setTrailStartedAt(resume && next.round_started_at ? Date.now() - roundElapsed(next) * 1000 : Date.now());
+  }
+
+  /** The pool is used up: Kojo writes one problem, checks it in this runner, and it
+   *  joins the round. One rewrite if it fails its own tests, then a real one again. */
+  async function kojoTopUp(current: PTFight, prefetch = false) {
+    if (!prefetch) setKojoWriting(true);
+    const fallBack = async () => {
+      const next = await reuseTrailRealProblem(current.id);
+      setKojoWriting(false);
+      await openFightRound(next);
+    };
+    try {
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const made = await requestTrailKojoProblem(current.id, prefetch);
+        const outcome = await checkGeneratedProblem(made.problem);
+        if (outcome.status === "failed") continue;
+        const next = await acceptTrailKojoProblem(current.id, {
+          difficulty: made.difficulty,
+          problem: outcome.problem,
+          status: outcome.status,
+        });
+        if (!prefetch) {
+          setKojoWriting(false);
+          await openFightRound(next);
+        }
+        return;
+      }
+      if (!prefetch) await fallBack();
+    } catch (e) {
+      if (prefetch) return;
+      try {
+        await fallBack();
+      } catch {
+        setKojoWriting(false);
+        toast.error("Could not set up this round", e instanceof Error ? e.message : undefined);
+      }
+    }
+  }
+
+  async function fightSubmit(result: RunnerResult | null) {
+    if (!fight || trailBusy || !fight.problem || result?.notice) return;
+    const { passed, total } = caseCounts(result);
+    const seconds = Math.round(trailElapsed);
+    fightCode.current = currentCode;
+    setTrailBusy(true);
+    try {
+      const res = await submitTrailFight(fight.id, { accepted: !!result?.ok, cases_passed: passed, cases_total: total, seconds });
+      setFight(res.fight);
+      if (res.result === "hit") {
+        setFightNote(
+          res.shield_used ? { text: "Second chance used", good: true } : { text: `${passed}/${total} cases`, lost: res.hearts_lost > 0 },
+        );
+        return;
+      }
+      setTrailStartedAt(null);
+      setFightNote(null);
+      if (res.result !== "retreat" && currentProblem) {
+        const slug = currentProblem.slug;
+        setProgress((prev) => {
+          const next = { ...prev, [slug]: true };
+          saveProgress(next);
+          return next;
+        });
+      }
+      try {
+        setFightPlayer(await fetchTrailPlayer());
+      } catch {
+        // The result still shows; only the level bar waits.
+      }
+      setFightResult(res);
+    } catch (e) {
+      toast.error("Could not save this Submit", e instanceof Error ? e.message : undefined);
+    } finally {
+      setTrailBusy(false);
+    }
+  }
+
+  async function spendFightHelper(key: string) {
+    if (!fight) return;
+    try {
+      const res = await spendTrailHelper(key, { fight_id: fight.id });
+      if (res.fight) setFight(res.fight);
+      toast.success(HELPER_NAMES[key] ?? "Helper used", key === "extra-time" ? "+5 minutes on this round." : "Your next wrong Submit costs no heart.");
+    } catch (e) {
+      toast.error("Could not use that helper", e instanceof Error ? e.message : undefined);
+    }
+  }
+
+  // A spare Kojo problem in the background when few unseen ones remain (once per round).
+  useEffect(() => {
+    if (!fight || !fight.prefetch_kojo || !fight.problem || fight.defeated) return;
+    const key = `${fight.id}:${fight.round_index}`;
+    if (fightPrefetched.current === key) return;
+    fightPrefetched.current = key;
+    void kojoTopUp(fight, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fight?.id, fight?.round_index, fight?.prefetch_kojo]);
+
+  const WRITEUP_BONUS: Record<string, number> = { Easy: 5, Medium: 10, Hard: 20 };
+  const fightWonIndex = fightResult && fightResult.result !== "retreat" && fightResult.result !== "hit" ? fightResult.fight.round_index - 1 : -1;
+  const fightOverlays =
+    trail?.kind === "fight" ? (
+      <>
+        {kojoWriting && fight ? <KojoWriting fight={fight} /> : null}
+        {fightResult && !fightWriteup ? (
+          <FightResult
+            res={fightResult}
+            player={fightPlayer}
+            gear={(fightPlayer?.catalog ?? []).filter((c) => c.kind === "cosmetic" && c.equipped && c.sprite).map((c) => c.sprite as string)}
+            writeupXp={fightWonIndex >= 0 ? WRITEUP_BONUS[fightResult.fight.round_plan[fightWonIndex]] ?? null : null}
+            onNext={() => {
+              const next = fightResult.fight;
+              setFightResult(null);
+              void openFightRound(next);
+            }}
+            onLeave={() => {
+              setFightResult(null);
+              leaveTrail();
+            }}
+            onWriteup={() =>
+              setFightWriteup({
+                roundIndex: fightWonIndex,
+                code: fightCode.current,
+                xp: WRITEUP_BONUS[fightResult.fight.round_plan[fightWonIndex]] ?? 0,
+                title: currentProblem?.title ?? "Your solve",
+              })
+            }
+          />
+        ) : null}
+        {fightWriteup && fight ? (
+          <TrailWriteup
+            bonus={{ fightId: fight.id, roundIndex: fightWriteup.roundIndex, xp: fightWriteup.xp }}
+            title={fightWriteup.title}
+            code={fightWriteup.code}
+            onBonusDone={(xp) => {
+              setFightWriteup(null);
+              if (xp > 0) toast.success(`+${xp} XP`, "Kojo passed your write-up.");
+              else toast.info("Kojo could not read it right now", "The round stays won.");
+              fetchTrailPlayer().then(setFightPlayer).catch(() => undefined);
+            }}
+            onClose={() => setFightWriteup(null)}
+          />
+        ) : null}
+      </>
+    ) : null;
+
+  async function trailSubmitted(ok: boolean, result: RunnerResult | null = null) {
     if (!trail || !currentProblem) return;
+    if (trail.kind === "fight") {
+      await fightSubmit(result ?? { ok, output: "" });
+      return;
+    }
     if (!ok) {
       toast.info("Not every test passes yet", "Keep going, the clock is still running.");
       return;
@@ -5075,6 +5293,7 @@ export default function LeetCodeMode() {
         }
         return;
       }
+      if (trail.kind !== "redo") return;
       const id = trail.ids[trailRedoIndex];
       const res = await postTrailRedoResult(id, { accepted, seconds });
       if (res.passed) toast.success(res.retired ? "Redo retired" : "Redo passed", res.retired ? "You will not see this one again." : undefined);
@@ -7334,7 +7553,8 @@ export default function LeetCodeMode() {
     </>
   ) : null;
 
-  if (classicEditor) {
+  // Fights live in the tabbed editor's top bar (spec: same editor, HUD in the top bar).
+  if (classicEditor && trail?.kind !== "fight") {
     shortcutsRef.current = { run: () => void handleRunCode(), submit: () => void handleRunCode() };
     return (
     <div className="lc-shell lc-shell--editor">
@@ -7404,7 +7624,7 @@ export default function LeetCodeMode() {
               className="lc-toolbar-btn"
               onClick={async () => {
                 const result = await handleRunCode();
-                if (trail && result) void trailSubmitted(result.ok);
+                if (trail && result) void trailSubmitted(result.ok, result);
               }}
               disabled={!runnable || runnerLoading || trailBusy}
               aria-label="Run code"
@@ -8264,14 +8484,19 @@ export default function LeetCodeMode() {
       <EditorDock
         key={scopeKey("editor:" + currentProblem.slug)}
         locks={{
-          Solutions: assistsLocked
+          // A fight round never shows an answer: Solutions and Kojo wait for the fight.
+          Solutions: trail?.kind === "fight"
+            ? "Solutions open after the fight."
+            : assistsLocked
             ? drillLock
             : isStreakChallengeProblem
               ? "Solutions open after the streak challenge."
               : !hasAttempted
                 ? "Run your code to open Solutions."
                 : undefined,
-          Kojo: assistsLocked
+          Kojo: trail?.kind === "fight"
+            ? "Kojo opens after the fight."
+            : assistsLocked
             ? drillLock
             : isStreakChallengeProblem
               ? "Kojo opens after the streak challenge."
@@ -8299,7 +8524,7 @@ export default function LeetCodeMode() {
             select(currentCode.trim() ? "Submissions" : "Test result");
             setInlineCompletion(true);
             const result = await handleRunCode();
-            if (trail && result) void trailSubmitted(result.ok);
+            if (trail && result) void trailSubmitted(result.ok, result);
           };
           shortcutsRef.current = { run, submit: () => void submit() };
           const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? "Cmd" : "Ctrl";
@@ -8308,7 +8533,16 @@ export default function LeetCodeMode() {
             <div className="lc-topbar-start">
             {/* The category breadcrumb names the technique, so interview realism swaps it for a
                 plain route back to the dashboard. */}
-            {trail ? (
+            {trail?.kind === "fight" && fight ? (
+              <FightBarStart
+                fight={fight}
+                gear={(fightPlayer?.catalog ?? []).filter((c) => c.kind === "cosmetic" && c.equipped && c.sprite).map((c) => c.sprite as string)}
+                note={fightNote?.text}
+                noteGood={fightNote?.good}
+                heartLost={fightNote?.lost}
+                onBack={leaveTrail}
+              />
+            ) : trail ? (
               <button type="button" className="lc-back-btn" onClick={leaveTrail} aria-label="Back to the trail">
                 <ChevronLeftIcon size={16} />
                 <span className="lc-tb-label">Trail</span>
@@ -8344,12 +8578,14 @@ export default function LeetCodeMode() {
                 <span className="lc-tb-label">{currentProblem.categoryLabel}</span>
               </button>
             )}
+            {trail?.kind === "fight" && fight ? null : (
             <div className="lc-editor-title">
               <span title={currentProblem.title}>{currentProblem.title}</span>
               <span className={`lc-difficulty lc-difficulty--${difficultyClass(currentProblem.difficulty)}`}>
                 {currentProblem.difficulty}
               </span>
             </div>
+            )}
             </div>
             <div className="lc-run-group" role="group" aria-label="Run and submit">
               <Button
@@ -8375,7 +8611,10 @@ export default function LeetCodeMode() {
               </Button>
             </div>
             <div className="lc-dock-tools">
-              {trail ? (
+              {fightOverlays}
+              {trail?.kind === "fight" && fight ? (
+                <FightBarEnd fight={fight} elapsedS={trailElapsed} busy={trailBusy} onHelper={(key) => void spendFightHelper(key)} />
+              ) : trail ? (
                 <span className={`lc-trail-chip${trailElapsed > trailLimitS * 0.8 ? " is-late" : ""}`}>
                   {trail.kind === "redo" ? "Redo" : "Trail step"}
                   {trailStartedAt != null ? `, ${clock(trailElapsed)} of ${clock(trailLimitS)}` : ", explain it"}
@@ -8389,7 +8628,9 @@ export default function LeetCodeMode() {
                   onDone={finishTrailStep}
                 />
               ) : null}
-              <ProblemTimer key={currentProblem.slug} timer={problemTimer} onChange={(timer) => setProblemTimer(timer)} onZero={handleTimerZero} />
+              {trail?.kind === "fight" ? null : (
+                <ProblemTimer key={currentProblem.slug} timer={problemTimer} onChange={(timer) => setProblemTimer(timer)} onZero={handleTimerZero} />
+              )}
               {activeDrill ? (
                 <div
                   className={`lc-pass-banner lc-pass-banner--p${activePass}`}
