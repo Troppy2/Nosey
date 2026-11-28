@@ -102,13 +102,12 @@ ITEMS: tuple[Item, ...] = (
     # ── Characters (Kojo always tutors; a character only fights) ───────────────
     # Bonuses are off on boss fights (rpg_rules.active_effects).
     Item(DEFAULT_CHARACTER, "Kojo", CHARACTER, Unlock("default"), sprite="kojo"),
-    # Names and art are placeholders until preview v3 is approved (spec section 8).
     Item("pip", "Pip", CHARACTER, Unlock("boss_beaten", topic="arrays"), "Starts every fight with 4 hearts.",
-         effects=(Effect("extra_heart", 1),), sprite="pip", approved=False),
+         effects=(Effect("extra_heart", 1),), sprite="pip", approved=True),
     Item("quill", "Quill", CHARACTER, Unlock("boss_beaten", topic="strings"), "+10% time on every round.",
-         effects=(Effect("clock_bonus", 0.10),), sprite="quill", approved=False),
+         effects=(Effect("clock_bonus", 0.10),), sprite="quill", approved=True),
     Item("moss", "Moss", CHARACTER, Unlock("boss_beaten", topic="hash-table"), "A helper every 2 rounds won.",
-         effects=(Effect("drop_every", 2),), sprite="moss", approved=False),
+         effects=(Effect("drop_every", 2),), sprite="moss", approved=True),
 )
 
 BY_KEY: dict[str, Item] = {item.key: item for item in ITEMS}

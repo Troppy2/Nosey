@@ -16,6 +16,7 @@ TOPIC = {
                 "The longest contiguous stretch that still satisfies a rule.",
                 "Once the rule breaks, dropping elements from the left repairs it.",
             ],
+            "enemy": "stretch-worm",
             "pool": {
                 "Easy": ["contains-duplicate-ii", "maximum-average-subarray-i", "defuse-the-bomb"],
                 "Medium": ["max-consecutive-ones-iii", "longest-subarray-of-1s-after-deleting-one-element",
@@ -33,6 +34,7 @@ TOPIC = {
                 "The rule depends on how many of each character the window holds.",
                 "Anagrams, permutations, or 'at most k changes'.",
             ],
+            "enemy": "tally-beetle",
             "pool": {
                 "Easy": ["minimum-recolors-to-get-k-consecutive-black-blocks", "find-the-k-beauty-of-a-number",
                          "substrings-of-size-three-with-distinct-characters"],
@@ -53,6 +55,7 @@ TOPIC = {
                 "Old elements leave from one end, dominated ones from the other.",
             ],
             "rounds": ["Medium", "Medium", "Hard", "Hard"],
+            "enemy": "peak-goat",
             "pool": {
                 "Easy": [],
                 "Medium": ["jump-game-vi",
@@ -73,6 +76,7 @@ TOPIC = {
                 "Once valid, removing from the left can only make it shorter.",
             ],
             "rounds": ["Medium", "Medium", "Medium", "Medium"],
+            "enemy": "squeeze-toad",
             "pool": {
                 "Easy": ["minimum-difference-between-highest-and-lowest-of-k-scores"],
                 "Medium": ["minimum-operations-to-reduce-x-to-zero", "replace-the-substring-for-balanced-string",

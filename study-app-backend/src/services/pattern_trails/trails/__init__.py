@@ -65,6 +65,8 @@ UNGRADABLE: dict[str, str] = {
 }
 DEFAULT_ROUNDS = ("Easy", "Easy", "Medium", "Medium", "Hard")
 
+GENERIC_ENEMIES = ("off-by-one", "null-ghost", "loop-snail", "race-bats", "stack-golem", "leak-jelly")
+
 # Generic enemies by tier (design-previews/pattern-trails-rpg). Repeated across paths
 # until a path gets its own themed enemy.
 ENEMIES: dict[str, dict[str, str]] = {
@@ -74,6 +76,10 @@ ENEMIES: dict[str, dict[str, str]] = {
     "race-bats": {"name": "Race Bats", "tier": "Medium"},
     "stack-golem": {"name": "Stack Golem", "tier": "Hard"},
     "leak-jelly": {"name": "Leak Jelly", "tier": "Hard"},
+    "stretch-worm": {"name": "Stretch Worm", "tier": "Easy"},
+    "tally-beetle": {"name": "Tally Beetle", "tier": "Medium"},
+    "peak-goat": {"name": "Peak Goat", "tier": "Hard"},
+    "squeeze-toad": {"name": "Squeeze Toad", "tier": "Medium"},
 }
 
 # Map order: foundations first, graphs last.
@@ -110,7 +116,7 @@ def enemy_for(path: dict[str, Any]) -> str:
     if own:
         return own
     tier = tier_for(path)
-    choices = sorted(k for k, e in ENEMIES.items() if e["tier"] == tier)
+    choices = sorted(k for k in GENERIC_ENEMIES if ENEMIES[k]["tier"] == tier)
     return choices[sum(map(ord, path["slug"])) % len(choices)]
 
 

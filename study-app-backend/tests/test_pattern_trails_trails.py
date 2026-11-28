@@ -12,6 +12,7 @@ from src.services.pattern_trails.trails import (
     ALL_TOPICS,
     DIFFICULTIES,
     ENEMIES,
+    GENERIC_ENEMIES,
     UNGRADABLE,
     enemy_for,
     fight_pool,
@@ -97,3 +98,18 @@ def test_gate_is_a_fair_boss(topic):
     assert sum(item["pattern"] in own for item in gate) >= 3, "at least 3 items from the topic's own paths"
     # More than one right answer across the gate, so picking the only pattern never wins.
     assert len({item["pattern"] for item in gate}) >= 2
+
+
+def test_sliding_window_paths_have_themed_enemies_others_stay_generic():
+    expected_themed = {
+        "sliding-window-variable": "stretch-worm",
+        "sliding-window-counts": "tally-beetle",
+        "monotonic-deque": "peak-goat",
+        "shortest-valid-window": "squeeze-toad",
+    }
+    for topic, path in PATHS:
+        slug = path["slug"]
+        if topic["slug"] == "sliding-window":
+            assert enemy_for(path) == expected_themed[slug]
+        else:
+            assert enemy_for(path) in GENERIC_ENEMIES
