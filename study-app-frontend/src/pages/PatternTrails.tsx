@@ -42,6 +42,15 @@ const LAND_ICONS: Record<string, IconComponent> = {
   dp: DpTableIcon,
 };
 
+/** KojoCode topics with no trail yet: shown on the map, locked, so the world reads
+ * complete while Kojo builds their paths. Dropped as soon as the real topic ships. */
+const WORKSHOP_LANDS: { slug: string; title: string }[] = [
+  { slug: "dp", title: "Dynamic Programming" },
+  { slug: "backtracking", title: "Backtracking" },
+  { slug: "design", title: "Design" },
+  { slug: "advanced", title: "Advanced" },
+];
+
 function LandGlyph({ topic, index, selected }: { topic: PTTopicSummary; index: number; selected: boolean }) {
   const Icon = topic.icon_key ? LAND_ICONS[topic.icon_key] : undefined;
   const progress = topicProgress(topic);
@@ -105,6 +114,9 @@ export default function PatternTrails() {
   const selectedIndex = Math.max(0, topics.findIndex((t) => t.slug === selectedSlug));
   const topic = topics[selectedIndex] ?? null;
   const currentIndex = Math.max(0, topics.findIndex((t) => t.slug === map?.current_topic_slug));
+  const workshop = useMemo(() => WORKSHOP_LANDS.filter((w) => !topics.some((t) => t.slug === w.slug)), [topics]);
+  const workshopLand = workshop.find((w) => w.slug === selectedSlug) ?? null;
+  const sceneSelected = workshopLand ? topics.length + workshop.indexOf(workshopLand) : selectedIndex;
 
   const stops: SceneStop[] = useMemo(() => {
     const lands: SceneStop[] = topics.map((t, i) => {
@@ -121,6 +133,15 @@ export default function PatternTrails() {
         storm: t.stats.weak ? `Weak spot, ${percent(recognition)} picked right` : null,
       };
     });
+    const building: SceneStop[] = workshop.map((w) => ({
+      key: `workshop-${w.slug}`,
+      kind: "land",
+      short: w.title,
+      status: "Being workshopped",
+      state: "locked",
+      glyph: <span className="pt-land-mystery">?</span>,
+      ariaLabel: `${w.title}: still being workshopped`,
+    }));
     const summit: SceneStop = {
       key: "summit",
       kind: "summit",
@@ -130,8 +151,8 @@ export default function PatternTrails() {
       glyph: <SummitIcon size={24} />,
       ariaLabel: "The summit: clear every land's gate to reach it",
     };
-    return [...lands, summit];
-  }, [topics, currentIndex, selectedSlug]);
+    return [...lands, ...building, summit];
+  }, [topics, workshop, currentIndex, selectedSlug]);
 
   if (error) {
     return (
@@ -186,15 +207,26 @@ export default function PatternTrails() {
           stops={stops}
           orientation={mobile ? "vertical" : "horizontal"}
           variant="map"
-          selected={selectedIndex}
-          onSelect={(i) => i < topics.length && setSelectedSlug(topics[i].slug)}
+          selected={sceneSelected}
+          onSelect={(i) => {
+            if (i < topics.length) setSelectedSlug(topics[i].slug);
+            else if (i < topics.length + workshop.length) setSelectedSlug(workshop[i - topics.length].slug);
+          }}
           kojoAt={currentIndex}
           label="World map of pattern lands. Pick a land to see its paths."
         />
       ) : (
         <EmptyState icon={<SummitIcon size={22} />} title="No trails yet" body="Kojo is still laying out the first land. Check back soon." />
       )}
-      {topic ? (
+      {workshopLand ? (
+        <section className="pt-panel pt-land" aria-labelledby="pt-land-title">
+          <div className="pt-panel-head">
+            <h2 id="pt-land-title">{workshopLand.title}</h2>
+            <span className="muted">Locked</span>
+          </div>
+          <p>Still being workshopped. Kojo is laying out these paths; this land opens when they are ready.</p>
+        </section>
+      ) : topic ? (
         <div className="pt-map-body">
           <section className="pt-panel pt-land" aria-labelledby="pt-land-title" data-tour="pt-land">
             <div className="pt-panel-head">
@@ -265,7 +297,9 @@ export default function PatternTrails() {
             </ol>
             {nextPath ? (
               <div className="pt-panel-actions">
-                <Button onClick={() => navigate(`/pattern-trails/${nextPath.slug}`)}>Walk with Kojo</Button>
+                <button type="button" className="ptf ptf-btn" onClick={() => navigate(`/pattern-trails/${nextPath.slug}`)}>
+                  Walk with Kojo
+                </button>
               </div>
             ) : null}
           </section>
@@ -281,7 +315,9 @@ export default function PatternTrails() {
                   Problems you failed or took too long on come back after 1 day, 1 week and 3 weeks, on a timer.
                 </p>
                 {redoUrl ? (
-                  <Button onClick={() => navigate(redoUrl)}>Start redos</Button>
+                  <button type="button" className="ptf ptf-btn" onClick={() => navigate(redoUrl)}>
+                    Start redos
+                  </button>
                 ) : (
                   <p className="muted">Nothing is due today.</p>
                 )}

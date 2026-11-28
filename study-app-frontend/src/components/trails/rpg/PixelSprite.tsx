@@ -6,8 +6,16 @@ import "../../../styles/components/pt-rpg.css";
 const TONES: Record<string, string> = {
   "#": "dark", d: "dark", D: "dark-mid", m: "mid", l: "light", b: "light", w: "lightest", W: "white",
   k: "ink", e: "ink", n: "ink", r: "danger", y: "yarn", c: "caution", i: "water", I: "info",
-  s: "storm", p: "lilac", P: "violet", o: "pink",
+  s: "storm", p: "lilac", P: "violet", o: "pink", g: "positive",
+  // Path scene landscape (PathScene)
+  1: "sky-1", 2: "sky-2", 3: "sky-3", U: "sun", L: "light", M: "light-mid", G: "ground",
+  R: "sand", E: "sand-edge", T: "bark",
 };
+
+/** The tone class suffix for a palette character, or undefined for empty. */
+export function toneOf(ch: string): string | undefined {
+  return TONES[ch];
+}
 
 export type SpriteLayer = {
   name: string;

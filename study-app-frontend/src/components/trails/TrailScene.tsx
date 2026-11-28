@@ -15,6 +15,9 @@ import {
   type TrailLayout,
 } from "../../lib/trailLayout";
 import type { StopState } from "../../lib/trailView";
+import { CELL, pixelBackdrop } from "../../lib/pixelBackdrop";
+import { computeSpriteLayout, toneOf } from "./rpg/PixelSprite";
+import "../../styles/components/pt-rpg.css";
 import "../../styles/pages/pattern-trails.css";
 
 export type SceneStop = {
@@ -49,157 +52,88 @@ type Props = {
   children?: ReactNode;
 };
 
-function Flower({ x, y, tone, delay }: { x: number; y: number; tone: "pink" | "gold" | "lilac" | "white"; delay: number }) {
-  return (
-    <g className="pt-flower" style={{ animationDelay: `${-delay}s` }}>
-      <path d={`M${x} ${y + 30}v-26`} className="pt-stem" />
-      <g className={`pt-petals pt-petals--${tone}`}>
-        <circle cx={x} cy={y} r={6} />
-        <circle cx={x - 8} cy={y + 7} r={6} />
-        <circle cx={x + 8} cy={y + 7} r={6} />
-        <circle cx={x - 4} cy={y + 15} r={6} />
-        <circle cx={x + 4} cy={y + 15} r={6} />
-      </g>
-      <circle cx={x} cy={y + 8} r={4} className="pt-flower-heart" />
-    </g>
-  );
-}
-
-/** A redo beside its stop: drooping and grey while it waits, upright and gold when due. */
-function RedoFlower({ x, y, due }: { x: number; y: number; due: boolean }) {
-  return (
-    <g className={due ? "pt-redo-flower is-due" : "pt-redo-flower"}>
-      <path d={`M${x} ${y + 34}v-28`} className={due ? "pt-stem" : "pt-stem pt-stem--wilt"} />
-      <g className={due ? "pt-petals pt-petals--gold" : "pt-petals pt-petals--wilt"}>
-        <circle cx={x} cy={y} r={6} />
-        <circle cx={x - 7} cy={y + 6} r={6} />
-        <circle cx={x + 7} cy={y + 6} r={6} />
-        <circle cx={x} cy={y + 12} r={6} />
-      </g>
-      <circle cx={x} cy={y + 6} r={4} className="pt-flower-heart" />
-    </g>
-  );
-}
-
-function Tree({ x, y, scale = 1 }: { x: number; y: number; scale?: number }) {
-  return (
-    <g transform={`translate(${x} ${y}) scale(${scale})`} className="pt-tree">
-      <rect x={-4} y={0} width={8} height={30} className="pt-trunk" />
-      <circle cx={0} cy={-8} r={26} className="pt-leaves" />
-      <circle cx={-12} cy={-18} r={14} className="pt-leaves pt-leaves--light" />
-    </g>
-  );
-}
-
-function Cloud({ y, scale, duration, delay, opacity, travel }: { y: number; scale: number; duration: number; delay: number; opacity: number; travel: number }) {
-  return (
-    <g
-      className="pt-cloud"
-      style={{ animationDuration: `${duration}s`, animationDelay: `${-delay}s`, opacity, "--pt-travel": `${travel}px` } as CSSProperties}
-    >
-      <g transform={`translate(0 ${y}) scale(${scale})`}>
-        <circle cx={50} cy={44} r={26} />
-        <circle cx={88} cy={32} r={30} />
-        <circle cx={126} cy={44} r={24} />
-        <rect x={40} y={44} width={100} height={26} rx={13} />
-      </g>
-    </g>
-  );
-}
-
-function StormCloud({ x, y }: { x: number; y: number }) {
-  return (
-    <g className="pt-storm" transform={`translate(${x - 40} ${y})`}>
-      <g className="pt-storm-cloud">
-        <circle cx={24} cy={22} r={16} />
-        <circle cx={46} cy={14} r={20} />
-        <circle cx={66} cy={24} r={14} />
-        <rect x={16} y={22} width={58} height={16} rx={8} />
-      </g>
-      <g className="pt-rain">
-        <path d="M28 44l-4 10M44 44l-4 10M60 44l-4 10" />
-      </g>
-    </g>
-  );
-}
-
-function Backdrop({ layout, variant, skyId }: { layout: TrailLayout; variant: Props["variant"]; skyId: string }) {
-  const { width: w, height: h, orientation } = layout;
-  const horizontal = orientation === "horizontal";
-  // Hills sit low on a wide scene and only along the top third of a tall one.
-  const hills = horizontal
-    ? [
-        `M0 ${h * 0.46} C${w * 0.16} ${h * 0.38} ${w * 0.34} ${h * 0.43} ${w * 0.5} ${h * 0.47} C${w * 0.68} ${h * 0.52} ${w * 0.84} ${h * 0.4} ${w} ${h * 0.42} V${h} H0Z`,
-        `M0 ${h * 0.58} C${w * 0.22} ${h * 0.5} ${w * 0.44} ${h * 0.6} ${w * 0.64} ${h * 0.56} C${w * 0.82} ${h * 0.52} ${w * 0.92} ${h * 0.5} ${w} ${h * 0.53} V${h} H0Z`,
-        `M0 ${h * 0.72} C${w * 0.26} ${h * 0.66} ${w * 0.52} ${h * 0.74} ${w * 0.76} ${h * 0.7} C${w * 0.9} ${h * 0.68} ${w * 0.96} ${h * 0.69} ${w} ${h * 0.67} V${h} H0Z`,
-      ]
-    : [
-        `M0 230 C${w * 0.3} 190 ${w * 0.6} 240 ${w} 210 V${h} H0Z`,
-        `M0 300 C${w * 0.35} 270 ${w * 0.7} 320 ${w} 290 V${h} H0Z`,
-        `M0 380 C${w * 0.3} 360 ${w * 0.65} 400 ${w} 370 V${h} H0Z`,
-      ];
-  const points = layout.points;
-  const flowers: { x: number; y: number; tone: "pink" | "gold" | "lilac" | "white" }[] = [];
-  const tones = ["pink", "white", "gold", "lilac"] as const;
-  if (horizontal) {
-    // Under the high stops: their signs hang above, so the ground below is free.
-    points.forEach((p, i) => {
-      if (signSide(layout, i) === "above") flowers.push({ x: p.x + 8, y: h - 52, tone: tones[i % 4] });
+/** Palette rows drawn as merged rects, one unit per art pixel. */
+function Cells({ rows }: { rows: readonly string[] }) {
+  const runs = useMemo(() => {
+    const out: { x: number; y: number; w: number; tone: string }[] = [];
+    rows.forEach((row, y) => {
+      let x = 0;
+      while (x < row.length) {
+        let n = 1;
+        while (x + n < row.length && row[x + n] === row[x]) n += 1;
+        const tone = toneOf(row[x]);
+        if (tone) out.push({ x, y, w: n, tone });
+        x += n;
+      }
     });
-    flowers.push({ x: 26, y: h - 44, tone: "pink" }, { x: w - 26, y: h - 50, tone: "lilac" });
-  } else {
-    // On the outer edge between stops (Kojo stands beside the stops themselves).
-    points.forEach((p, i) => {
-      const side = signSide(layout, i);
-      if (i > 0) flowers.push({ x: side === "right" ? 34 : w - 34, y: p.y + 62, tone: tones[i % 4] });
-    });
-  }
-  const trees = horizontal
-    ? points.filter((_, i) => signSide(layout, i) === "below").slice(0, 3).map((p) => ({ x: p.x + 30, y: h * 0.4 }))
-    : [];
+    return out;
+  }, [rows]);
   return (
-    <svg className="pt-scene-art" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" aria-hidden="true" focusable="false">
-      <defs>
-        <linearGradient id={skyId} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" className="pt-sky-top" />
-          <stop offset={horizontal ? "0.62" : "0.3"} className="pt-sky-low" />
-        </linearGradient>
-      </defs>
-      <rect width={w} height={h} fill={`url(#${skyId})`} />
-      {/* Clear of the title card (top left) and the counter (top right). */}
-      <g className="pt-sun" transform={`translate(${horizontal ? (variant === "map" ? 170 : w * 0.65) : w - 70} ${horizontal ? 88 : 70})`}>
-        <g className="pt-sun-rays">
-          <path d="M0 -66v16M0 50v16M-66 0h16M50 0h16M-47 -47l11 11M36 36l11 11M-47 47l11 -11M36 -36l11 -11" />
-        </g>
-        <circle r={32} className="pt-sun-disc" />
+    <>
+      {runs.map((r, i) => (
+        <rect key={i} x={r.x} y={r.y} width={r.w} height={1} className={`ptf-t-${r.tone}`} />
+      ))}
+    </>
+  );
+}
+
+/** A registry sprite at scene units (top left), one art pixel per CELL. */
+function Piece({ name, x, y, className, style }: { name: string; x: number; y: number; className?: string; style?: CSSProperties }) {
+  const { runs } = computeSpriteLayout([name]);
+  return (
+    <g className={className} style={style}>
+      <g transform={`translate(${x} ${y}) scale(${CELL})`}>
+        {runs.map((r, i) => (
+          <rect key={i} x={r.x} y={r.y} width={r.w} height={1} className={`ptf-t-${r.tone}`} />
+        ))}
       </g>
-      <Cloud y={horizontal ? 40 : 30} scale={horizontal ? 0.9 : 0.6} duration={70} delay={20} opacity={1} travel={w + 260} />
-      <Cloud y={horizontal ? 120 : 110} scale={horizontal ? 0.65 : 0.45} duration={95} delay={60} opacity={0.85} travel={w + 260} />
-      {hills.map((d, i) => (
-        <path key={i} d={d} className={`pt-hill pt-hill--${i + 1}`} />
-      ))}
-      {trees.map((t, i) => (
-        <Tree key={i} x={t.x} y={t.y} scale={0.9} />
-      ))}
-      {variant === "map" && horizontal ? (
-        // The summit (last stop) sits on the mountain's shoulder; the flag tops the peak.
-        <g className="pt-mountain" transform={`translate(${points[points.length - 1].x} ${points[points.length - 1].y + 34})`}>
-          <path d="M-110 0 L0 -190 L110 0Z" className="pt-rock" />
-          <path d="M0 -190 L-20 -156 L0 -164 L19 -152Z" className="pt-snow" />
-          <path d="M0 -190V-240" className="pt-flag-pole" />
-          <path d="M2 -238h32l-8 11 8 11H2z" className="pt-flag-cloth" />
+    </g>
+  );
+}
+
+function Backdrop({ layout, variant }: { layout: TrailLayout; variant: Props["variant"] }) {
+  const art = useMemo(() => pixelBackdrop(layout, variant), [layout, variant]);
+  const { width: w, height: h } = layout;
+  let flower = 0;
+  return (
+    <svg className="pt-scene-art" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" shapeRendering="crispEdges" aria-hidden="true" focusable="false">
+      <g transform={`scale(${CELL})`}>
+        <Cells rows={art.grid} />
+        <g className="pt-px-rays">
+          <Cells rows={art.rays} />
         </g>
+      </g>
+      {art.decor.map((d, i) => {
+        if (d.kind === "cloud") {
+          const slow = i % 2 === 1;
+          return (
+            <g
+              key={i}
+              className="pt-cloud"
+              style={{ animationDuration: `${((slow ? 95 : 70) * w) / 1000}s`, animationDelay: `${(-(slow ? 60 : 20) * w) / 1000 - i * 9}s`, "--pt-travel": `${w + 260}px` } as CSSProperties}
+            >
+              <Piece name={d.sprite} x={d.x} y={d.y} />
+              <Piece name={d.sprite} x={d.x + 56} y={d.y - 16} />
+            </g>
+          );
+        }
+        if (d.kind === "flower") {
+          flower += 1;
+          return <Piece key={i} name={d.sprite} x={d.x} y={d.y} className="pt-px-bob" style={{ animationDelay: `${-((flower * 0.7) % 2.4)}s` }} />;
+        }
+        return <Piece key={i} name={d.sprite} x={d.x} y={d.y} />;
+      })}
+      {art.flag ? (
+        <Piece name="scene-flag" x={art.flag.x * CELL} y={(art.flag.y - 7) * CELL} className="pt-px-flag" />
       ) : null}
-      {flowers.map((f, i) => (
-        <Flower key={i} x={f.x} y={f.y} tone={f.tone} delay={(i * 0.7) % 3.6} />
-      ))}
     </svg>
   );
 }
 
 /**
- * The whimsical scene both Pattern Trails pages use: sky, sun, drifting clouds,
- * hills, flowers, a dirt trail through the stops, and Kojo walking it. All
+ * The pixel scene both Pattern Trails pages use: sky, sun, drifting clouds, hills,
+ * flowers and a dirt road sampled from the trail curve (lib/pixelBackdrop.ts), the
+ * stops, and Kojo walking it. All
  * ambient motion stops under reduced motion; the walk becomes a jump.
  */
 export function TrailScene({
@@ -216,12 +150,14 @@ export function TrailScene({
   children,
 }: Props) {
   // The map spreads few lands over the middle instead of pinning them to the edges.
-  const margin = variant === "map" ? Math.max(80, 330 - stops.length * 40) : undefined;
-  const layout = useMemo(() => trailLayout(stops.length, orientation, margin), [stops.length, orientation, margin]);
+  // The map is one linear road (user, 2026-11-28), like a single path. Its ends keep
+  // room for the summit mountain (110 units either side of the last stop).
+  const linear = variant === "map";
+  const margin = linear ? (orientation === "horizontal" ? 160 : undefined) : undefined;
+  const layout = useMemo(() => trailLayout(stops.length, orientation, margin, linear), [stops.length, orientation, margin, linear]);
   const ahead = variant === "map";
   const vertical = layout.orientation === "vertical";
   const uid = useId().replace(/:/g, "");
-  const skyId = `pt-sky-${uid}`;
   const maskId = `pt-walked-${uid}`;
   // Where Kojo rests at a stop. Wide trails: on the trail, just behind the stop
   // (just past it on the map). Tall trails: the signs hang beside the stops on
@@ -308,33 +244,93 @@ export function TrailScene({
   const base = kojoPoint(layout, distance);
   const kojo = toPercent(layout, { x: base.x + offset.x, y: base.y + offset.y });
   const walked = Math.max(0, Math.min(distance + 30, layout.total));
-  const sceneStyle = {
-    aspectRatio: `${layout.width} / ${layout.height}`,
-  } as CSSProperties;
+  // A wide linear map is taller than its frame is wide: it keeps a fixed height and
+  // scrolls sideways (wheel or drag) instead of shrinking to fit.
+  const scrolls = linear && !vertical;
+  const sceneStyle = (
+    scrolls
+      ? { height: "var(--pt-scroll-h)", width: `calc(var(--pt-scroll-h) * ${layout.width / layout.height})` }
+      : { aspectRatio: `${layout.width} / ${layout.height}` }
+  ) as CSSProperties;
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const dragRef = useRef<{ x: number; left: number; moved: boolean } | null>(null);
 
-  return (
-    <div className={`pt-scene pt-scene--${variant} pt-scene--${orientation}`} style={sceneStyle} role="group" aria-label={label}>
-      <Backdrop layout={layout} variant={variant} skyId={skyId} />
-      <svg className="pt-scene-art pt-scene-trail" viewBox={`0 0 ${layout.width} ${layout.height}`} preserveAspectRatio="none" aria-hidden="true" focusable="false">
+  // Open on Kojo: centre the stop Kojo rests at, smoothly once the page is up.
+  useEffect(() => {
+    const el = scrollerRef.current;
+    if (!el || !scrolls) return;
+    const x = kojoPoint(layout, restDistance(kojoAt)).x / layout.width;
+    const target = x * el.scrollWidth - el.clientWidth / 2;
+    el.scrollTo({ left: Math.max(0, target), behavior: prefersReducedMotion() ? "auto" : "smooth" });
+  }, [scrolls, layout, kojoAt, restDistance]);
+
+  // The wheel walks the road: vertical wheel turns into sideways scroll until an end,
+  // then the page scrolls as usual. Needs a non-passive listener to stop the page.
+  useEffect(() => {
+    const el = scrollerRef.current;
+    if (!el || !scrolls) return;
+    const onWheel = (e: WheelEvent) => {
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      const max = el.scrollWidth - el.clientWidth;
+      if ((e.deltaY > 0 && el.scrollLeft < max - 1) || (e.deltaY < 0 && el.scrollLeft > 0)) {
+        e.preventDefault();
+        el.scrollLeft += e.deltaY;
+      }
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [scrolls]);
+
+  const drag = {
+    onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => {
+      if (e.pointerType !== "mouse" || e.button !== 0) return;
+      dragRef.current = { x: e.clientX, left: e.currentTarget.scrollLeft, moved: false };
+    },
+    onPointerMove: (e: React.PointerEvent<HTMLDivElement>) => {
+      const d = dragRef.current;
+      if (!d) return;
+      const dx = e.clientX - d.x;
+      if (!d.moved && Math.abs(dx) > 5) {
+        d.moved = true;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        e.currentTarget.classList.add("is-dragging");
+      }
+      if (d.moved) e.currentTarget.scrollLeft = d.left - dx;
+    },
+    onPointerUp: (e: React.PointerEvent<HTMLDivElement>) => {
+      e.currentTarget.classList.remove("is-dragging");
+      // Keep the drag's end from also clicking a stop.
+      if (dragRef.current?.moved) window.addEventListener("click", (c) => c.stopPropagation(), { capture: true, once: true });
+      dragRef.current = null;
+    },
+  };
+
+  const scene = (
+    <div className={`pt-scene pt-scene--${variant} pt-scene--${orientation}${linear ? " pt-scene--linear" : ""}`} style={sceneStyle} role="group" aria-label={label}>
+      <Backdrop layout={layout} variant={variant} />
+      <svg className="pt-scene-art pt-scene-trail" shapeRendering="crispEdges" viewBox={`0 0 ${layout.width} ${layout.height}`} preserveAspectRatio="none" aria-hidden="true" focusable="false">
         <defs>
           <mask id={maskId} maskUnits="userSpaceOnUse">
             <path d={layout.d} pathLength={layout.total || 1} className="pt-walked-mask" style={{ strokeDasharray: `${walked} ${layout.total + 1}` }} />
           </mask>
         </defs>
-        <path d={layout.d} className="pt-trail-edge" />
-        <path d={layout.d} className="pt-trail" />
         <path d={layout.d} className="pt-trail-steps" mask={`url(#${maskId})`} />
         {stops.map((s, i) =>
           s.redo ? (
-            <RedoFlower
+            <Piece
               key={`redo-${s.key}`}
-              x={layout.points[i].x + (layout.orientation === "horizontal" ? 44 : signSide(layout, i) === "right" ? -30 : 30)}
-              y={layout.points[i].y + (layout.orientation === "horizontal" ? (signSide(layout, i) === "above" ? 20 : -54) : 30)}
-              due={s.redo.due}
+              name={s.redo.due ? "scene-flower-gold" : "scene-flower-wilt"}
+              x={layout.points[i].x + (layout.orientation === "horizontal" ? 32 : signSide(layout, i) === "right" ? -44 : 16)}
+              y={layout.points[i].y + (layout.orientation === "horizontal" ? (signSide(layout, i) === "above" ? 20 : -54) : 24)}
+              className={s.redo.due ? "pt-px-bob" : undefined}
             />
           ) : null,
         )}
-        {stops.map((s, i) => (s.storm ? <StormCloud key={`storm-${s.key}`} x={layout.points[i].x} y={layout.points[i].y - 118} /> : null))}
+        {stops.map((s, i) =>
+          s.storm ? (
+            <Piece key={`storm-${s.key}`} name="scene-storm" x={layout.points[i].x - 40} y={layout.points[i].y - 118} className="pt-px-bob pt-px-bob--slow" />
+          ) : null,
+        )}
       </svg>
       {variant === "path" ? (
         <div className="pt-butterfly" aria-hidden="true">
@@ -366,7 +362,8 @@ export function TrailScene({
       ))}
       <div
         className={`pt-kojo${walking ? " is-walking" : ""}${facingLeft ? " is-left" : ""}`}
-        style={{ left: kojo.left, top: kojo.top }}
+        // On the scrolling map Kojo keeps the size of a 1000-unit scene (56 units).
+        style={{ left: kojo.left, top: kojo.top, ...(scrolls ? { width: `${(5600 / layout.width).toFixed(3)}%` } : null) }}
         aria-hidden="true"
       >
         <KojoSprite walking={walking} width="100%" />
@@ -377,6 +374,12 @@ export function TrailScene({
         </div>
       ) : null}
       {children}
+    </div>
+  );
+  if (!scrolls) return scene;
+  return (
+    <div ref={scrollerRef} className="pt-scroller" {...drag} onPointerCancel={drag.onPointerUp}>
+      {scene}
     </div>
   );
 }

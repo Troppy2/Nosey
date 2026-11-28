@@ -483,6 +483,25 @@ export const SPRITES: Record<string, readonly string[]> = {
     ".kk...kkkkkk...kk.",
     "y................y",
   ],
+  // Path scene pieces (approved in design preview v4, 2026-11-28). Drawn by PathScene.
+  "scene-cloud": ["....WWW.....", "..WWWWWWW...", ".WWWWWWWWWW.", "WWWWWWWWWWWW"],
+  "scene-tree": ["..mmmm..", ".mmmmmm.", "mmmmDmmm", "mmDmmmmm", ".mmmmmm.", "...TT...", "...TT..."],
+  "scene-sign": ["kkkkkkk", "kWWWWWk", "kWWWWWk", "kkkkkkk", "...T...", "...T...", "...T..."],
+  "scene-check": ["....g", "...g.", "g.g..", ".g..."],
+  "scene-quest": [".kk.", "...k", "..k.", "....", "..k."],
+  "scene-stone-won": [".kkkkkk.", "kyyyyyyk", ".kkkkkk."],
+  "scene-stone-now": [".kkkkkk.", "kWWWWWWk", ".kkkkkk."],
+  "scene-stone-next": [".kkkkkk.", "kssssssk", ".kkkkkk."],
+  "scene-yarn": [".kkkk.", "kyykyk", "kykyyk", "kyykyk", ".kkkk."],
+  "scene-flower-white": [".W.", "WyW", ".W.", ".m."],
+  "scene-flower-lilac": [".p.", "pyp", ".p.", ".m."],
+  "scene-flower-pink": [".o.", "oyo", ".o.", ".m."],
+  "scene-tuft": ["m.m", ".m."],
+  // Map scene pieces (pixel map, 2026-11-28): redo flowers, storm, summit flag.
+  "scene-flower-gold": [".y.", "ycy", ".y.", ".m."],
+  "scene-flower-wilt": ["....", "ss..", "sTs.", ".sm.", "..m."],
+  "scene-storm": ["..ssss....", ".ssssss.s.", "ssssssssss", "ssssssssss", "..i..i..i.", ".i..i..i.."],
+  "scene-flag": ["kooo.", "koooo", "kooo.", "k....", "k....", "k....", "k...."],
 };
 
 export const ANCHORS: Record<string, { head: [number, number]; neck: [number, number] }> = {

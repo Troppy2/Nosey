@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Button } from "../Button";
+import { Link } from "react-router-dom";
 import { KojoLecture } from "../KojoWalkthrough";
 import { MarkdownContent } from "../MarkdownContent";
 import { CloseIcon } from "../../icons";
 import type { PTPath } from "../../lib/types";
+import "../../styles/components/pt-rpg.css";
 
 /**
  * Kojo's notes for a path that has no lecture video (or whose video would not
@@ -38,24 +39,22 @@ function TrailNotes({
     <div className="modal-backdrop" onMouseDown={() => !busy && onClose()}>
       <div
         ref={card}
-        className="modal-card pt-notes"
+        className="ptf ptf-hud-card pt-notes"
         role="dialog"
         aria-modal="true"
         aria-labelledby="pt-notes-title"
         onMouseDown={(e) => e.stopPropagation()}
       >
-        <div className="pt-notes-head">
-          <div>
-            <p className="pt-notes-kicker">Kojo's notes</p>
-            <h2 id="pt-notes-title" tabIndex={-1}>
-              {path.title}
-            </h2>
-          </div>
-          <Button variant="ghost" onClick={onClose} aria-label="Close" disabled={busy}>
-            <CloseIcon size={18} />
-          </Button>
+        <div className="ptf-hud-titlebar">
+          <h2 id="pt-notes-title" tabIndex={-1}>
+            {path.title}
+          </h2>
+          <button type="button" className="ptf-hud-close" onClick={onClose} aria-label="Close" disabled={busy}>
+            <CloseIcon size={16} />
+          </button>
         </div>
         <div className="pt-notes-body">
+          <p className="pt-notes-kicker">Kojo's notes</p>
           {path.summary ? <MarkdownContent content={path.summary} /> : null}
           {path.cues.length ? (
             <section>
@@ -74,13 +73,18 @@ function TrailNotes({
             </section>
           ) : null}
         </div>
-        <div className="button-row pt-notes-foot">
+        <div className="pt-notes-foot">
+          <Link to="/leetcode?view=lectures" className="ptf-btn ptf-btn--ghost pt-notes-lectures">
+            Browse lectures
+          </Link>
           {watched ? (
-            <Button onClick={onClose}>Done</Button>
+            <button type="button" className="ptf-btn" onClick={onClose}>
+              Done
+            </button>
           ) : (
-            <Button onClick={onDone} disabled={busy}>
-              {busy ? "Opening step 1" : "Got it, open step 1"}
-            </Button>
+            <button type="button" className="ptf-btn" onClick={onDone} disabled={busy}>
+              {busy ? "Saving" : path.fight ? "Got it, open the fight" : "Got it, open step 1"}
+            </button>
           )}
         </div>
       </div>
