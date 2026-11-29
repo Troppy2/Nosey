@@ -12,6 +12,7 @@ from src.models.kojo_conversation import KojoConversation
 from src.models.kojo_message import KojoMessage
 from src.models.lc_sync import (
     LCActivityDate,
+    LCSolveEvent,
     LCBankProblem,
     LCCodeWorkspace,
     LCCustomProblem,
@@ -81,6 +82,7 @@ __all__ = [
     "KojoConversation",
     "KojoMessage",
     "LCActivityDate",
+    "LCSolveEvent",
     "LCBankProblem",
     "LCCodeWorkspace",
     "LCCustomProblem",

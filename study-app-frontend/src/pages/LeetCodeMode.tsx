@@ -60,6 +60,7 @@ import {
   getStoredUser,
   isGuestSession,
   syncLCProgress,
+  recordLCSolve,
   syncLCWorkspace,
   fetchLeetCodeProblem,
   gradeLeetCodeSubmission,
@@ -4040,6 +4041,7 @@ export default function LeetCodeMode() {
   }
 
   function recordSolvedToday(): string[] {
+    if (activityDates.includes(todayKey())) return activityDates;
     const nextDates = [...activityDates, todayKey()];
     setActivityDates(nextDates);
     saveActivityDates(nextDates);
@@ -4157,6 +4159,22 @@ export default function LeetCodeMode() {
     return bridgedDates;
   }
 
+  // Every pass counts once per problem per local day, wherever it happened (list, bank,
+  // drill pass, trail): the server's solve ledger decides and its tally is the one shown
+  // (user, 2026-11-28). Guests have no server, so they keep the local first-solve tally.
+  function countSolve(slug: string) {
+    if (isGuestSession()) return;
+    recordLCSolve(slug)
+      .then(({ day, today_count }) => {
+        setSolvedDayCounts((prev) => {
+          const next = { ...prev, [day]: today_count };
+          saveActivityCounts(next);
+          return next;
+        });
+      })
+      .catch(() => { });
+  }
+
   function toggleProgress(problem: Problem) {
     const nextDone = !progress[problem.slug];
     const next = { ...progress, [problem.slug]: nextDone };
@@ -4166,7 +4184,8 @@ export default function LeetCodeMode() {
     // Only a first-ever solve optimistically bumps the count; re-checking an
     // already-solved problem must not. The server is authoritative regardless.
     const isNewSolve = nextDone && !solvedAt[problem.slug];
-    const nextCounts = isNewSolve ? bumpTodayCount() : solvedDayCounts;
+    const nextCounts = isNewSolve && isGuestSession() ? bumpTodayCount() : solvedDayCounts;
+    if (nextDone) countSolve(problem.slug);
     pushProgressToDb(next, nextDates, nextCounts).then(refreshServerCounts);
     applyBankCompletion(problem.slug, nextDone);
     setInlineCompletion(false);
@@ -4174,26 +4193,30 @@ export default function LeetCodeMode() {
   }
 
   function markProblemDone(problem: Problem) {
+    countSolve(problem.slug);
     // A pass inside a pending bank run counts for the bank even when the problem was
     // already done globally (it was solved before it was added).
     if (pendingBankRun(problem.slug)) {
       applyBankCompletion(problem.slug, true);
-      // Solved before, but new to this bank: it counts again for today.
       if (progress[problem.slug]) {
-        const nextCounts = bumpTodayCount();
+        const nextCounts = isGuestSession() ? bumpTodayCount() : solvedDayCounts;
         pushProgressToDb(progress, recordSolvedToday(), nextCounts);
         onProblemCompleted(problem, "always");
         return;
       }
     }
-    if (progress[problem.slug]) return;
+    if (progress[problem.slug]) {
+      // Already solved before: the ledger still counts today's pass (once a day), and
+      // the day is active for the streak.
+      pushProgressToDb(progress, recordSolvedToday(), solvedDayCounts);
+      return;
+    }
     const next = { ...progress, [problem.slug]: true };
     setProgress(next);
     saveProgress(next);
-    // Only a first-ever solve optimistically bumps the count; re-solving an
-    // already-solved problem (e.g. a drill re-run) must not. Drill clears are
-    // counted server-side from the drill_completed event, not here.
-    const nextCounts = solvedAt[problem.slug] ? solvedDayCounts : bumpTodayCount();
+    // Logged in: the ledger (countSolve above) owns the tally. Guests: a first-ever
+    // solve bumps their local count.
+    const nextCounts = solvedAt[problem.slug] || !isGuestSession() ? solvedDayCounts : bumpTodayCount();
     const nextDates = recordSolveDates(problem);
     pushProgressToDb(next, nextDates, nextCounts).then(refreshServerCounts);
     onProblemCompleted(problem, "first");

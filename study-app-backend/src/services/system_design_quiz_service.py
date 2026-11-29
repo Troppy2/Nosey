@@ -46,6 +46,7 @@ class SystemDesignQuizService:
         concept_id: str,
         payload: SDQuizGradeRequest,
         session: AsyncSession,
+        tz_offset_minutes: int = 0,
     ) -> SDQuizGradeResponse:
         validate_concept_id(concept_id)
         custom_count = await SDCustomTopicService().frq_count(user_id, concept_id, session)
@@ -140,7 +141,7 @@ class SystemDesignQuizService:
             quiz_done=bool((existing and existing.quiz_done) or passed),
             quiz_best_score=best_score,
         )
-        SystemDesignService.recompute_completed_at(progress)
+        await SystemDesignService.count_if_completed(session, user_id, progress, tz_offset_minutes)
         await session.commit()
 
         return SDQuizGradeResponse(

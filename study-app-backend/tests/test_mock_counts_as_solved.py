@@ -13,9 +13,12 @@ async def test_finished_loop_adds_one_to_today(db_session_maker):
         db.add(user)
         await db.commit()
 
-        await _count_loop_as_solved(db, user.id, 0)
+        # Two finished loops count two; the same loop again does not count twice.
+        await _count_loop_as_solved(db, user.id, 101, 0)
         await db.commit()
-        await _count_loop_as_solved(db, user.id, 0)
+        await _count_loop_as_solved(db, user.id, 102, 0)
+        await db.commit()
+        await _count_loop_as_solved(db, user.id, 101, 0)
         await db.commit()
 
         rows = (await db.execute(select(LCActivityDate).where(LCActivityDate.user_id == user.id))).scalars().all()
