@@ -375,51 +375,25 @@ export function SkeletonChatShell({ label = "Loading your classes" }: { label?: 
 }
 
 /**
- * Pattern Trails map stand-in: a title, the wide scene, then the land panel
- * (path rows) beside the side cards. Mirrors pages/PatternTrails.tsx.
+ * Pattern Trails gate stand-in: the back link, the gate title and its one-line
+ * subtitle, then the "How the gate works" panel. Mirrors pages/PatternTrailGate.tsx
+ * before an attempt. (The map and path pages load in pixel frames instead:
+ * components/trails/TrailMapLoading.tsx and FightPanelLoading.)
  */
-export function SkeletonTrailMap({ label = "Loading pattern trails" }: { label?: string }) {
-  return (
-    <div className="page pt-page skel-trail" role="status" aria-label={label}>
-      <Skeleton width="220px" height="1.8rem" />
-      <Skeleton width="min(420px, 80%)" height="0.9rem" />
-      <Skeleton className="skel-trail-scene" />
-      <div className="skel-trail-below">
-        <div className="skel-trail-panel">
-          <Skeleton width="40%" height="1.3rem" />
-          {Array.from({ length: 3 }, (_, i) => (
-            <Skeleton key={i} width="100%" height="64px" />
-          ))}
-        </div>
-        <div className="skel-trail-side">
-          <Skeleton width="100%" height="120px" />
-          <Skeleton width="100%" height="140px" />
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/** Pattern Trails path stand-in: the scene, then the quest card. Mirrors pages/PatternTrailPath.tsx. */
-export function SkeletonTrailPath({ label = "Loading this path" }: { label?: string }) {
-  return (
-    <div className="page pt-page skel-trail" role="status" aria-label={label}>
-      <Skeleton width="140px" height="0.9rem" />
-      <Skeleton width="min(320px, 70%)" height="1.8rem" />
-      <Skeleton className="skel-trail-scene skel-trail-scene--path" />
-      <Skeleton width="100%" height="140px" />
-    </div>
-  );
-}
-
 export function SkeletonTrailGate({ label = "Loading the gate" }: { label?: string }) {
   return (
-    <div className="page pt-page skel-trail" role="status" aria-label={label}>
-      <Skeleton width="140px" height="0.9rem" />
-      <Skeleton width="min(320px, 70%)" height="1.8rem" />
-      <div className="skel-trail-gate">
-        <Skeleton width="100%" height="320px" />
-        <Skeleton width="100%" height="320px" />
+    <div className="page pt-page pt-gate-page skel-trail" role="status" aria-label={label}>
+      <Skeleton width="110px" height="0.9rem" />
+      <div className="skel-trail-head">
+        <Skeleton width="min(320px, 70%)" height="2rem" />
+        <Skeleton width="min(560px, 90%)" height="0.9rem" />
+      </div>
+      <div className="pt-panel skel-trail-gate">
+        <Skeleton width="180px" height="1.3rem" />
+        {["92%", "86%", "78%", "90%"].map((w) => (
+          <Skeleton key={w} width={w} height="0.9rem" />
+        ))}
+        <Skeleton width="140px" height="44px" />
       </div>
     </div>
   );

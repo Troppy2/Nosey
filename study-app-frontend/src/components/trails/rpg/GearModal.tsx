@@ -11,7 +11,7 @@ import { equipTrailCosmetic, fetchTrailPlayer, selectTrailCharacter } from "../.
 import { toast } from "../../../lib/toast";
 import { levelProgress } from "../../../lib/trailFight";
 import type { PTCatalogEntry, PTPlayer } from "../../../lib/types";
-import { InlineLoading } from "../../Loaders";
+import { PixelLoading } from "./PixelLoading";
 import { fighterLayers } from "./Fight";
 import { PixelSprite } from "./PixelSprite";
 
@@ -162,7 +162,7 @@ export function GearModal({ onClose }: { onClose: () => void }) {
         </div>
         {!player ? (
           <div className="ptf-hud-loading">
-            <InlineLoading label="Loading your gear" />
+            <PixelLoading label="Loading your gear" />
           </div>
         ) : (
           <div className="ptf-hud-body">

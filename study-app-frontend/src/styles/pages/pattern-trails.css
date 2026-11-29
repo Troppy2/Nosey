@@ -890,32 +890,11 @@ a.pt-path-row:hover {
   }
 }
 
-/* Skeletons (components/Skeletons.tsx SkeletonTrailMap / SkeletonTrailPath). */
-.skel-trail .skel-trail-scene {
-  width: 100%;
-  aspect-ratio: 1000 / 560;
-  border-radius: var(--radius-xl);
-}
-.skel-trail-below {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(260px, 340px);
-  gap: var(--space-4);
-}
-.skel-trail-panel,
-.skel-trail-side {
+/* Gate skeleton (components/Skeletons.tsx SkeletonTrailGate). */
+.skel-trail-head {
   display: grid;
   gap: var(--space-2);
-}
-@media (max-width: 900px) {
-  .skel-trail-below {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-@media (max-width: 760px) {
-  .skel-trail .skel-trail-scene--path {
-    aspect-ratio: 400 / 1160;
-    max-height: 70dvh;
-  }
+  margin: var(--space-3) 0 var(--space-4);
 }
 
 /* ── Motion ────────────────────────────────────────────────────────────── */
@@ -1385,13 +1364,10 @@ a.pt-gate-row.is-cleared:hover {
   padding-bottom: calc(var(--dock-clearance) + 72px);
 }
 .skel-trail-gate {
-  display: grid;
-  grid-template-columns: minmax(0, 1.25fr) minmax(300px, 1fr);
-  gap: var(--space-4);
+  gap: var(--space-3);
 }
 @media (max-width: 900px) {
-  .pt-gate-grid,
-  .skel-trail-gate {
+  .pt-gate-grid {
     grid-template-columns: minmax(0, 1fr);
   }
   .pt-gate-progress {

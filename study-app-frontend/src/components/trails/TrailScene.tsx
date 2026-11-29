@@ -131,6 +131,58 @@ function Backdrop({ layout, variant }: { layout: TrailLayout; variant: Props["va
 }
 
 /**
+ * The scene while its stops load: the same sky, hills and road (laid out for `count`
+ * stops), Kojo walking in place at the first stop, and `children` over the sky (the
+ * pixel caption). Sized exactly like the loaded scene so nothing jumps when it lands.
+ */
+export function TrailSceneLoading({
+  variant,
+  orientation,
+  count,
+  children,
+}: {
+  variant: Props["variant"];
+  orientation: Orientation;
+  count: number;
+  children?: ReactNode;
+}) {
+  const linear = variant === "map";
+  const margin = linear ? (orientation === "horizontal" ? 160 : undefined) : undefined;
+  const layout = useMemo(() => trailLayout(count, orientation, margin, linear), [count, orientation, margin, linear]);
+  const vertical = layout.orientation === "vertical";
+  const scrolls = linear && !vertical;
+  const rest = vertical ? layout.lengths[0] : kojoRest(layout, 0, variant === "map");
+  const kojo = toPercent(layout, kojoPoint(layout, rest));
+  const style = (
+    scrolls
+      ? { height: "var(--pt-scroll-h)", width: `calc(var(--pt-scroll-h) * ${layout.width / layout.height})` }
+      : { aspectRatio: `${layout.width} / ${layout.height}` }
+  ) as CSSProperties;
+  const scene = (
+    <div className={`pt-scene pt-scene--${variant} pt-scene--${orientation}${linear ? " pt-scene--linear" : ""} pt-scene--loading`} style={style}>
+      <Backdrop layout={layout} variant={variant} />
+      <div
+        className="pt-kojo is-walking"
+        style={{ left: kojo.left, top: kojo.top, ...(scrolls ? { width: `${(5600 / layout.width).toFixed(3)}%` } : null) }}
+        aria-hidden="true"
+      >
+        <KojoSprite walking width="100%" />
+      </div>
+      {scrolls ? null : children}
+    </div>
+  );
+  // The scrolling map is wider than its frame, so the caption sits on the frame.
+  return scrolls ? (
+    <div className="pt-loading-frame">
+      <div className="pt-scroller pt-scroller--loading">{scene}</div>
+      {children}
+    </div>
+  ) : (
+    scene
+  );
+}
+
+/**
  * The pixel scene both Pattern Trails pages use: sky, sun, drifting clouds, hills,
  * flowers and a dirt road sampled from the trail curve (lib/pixelBackdrop.ts), the
  * stops, and Kojo walking it. All
