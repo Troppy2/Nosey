@@ -475,3 +475,28 @@ body:has(.lc-docked) .toast-close { min-width: 44px; min-height: 44px; }
 .lc-docked .lc-dock-split:has(> .lc-dock-slot > .lc-dock-column > .lc-dock-divider > .lc-dock-junction:active) > .lc-dock-divider::before { background: var(--green-mid); }
 
 .lc-sub-extras:not(:empty) { display: grid; margin-bottom: var(--space-3); }
+
+/* Drill pass in the tabbed editor's top bar: a compact pill beside the Timer, the same
+   height as it, instead of the classic editor's full-width strip (that wrapped onto its
+   own row under the Timer). */
+.lc-docked .lc-dock-tools > .lc-pass-banner {
+  flex: none;
+  gap: var(--space-2);
+  min-height: 40px;
+  padding: 0 4px 0 var(--space-2);
+  border: 1px solid color-mix(in srgb, var(--pass-color) 40%, white);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--pass-color) 8%, white);
+}
+.lc-docked .lc-dock-tools > .lc-pass-banner .lc-rung-step { min-width: 0; padding: 1px 5px; font-size: 0.7rem; }
+.lc-docked .lc-dock-tools > .lc-pass-banner .lc-pass-banner-rule {
+  flex: none;
+  font-family: var(--font-sans);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+.lc-docked .lc-dock-tools > .lc-pass-banner .lc-pass-banner-clear { min-height: 32px; padding: 4px 10px; }
+/* Narrow desktop: the rule moves to the tooltip so the pill stays on one line. */
+@media (max-width: 1280px) {
+  .lc-docked .lc-dock-tools > .lc-pass-banner .lc-pass-banner-rule { display: none; }
+}
