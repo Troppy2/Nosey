@@ -35,6 +35,8 @@ import { ConfirmModal } from "../components/ConfirmModal";
 import { Button } from "../components/Button";
 import "../styles/components/lc-drill-select.css";
 import { toast } from "../lib/toast";
+import { clearUnseenFightResult, saveUnseenFightResult } from "../lib/unseenFightResult";
+import { PostSubmitActions, type SelfRating } from "../components/PostSubmitActions";
 import { Dropdown, type DropdownOption } from "../components/Dropdown";
 import { ToggleSwitch } from "../components/ToggleSwitch";
 import CodingTabs from "../components/Tab";
@@ -79,6 +81,7 @@ import {
   fetchLCDaily,
   createLCDaily,
   logLCStruggleEvent,
+  fetchLCSelfRatings,
   fetchLCWeakness,
   fetchLCScores,
   postLCTestRun,
@@ -328,19 +331,6 @@ function getWeaknessResetKey(): string {
   return `${getUserStoragePrefix()}:nosey_lc_weakness_reset_at`;
 }
 
-// Slugs the "how hard did that feel?" prompt has already asked about, so it only
-// asks once per problem, ever.
-function getDifficultySurveyedKey(): string {
-  return `${getUserStoragePrefix()}:nosey_lc_difficulty_surveyed`;
-}
-
-// Slugs the "Add to 3-Pass Drill?" prompt has already offered (on completion OR after a
-// struggle), so a failed grade / timer expiry asks at most once per problem instead of
-// silently adding it or nagging on every failed run.
-function getDrillPromptedKey(): string {
-  return `${getUserStoragePrefix()}:nosey_lc_drill_prompted`;
-}
-
 const RECENT_DAILY_SEEDS_MAX = 8;
 
 // Reads the weakness-reset marker as an ISO string for the API, or undefined if the
@@ -373,46 +363,6 @@ function pushRecentDailySeed(slug: string): void {
     localStorage.setItem(getRecentDailySeedsKey(), JSON.stringify(next));
   } catch {
     // best-effort, never blocks generation
-  }
-}
-
-function loadDifficultySurveyed(): Set<string> {
-  try {
-    const raw = localStorage.getItem(getDifficultySurveyedKey());
-    const parsed = raw ? JSON.parse(raw) : [];
-    return new Set(Array.isArray(parsed) ? parsed.filter((s): s is string => typeof s === "string") : []);
-  } catch {
-    return new Set();
-  }
-}
-
-function markDifficultySurveyed(slug: string): void {
-  try {
-    const next = loadDifficultySurveyed();
-    next.add(slug);
-    localStorage.setItem(getDifficultySurveyedKey(), JSON.stringify([...next]));
-  } catch {
-    // best-effort
-  }
-}
-
-function loadDrillPrompted(): Set<string> {
-  try {
-    const raw = localStorage.getItem(getDrillPromptedKey());
-    const parsed = raw ? JSON.parse(raw) : [];
-    return new Set(Array.isArray(parsed) ? parsed.filter((s): s is string => typeof s === "string") : []);
-  } catch {
-    return new Set();
-  }
-}
-
-function markDrillPrompted(slug: string): void {
-  try {
-    const next = loadDrillPrompted();
-    next.add(slug);
-    localStorage.setItem(getDrillPromptedKey(), JSON.stringify([...next]));
-  } catch {
-    // best-effort
   }
 }
 
@@ -1255,13 +1205,6 @@ const RAIL_ITEMS: { key: string; label: string; icon: KojoIcon; view: View }[] =
 
 const RAIL_COLLAPSE_KEY = "nosey_lc_rail_collapsed";
 const EDITOR_RAIL_COLLAPSE_KEY = "nosey_lc_rail_collapsed_editor";
-const DIFFICULTY_OPTIONS = [
-  { key: "easy", label: "Easy" },
-  { key: "medium", label: "Just right" },
-  { key: "hard", label: "Hard" },
-  { key: "brutal", label: "Brutal" },
-] as const;
-
 // "classic" = the editor before the tabbed dock; anything else = tabbed.
 const EDITOR_STYLE_KEY = "nosey_lc_editor_style";
 const EDITOR_COLOR_KEY = "nosey_lc_editor_color";
@@ -2409,11 +2352,6 @@ export default function LeetCodeMode() {
   const [removingBankSlug, setRemovingBankSlug] = useState<string | null>(null);
   const [bankTopicAdding, setBankTopicAdding] = useState(false);
   const [bankMatching, setBankMatching] = useState(false);
-  // "Add this problem to your 3-Pass Drill?" prompt: slug awaiting a yes/no (null = closed).
-  const [drillPromptSlug, setDrillPromptSlug] = useState<string | null>(null);
-  // Set when a completion should offer the drill prompt but the difficulty survey is
-  // showing first; the drill prompt opens once the difficulty modal closes.
-  const [pendingDrillPromptSlug, setPendingDrillPromptSlug] = useState<string | null>(null);
   // "Drill cleared, run it again?" prompt: slug of the just-cleared drill (null = closed).
   const [drillAgainSlug, setDrillAgainSlug] = useState<string | null>(null);
   // "Remove from 3-Pass Drill?" confirm: slug pending removal (null = closed).
@@ -2437,11 +2375,12 @@ export default function LeetCodeMode() {
   // KojoCode settings cog: sensitivity presets + "Clear weakness signals".
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [clearWeaknessConfirm, setClearWeaknessConfirm] = useState(false);
-  // "How hard did that feel?" prompt: the slug awaiting a rating (null = closed).
-  const [difficultyPromptSlug, setDifficultyPromptSlug] = useState<string | null>(null);
-  // The tabbed editor asks the post-Submit questions inside Test result instead of in
-  // modals, so the result is never hidden. A manual Mark done still uses the modals.
-  const [inlineCompletion, setInlineCompletion] = useState(false);
+  // The newest "How hard was it?" answer per slug (server-backed, re-ratable). The rating
+  // is a button row after a submit, never a prompt.
+  const [selfRatings, setSelfRatings] = useState<Record<string, SelfRating>>({});
+  // A settled fight round (won, lost or retreat) waits for Continue before its rewards
+  // modal opens, so the post-submit buttons are never covered.
+  const [fightResultOpen, setFightResultOpen] = useState(false);
   // Whether the last result came from Run (a preview) or Submit (graded and recorded).
   const [runKind, setRunKind] = useState<"run" | "submit">("run");
   // Run and Submit for the LeetCode shortcuts (Ctrl+' and Ctrl+Enter), set by the tabbed editor.
@@ -2495,14 +2434,16 @@ export default function LeetCodeMode() {
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, []);
-  // Leaving the editor drops unanswered inline prompts instead of popping them up as modals.
   useEffect(() => {
-    if (view.type === "problem" || !inlineCompletion) return;
-    setInlineCompletion(false);
-    setDifficultyPromptSlug(null);
-    setDrillPromptSlug(null);
-    setPendingDrillPromptSlug(null);
-  }, [view.type, inlineCompletion]);
+    if (!betaMode || isGuestSession()) return;
+    let live = true;
+    fetchLCSelfRatings()
+      .then((ratings) => live && setSelfRatings(ratings))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [betaMode]);
   // First-solve timestamp per slug (ISO), from the server (solved_at). Powers the
   // completed-questions history in the settings modal. Server-authoritative.
   const [solvedAt, setSolvedAt] = useState<Record<string, string>>({});
@@ -4059,82 +4000,83 @@ export default function LeetCodeMode() {
     return nextCounts;
   }
 
-  function handleDifficultyRating(rating: "easy" | "medium" | "hard" | "brutal") {
-    const slug = difficultyPromptSlug;
-    setDifficultyPromptSlug(null);
-    if (!slug) return;
-    markDifficultySurveyed(slug);
+  // Re-ratable: every answer is logged, and the scorer counts only the newest one per
+  // problem, so changing your mind moves the weakness score once.
+  function handleDifficultyRating(slug: string, rating: SelfRating) {
+    setSelfRatings((prev) => ({ ...prev, [slug]: rating }));
     void logLCStruggleEvent(resolveProblemTopic(slug), `self_rated_${rating}`, slug, resolveProblemSubtopic(slug));
-    runPendingDrillPrompt(slug);
   }
 
-  function dismissDifficultyPrompt() {
-    const slug = difficultyPromptSlug;
-    setDifficultyPromptSlug(null);
-    if (slug) markDifficultySurveyed(slug); // asked once, don't nag on re-mark
-    if (slug) runPendingDrillPrompt(slug);
-  }
-
-  // ── Add-to-drill prompt on completion ────────────────────────────────────────
-
-  // Called on every done-transition. Sequences the two completion modals so they
-  // never overlap: if the difficulty survey will show, it goes first and the drill
-  // prompt is deferred (pendingDrillPromptSlug) until it closes; otherwise the drill
-  // prompt opens straight away.
-  // ask: "never" for a manual Mark done (only a passing Run asks how hard it was),
-  // "first" for a passing Run on a problem not yet rated, "always" for a bank re-solve
-  // that counts as new, which asks again even if it was rated before.
-  function onProblemCompleted(problem: Problem, ask: "never" | "first" | "always") {
+  // Called on every done-transition. Nothing pops up: rating and drill are buttons in the
+  // Submission detail (user, 2026-11-29).
+  function onProblemCompleted(problem: Problem) {
     // Optimistically stamp the solve time so the completed-questions history reflects
     // it immediately, without waiting for the next progress fetch. Server is the
     // source of truth for the first-solve time; keep an existing stamp if present.
     setSolvedAt((prev) => (prev[problem.slug] ? prev : { ...prev, [problem.slug]: new Date().toISOString() }));
-
-    const willAskDifficulty =
-      difficultyPromptEnabled &&
-      betaMode &&
-      !isGuestSession() &&
-      ask !== "never" &&
-      (ask === "always" || !loadDifficultySurveyed().has(problem.slug));
-    if (willAskDifficulty) {
-      setPendingDrillPromptSlug(problem.slug);
-      setDifficultyPromptSlug(problem.slug);
-    } else {
-      maybePromptAddDrill(problem.slug);
-    }
-  }
-
-  function runPendingDrillPrompt(slug: string) {
-    if (pendingDrillPromptSlug !== slug) return;
-    setPendingDrillPromptSlug(null);
-    maybePromptAddDrill(slug);
-  }
-
-  function maybePromptAddDrill(slug: string) {
-    if (!betaMode || isGuestSession()) return;
-    // Already an open drill, nothing to add. (A previously-cleared drill can only be
-    // re-run via the "Drill again?" prompt, not from here.)
-    if (drills.some((d) => d.problem_slug === slug)) return;
-    // Ask at most once per problem (covers completion + struggle prompts), so a failed
-    // grade / timer expiry never nags and never adds silently.
-    if (loadDrillPrompted().has(slug)) return;
-    markDrillPrompted(slug);
-    setDrillPromptSlug(slug);
   }
 
   async function handleAddDrillFromCompletion(slug: string) {
     if (drillModalBusy) return;
     setDrillModalBusy(true);
     try {
-      const created = await createLCDrill(slug).catch(() => null);
-      // Skip already-completed rows (create-or-return): re-drilling those is only offered
-      // right after a fresh clear, so we don't resurface them here.
-      if (!created || created.completed_at) return;
+      const created = await createLCDrill(slug);
+      // Create-or-return: a drill cleared before comes back completed. Running it again
+      // restarts the cycle, which lives in 3-Pass Drills.
+      if (created.completed_at) {
+        toast.info("You cleared this drill before", "Run it again from 3-Pass Drills.");
+        return;
+      }
       setDrills((prev) => (prev.some((d) => d.problem_slug === slug) ? prev : [...prev, created]));
+      toast.success("Added to 3-pass drills");
+    } catch (e) {
+      toast.error("Could not add the drill", e instanceof Error ? e.message : undefined);
     } finally {
       setDrillModalBusy(false);
-      setDrillPromptSlug(null);
     }
+  }
+
+  // The button row after a passed submit: rate it, add it to a drill. Shared by the
+  // tabbed Submissions tab and the classic result area.
+  function postSubmitActionsFor(slug: string) {
+    const signedIn = betaMode && !isGuestSession();
+    return (
+      <PostSubmitActions
+        rating={selfRatings[slug] ?? null}
+        onRate={(rating) => handleDifficultyRating(slug, rating)}
+        showRating={signedIn && difficultyPromptEnabled}
+        drill={signedIn ? (drills.some((d) => d.problem_slug === slug) ? "added" : drillModalBusy ? "busy" : "add") : null}
+        onAddDrill={() => void handleAddDrillFromCompletion(slug)}
+      />
+    );
+  }
+
+  // A settled fight round shows here first; Continue opens the rewards modal.
+  function fightContinueNode() {
+    if (trail?.kind !== "fight" || !fightResult || fightResultOpen) return null;
+    const { result, fight: settled, rewards } = fightResult;
+    const title =
+      result === "defeated"
+        ? `${settled.enemy.name} defeated`
+        : result === "retreat"
+          ? `${settled.fighter.name} retreats`
+          : `Round ${settled.round_index} won`;
+    return (
+      <div className="lc-fight-continue" role="status">
+        <div className="lc-fight-continue-text">
+          <strong>{title}</strong>
+          <span>{rewards.xp > 0 ? "Your rewards are waiting." : "See what comes next."}</span>
+        </div>
+        <Button
+          onClick={() => {
+            clearUnseenFightResult();
+            setFightResultOpen(true);
+          }}
+        >
+          Continue
+        </Button>
+      </div>
+    );
   }
 
   // Records a solve and, when the solved problem IS the active rescue, bridges every
@@ -4188,8 +4130,7 @@ export default function LeetCodeMode() {
     if (nextDone) countSolve(problem.slug);
     pushProgressToDb(next, nextDates, nextCounts).then(refreshServerCounts);
     applyBankCompletion(problem.slug, nextDone);
-    setInlineCompletion(false);
-    if (nextDone) onProblemCompleted(problem, "never");
+    if (nextDone) onProblemCompleted(problem);
   }
 
   function markProblemDone(problem: Problem) {
@@ -4201,7 +4142,7 @@ export default function LeetCodeMode() {
       if (progress[problem.slug]) {
         const nextCounts = isGuestSession() ? bumpTodayCount() : solvedDayCounts;
         pushProgressToDb(progress, recordSolvedToday(), nextCounts);
-        onProblemCompleted(problem, "always");
+        onProblemCompleted(problem);
         return;
       }
     }
@@ -4219,7 +4160,7 @@ export default function LeetCodeMode() {
     const nextCounts = solvedAt[problem.slug] || !isGuestSession() ? solvedDayCounts : bumpTodayCount();
     const nextDates = recordSolveDates(problem);
     pushProgressToDb(next, nextDates, nextCounts).then(refreshServerCounts);
-    onProblemCompleted(problem, "first");
+    onProblemCompleted(problem);
   }
 
   // ── Custom problem handlers ─────────────────────────────────────────────────
@@ -5185,7 +5126,7 @@ export default function LeetCodeMode() {
   }
 
   async function fightSubmit(result: RunnerResult | null) {
-    if (!fight || trailBusy || !fight.problem || result?.notice) return;
+    if (!fight || trailBusy || !fight.problem || result?.notice || fightResult) return;
     const { passed, total } = caseCounts(result);
     const seconds = Math.round(trailElapsed);
     fightCode.current = currentCode;
@@ -5209,11 +5150,17 @@ export default function LeetCodeMode() {
           return next;
         });
       }
+      let player: PTPlayer | null = null;
       try {
-        setFightPlayer(await fetchTrailPlayer());
+        player = await fetchTrailPlayer();
+        setFightPlayer(player);
       } catch {
         // The result still shows; only the level bar waits.
       }
+      // The rewards modal waits for Continue in the Submission detail. Until then the
+      // reward is remembered, so leaving first still shows it as a toast later.
+      saveUnseenFightResult(res.rewards.xp, res.rewards.leveled_up && player ? player.level : null);
+      setFightResultOpen(false);
       setFightResult(res);
     } catch (e) {
       toast.error("Could not save this Submit", e instanceof Error ? e.message : undefined);
@@ -5249,7 +5196,7 @@ export default function LeetCodeMode() {
     trail?.kind === "fight" ? (
       <>
         {kojoWriting && fight ? <KojoWriting fight={fight} /> : null}
-        {fightResult && !fightWriteup ? (
+        {fightResult && fightResultOpen && !fightWriteup ? (
           <FightResult
             res={fightResult}
             player={fightPlayer}
@@ -5258,10 +5205,12 @@ export default function LeetCodeMode() {
             onNext={() => {
               const next = fightResult.fight;
               setFightResult(null);
+              setFightResultOpen(false);
               void openFightRound(next);
             }}
             onLeave={() => {
               setFightResult(null);
+              setFightResultOpen(false);
               leaveTrail();
             }}
             onWriteup={() =>
@@ -5526,9 +5475,9 @@ export default function LeetCodeMode() {
         </div>
 
         <div className="lc-settings-section">
-          <span className="lc-settings-label">Ask how hard each problem felt</span>
+          <span className="lc-settings-label">Show difficulty rating after Submit</span>
           <p className="lc-settings-help">
-            A quick "how hard was that?" after you finish a problem. Your answer feeds your weak areas.
+            "How hard was it?" buttons under a passed submit. Your answer feeds your weak areas.
           </p>
           <ToggleSwitch
             checked={difficultyPromptEnabled}
@@ -5596,57 +5545,6 @@ export default function LeetCodeMode() {
     </>
   ) : null;
 
-  // "How hard did that feel?" self-report, shown once after finishing a problem.
-  // The answer becomes a weakness signal (hard/brutal add, easy trims the topic).
-  // After a Submit in the tabbed editor these two ask inside Test result instead.
-  const promptsInline =
-    inlineCompletion && !classicEditor && view.type === "problem" && currentProblem?.slug === (difficultyPromptSlug ?? drillPromptSlug);
-  const difficultyModalNode = difficultyPromptSlug && !promptsInline ? (
-    <div className="modal-backdrop" onMouseDown={dismissDifficultyPrompt}>
-      <div
-        className="modal-card survey-card lc-difficulty-card"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Problem difficulty"
-        onMouseDown={(e) => e.stopPropagation()}
-      >
-        <div className="survey-head">
-          <p className="survey-eyebrow">One quick thing</p>
-          <h2 className="survey-title">How hard did that feel?</h2>
-        </div>
-        <div className="lc-difficulty-options">
-          {DIFFICULTY_OPTIONS.map((option) => (
-            <button
-              key={option.key}
-              type="button"
-              className={`lc-difficulty-btn lc-difficulty-btn--${option.key}`}
-              onClick={() => handleDifficultyRating(option.key)}
-            >
-              {option.label}
-            </button>
-          ))}
-        </div>
-        <button type="button" className="lc-difficulty-skip" onClick={dismissDifficultyPrompt}>
-          Skip
-        </button>
-      </div>
-    </div>
-  ) : null;
-
-  // "Add this problem to your 3-Pass Drill?" prompt, offered when a problem is marked
-  // done and it is not already an open drill.
-  const drillPromptModalNode = drillPromptSlug && !promptsInline ? (
-    <ConfirmModal
-      title="Add to your 3-Pass Drill?"
-      message="Nosey will resurface this problem up to three times with tightening constraints, so it sticks. You can find it under 3-Pass Drills."
-      confirmLabel="Add drill"
-      busy={drillModalBusy}
-      busyLabel="Adding drill"
-      onConfirm={() => void handleAddDrillFromCompletion(drillPromptSlug)}
-      onCancel={() => setDrillPromptSlug(null)}
-    />
-  ) : null;
-
   // "Drill cleared, run it again?" prompt, offered right after clearing pass 3.
   const drillAgainModalNode = drillAgainSlug ? (
     <ConfirmModal
@@ -5691,8 +5589,6 @@ export default function LeetCodeMode() {
   // Completion prompts shown across every view (list toggle, editor run/grade).
   const completionModalsNode = (
     <>
-      {difficultyModalNode}
-      {drillPromptModalNode}
       {drillAgainModalNode}
       {drillRemoveModalNode}
       {drillBulkRemoveModalNode}
@@ -7979,10 +7875,12 @@ export default function LeetCodeMode() {
               </div>
             ) : null}
 
+            {runnerResult?.ok && !gradeLoading ? postSubmitActionsFor(currentProblem.slug) : null}
+
             {showNextButton && (nextProblemInCategory || suggestedNext) ? (
               <div className="lc-next-problem">
                 <span className="lc-next-problem-eyebrow">
-                  {nextProblemInCategory ? "Up next" : `Continue , ${suggestedNext!.category.label}`}
+                  {nextProblemInCategory ? "Up next" : `Continue with ${suggestedNext!.category.label}`}
                 </span>
                 <button
                   type="button"
@@ -8432,34 +8330,12 @@ export default function LeetCodeMode() {
     );
   }
 
-  // What follows a submit in the Submissions tab: the difficulty question, the drill
-  // offer and, after an accepted submit, the next problem.
+  // What follows a submit in the Submissions tab: a settled fight round's Continue, the
+  // rate / drill buttons after a pass, the drill offer after a fail, and the next problem.
   const submissionExtras = (
     <>
-    {inlineCompletion && difficultyPromptSlug === currentProblem.slug ? (
-      <div className="lc-result-prompt" role="group" aria-label="How hard did that feel?">
-        <span>How hard did that feel?</span>
-        <div className="lc-result-prompt-options">
-          {DIFFICULTY_OPTIONS.map((option) => (
-            <Button key={option.key} variant="secondary" onClick={() => handleDifficultyRating(option.key)}>
-              {option.label}
-            </Button>
-          ))}
-          <Button variant="ghost" onClick={dismissDifficultyPrompt}>Skip</Button>
-        </div>
-      </div>
-    ) : null}
-    {inlineCompletion && drillPromptSlug === currentProblem.slug && !difficultyPromptSlug ? (
-      <div className="lc-result-drill">
-        <span>Add this to your 3-pass drill? Nosey brings it back up to three times so it sticks.</span>
-        <div className="button-row">
-          <Button variant="secondary" disabled={drillModalBusy} onClick={() => void handleAddDrillFromCompletion(currentProblem.slug)}>
-            {drillModalBusy ? "Adding drill" : "Add drill"}
-          </Button>
-          <Button variant="ghost" onClick={() => setDrillPromptSlug(null)}>Not now</Button>
-        </div>
-      </div>
-    ) : null}
+    {fightContinueNode()}
+    {latestSubmit?.slug === currentProblem.slug && latestSubmit.ok ? postSubmitActionsFor(currentProblem.slug) : null}
     {resultDrillSlug === currentProblem.slug && betaMode && !isGuestSession() && !drills.some((d) => d.problem_slug === currentProblem.slug) ? (
       <div className="lc-result-drill">
         <span>Want to revisit this problem?</span>
@@ -8547,8 +8423,14 @@ export default function LeetCodeMode() {
           };
           const submit = async () => {
             if (!runnable || runnerLoading || trailBusy) return;
+            // A settled fight round is over: Submit opens its rewards instead of posting
+            // the same code against the next round.
+            if (trail?.kind === "fight" && fightResult) {
+              clearUnseenFightResult();
+              setFightResultOpen(true);
+              return;
+            }
             select(currentCode.trim() ? "Submissions" : "Test result");
-            setInlineCompletion(true);
             const result = await handleRunCode();
             if (trail && result) void trailSubmitted(result.ok, result);
           };

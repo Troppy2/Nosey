@@ -1,0 +1,105 @@
+/* After a submit: "How hard was it?" chips and the 3-pass drill button, one quiet row
+   under the result. Plain buttons, never a prompt. */
+.lc-post-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+  font-size: var(--text-sm);
+}
+.lc-post-rate {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.lc-post-label {
+  color: var(--muted);
+  font-weight: 600;
+}
+.lc-post-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.lc-post-chip {
+  min-height: 36px;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--white);
+  color: var(--ink);
+  font: 600 var(--text-xs) / 1.2 var(--font-sans);
+  cursor: pointer;
+  transition: background var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
+}
+.lc-post-chip:hover {
+  border-color: var(--green-dark);
+  background: var(--green-lightest);
+}
+.lc-post-chip:focus-visible {
+  outline: 2px solid var(--green-dark);
+  outline-offset: 2px;
+}
+.lc-post-chip[aria-pressed="true"] {
+  border-color: var(--green-dark);
+  background: var(--green-light);
+  color: var(--ink);
+}
+.lc-post-chip--easy[aria-pressed="true"] {
+  border-color: var(--accent-positive-strong);
+  background: var(--accent-positive-tint);
+  color: var(--accent-positive-strong);
+}
+.lc-post-chip--hard[aria-pressed="true"] {
+  border-color: var(--accent-caution-strong);
+  background: var(--accent-caution-tint);
+  color: var(--accent-caution-strong);
+}
+.lc-post-chip--brutal[aria-pressed="true"] {
+  border-color: var(--accent-danger-strong);
+  background: var(--accent-danger-tint);
+  color: var(--accent-danger-strong);
+}
+.lc-post-actions > .lc-post-drill {
+  min-height: 36px;
+  padding: var(--space-1) var(--space-3);
+  font-size: var(--text-xs);
+}
+
+/* Fight round settled: what happened and a Continue that opens the rewards. */
+.lc-fight-continue {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--green-lightest);
+}
+.lc-fight-continue-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.lc-fight-continue-text strong {
+  color: var(--ink);
+  font-size: var(--text-sm);
+}
+.lc-fight-continue-text span {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .lc-post-chip,
+  .lc-post-actions > .lc-post-drill {
+    min-height: 44px;
+  }
+}

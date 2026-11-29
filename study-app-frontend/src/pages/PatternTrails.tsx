@@ -25,6 +25,7 @@ import type { PTMap, PTTopicSummary } from "../lib/types";
 import { gateUrl } from "../lib/trailGate";
 import { useMobileShell } from "../lib/useMobileShell";
 import { gateStatus, initialTopic, percent, redoRunUrl, subtopicStatus, topicProgress } from "../lib/trailView";
+import { useUnseenFightToast } from "../lib/unseenFightResult";
 import "../styles/pages/pattern-trails.css";
 
 type IconComponent = typeof SlidingWindowIcon;
@@ -86,6 +87,7 @@ function StepDots({ states }: { states: string[] }) {
 export default function PatternTrails() {
   const navigate = useNavigate();
   const mobile = useMobileShell();
+  useUnseenFightToast();
   const [map, setMap] = useState<PTMap | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);

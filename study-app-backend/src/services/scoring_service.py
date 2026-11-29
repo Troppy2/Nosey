@@ -99,6 +99,30 @@ _SELF_REPORT_EVENTS = frozenset(
         EVENT_COMPLEXITY_MISS_MAJOR,
     }
 )
+# "How hard was it?" answers. A problem can be re-rated, so only the newest rating per
+# problem counts (latest_self_ratings); the older rows stay as history.
+SELF_RATED_EVENTS = frozenset(
+    {EVENT_SELF_RATED_EASY, EVENT_SELF_RATED_MEDIUM, EVENT_SELF_RATED_HARD, EVENT_SELF_RATED_BRUTAL}
+)
+
+
+def latest_self_ratings(events: list) -> list:
+    """Drops every self-rating that a newer rating of the same problem replaced, so a
+    re-rate moves the score once instead of stacking. Unslugged ratings all stay.
+    On a timestamp tie the later row in the list wins (the query orders oldest first)."""
+    newest: dict[str, object] = {}
+    for event in events:
+        if event.event_type in SELF_RATED_EVENTS and event.problem_slug:
+            kept = newest.get(event.problem_slug)
+            if kept is None or _utc(event.occurred_at) >= _utc(kept.occurred_at):
+                newest[event.problem_slug] = event
+    return [
+        event
+        for event in events
+        if event.event_type not in SELF_RATED_EVENTS
+        or not event.problem_slug
+        or newest.get(event.problem_slug) is event
+    ]
 # Sensitivity multiplier applied to the final per-topic score before bucketing, and
 # to the failed-run weight. Low needs sustained struggle to flag; High surfaces
 # marginal topics fast. User-tunable from the KojoCode cog.
@@ -194,7 +218,7 @@ class ScoringService:
         # Clear weakness signals (Part E): ignore everything before the reset marker.
         if reset_at is not None and _utc(reset_at) > weakness_since:
             weakness_since = _utc(reset_at)
-        window_events = [e for e in events if _utc(e.occurred_at) >= weakness_since]
+        window_events = [e for e in latest_self_ratings(events) if _utc(e.occurred_at) >= weakness_since]
         window_failed_runs = [r for r in runs if not r.passed and _utc(r.run_at) >= weakness_since]
         if not window_events and not window_failed_runs:
             return LCWeaknessResponse(topics=[])
