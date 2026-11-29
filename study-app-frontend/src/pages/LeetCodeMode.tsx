@@ -8663,8 +8663,9 @@ export default function LeetCodeMode() {
                   style={{ "--pass-color": PASS_RAMP[Math.min(activePass, 3) - 1] } as CSSProperties}
                 >
                   <PassRung current={activePass} />
-                  <span className="lc-pass-banner-rule">
-                    Pass {activePass} // {PASS_RULE[Math.min(activePass, 3) - 1]}
+                  {/* The rung already says which pass; the top bar only needs its rule. */}
+                  <span className="lc-pass-banner-rule" title={`Pass ${activePass}: ${PASS_RULE[Math.min(activePass, 3) - 1]}`}>
+                    {PASS_RULE[Math.min(activePass, 3) - 1].replace(/^./, (c) => c.toUpperCase())}
                   </span>
                   <button
                     type="button"
