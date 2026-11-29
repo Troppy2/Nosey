@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.database import get_session
 from src.dependencies import get_beta_user, get_current_user
-from src.models.lc_sync import LCActivityDate, LCCustomProblem
+from src.models.lc_sync import LCCustomProblem
 from src.models.mock_interview import MockInterviewSession
 from src.models.user import User
 from src.schemas.mock_interview_schema import (
@@ -49,7 +49,7 @@ from src.schemas.mock_interview_schema import (
     Stage1HiddenTestsResponse,
     _normalize_level,
 )
-from src.services import lc_catalog, lc_taxonomy
+from src.services import lc_catalog, lc_taxonomy, solve_ledger
 from src.limiter import limiter
 from src.services.resume_service import extract_resume_text, load_saved_resume, store_saved_resume
 from src.services.leetcode_service import LeetCodeService
@@ -1891,7 +1891,7 @@ async def finish_interview(
     row.overall_feedback = overall_feedback
     row.skill_ratings = json.dumps({"call": call, "skills": skills})
     row.status = STATUS_COMPLETE
-    await _count_loop_as_solved(db, user.id, body.tz_offset_minutes)
+    await _count_loop_as_solved(db, user.id, row.id, body.tz_offset_minutes)
     await db.commit()
 
     return FinishResponse(
@@ -1905,20 +1905,13 @@ async def finish_interview(
     )
 
 
-async def _count_loop_as_solved(db: AsyncSession, user_id: int, tz_offset_minutes: int) -> None:
-    """A finished loop counts as one problem solved on the user's local day (KojoCode
-    daily tally and streak). Runs only on the first finish: later calls return the
-    cached debrief before reaching this."""
-    day = (datetime.now(timezone.utc) - timedelta(minutes=tz_offset_minutes)).strftime("%Y-%m-%d")
-    existing = (
-        await db.execute(
-            select(LCActivityDate).where(LCActivityDate.user_id == user_id, LCActivityDate.activity_date == day)
-        )
-    ).scalar_one_or_none()
-    if existing is None:
-        db.add(LCActivityDate(user_id=user_id, activity_date=day, count=1))
-    else:
-        existing.count += 1
+async def _count_loop_as_solved(db: AsyncSession, user_id: int, session_id: int, tz_offset_minutes: int) -> None:
+    """A finished loop counts as one solved on the user's local day (KojoCode daily tally
+    and streak), once per session through the solve ledger. Runs only on the first finish:
+    later calls return the cached debrief before reaching this."""
+    await solve_ledger.record_solve(
+        db, user_id, solve_ledger.KIND_MOCK, str(session_id), solve_ledger.local_day(tz_offset_minutes)
+    )
 
 
 # ── Interviewer write-ups for the hiring committee ────────────────────────────

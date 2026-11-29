@@ -18,6 +18,7 @@ from src.schemas.system_design_schema import (
 from src.services.sd_custom_topic_service import SDCustomTopicService
 from src.services.system_design_quiz_service import SystemDesignQuizService
 from src.services.system_design_service import SystemDesignService
+from src.services.solve_ledger import client_tz_offset
 from src.utils.exceptions import LLMException, ResourceNotFoundException, StudyAppException
 from src.utils.logger import get_logger
 from src.services.account_safety_service import screen_user_input
@@ -81,6 +82,7 @@ async def mark_sd_sub_module(
     body: SDSubModuleRequest,
     session: AsyncSession = Depends(get_session),
     user: User = Depends(get_current_user),
+    tz_offset: int = Depends(client_tz_offset),
 ) -> Response:
     # Only notes and video are the learner's word. visualizer and project are
     # earned by a passing run (the submission route) and quiz by a graded
@@ -89,7 +91,7 @@ async def mark_sd_sub_module(
         raise HTTPException(status_code=400, detail="That sub-module cannot be marked directly.")
     try:
         await SystemDesignService().mark_sub_module(
-            user.id, concept_id, body.sub_module, body.done, session
+            user.id, concept_id, body.sub_module, body.done, session, tz_offset
         )
     except Exception as exc:
         raise _http_error(exc, "Could not save that progress change.") from exc
@@ -118,10 +120,11 @@ async def save_sd_submission(
     body: SDSubmissionSaveRequest,
     session: AsyncSession = Depends(get_session),
     user: User = Depends(get_current_user),
+    tz_offset: int = Depends(client_tz_offset),
 ) -> Response:
     try:
         await SystemDesignService().save_submission(
-            user.id, exercise_id, body.files, body.ran_passed, session
+            user.id, exercise_id, body.files, body.ran_passed, session, tz_offset
         )
     except Exception as exc:
         raise _http_error(exc, "Could not save your work.") from exc
@@ -134,9 +137,10 @@ async def grade_sd_quiz(
     body: SDQuizGradeRequest,
     session: AsyncSession = Depends(get_session),
     user: User = Depends(get_current_user),
+    tz_offset: int = Depends(client_tz_offset),
 ) -> SDQuizGradeResponse:
     await screen_user_input(user, "system_design", body.notes, *(f.answer for f in body.frq), block_harmful=False)
     try:
-        return await SystemDesignQuizService().grade(user.id, concept_id, body, session)
+        return await SystemDesignQuizService().grade(user.id, concept_id, body, session, tz_offset)
     except Exception as exc:
         raise _http_error(exc, "Could not grade that quiz.") from exc

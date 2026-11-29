@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.models.system_design import SDConceptProgress
 from src.repositories.system_design_repository import SystemDesignRepository
+from src.services import solve_ledger
 from src.schemas.system_design_schema import (
     CONCEPT_ID_PATTERN,
     EXERCISE_ID_PATTERN,
@@ -76,6 +77,7 @@ class SystemDesignService:
         sub_module: str,
         done: bool,
         session: AsyncSession,
+        tz_offset_minutes: int = 0,
     ) -> SDProgressDTO:
         validate_concept_id(concept_id)
         if sub_module not in SUB_MODULES:
@@ -83,7 +85,7 @@ class SystemDesignService:
 
         repo = SystemDesignRepository(session)
         row = await repo.upsert_progress(user_id, concept_id, **{f"{sub_module}_done": done})
-        self.recompute_completed_at(row)
+        await self.count_if_completed(session, user_id, row, tz_offset_minutes)
         await session.commit()
         return self._to_dto(row)
 
@@ -94,6 +96,7 @@ class SystemDesignService:
         files: dict[str, str],
         ran_passed: bool,
         session: AsyncSession,
+        tz_offset_minutes: int = 0,
     ) -> SDSubmissionResponse:
         concept_id, kind = split_exercise_id(exercise_id)
         files = self._validate_files(files)
@@ -114,7 +117,7 @@ class SystemDesignService:
 
         if ran_passed:
             progress = await repo.upsert_progress(user_id, concept_id, **{f"{kind}_done": True})
-            self.recompute_completed_at(progress)
+            await self.count_if_completed(session, user_id, progress, tz_offset_minutes)
 
         await session.commit()
         return SDSubmissionResponse(
@@ -126,8 +129,9 @@ class SystemDesignService:
     # ── shared helpers ────────────────────────────────────────────────────────
 
     @staticmethod
-    def recompute_completed_at(row: SDConceptProgress) -> None:
-        """A concept is complete only while all five sub-modules are done.
+    def recompute_completed_at(row: SDConceptProgress) -> bool:
+        """A concept is complete only while all five sub-modules are done. Returns True
+        when this call just completed it.
 
         Public because the quiz service flips quiz_done on its own row and has to
         recompute the same way.
@@ -136,8 +140,21 @@ class SystemDesignService:
         if all_done:
             if row.completed_at is None:
                 row.completed_at = datetime.now(timezone.utc)
+                return True
         else:
             row.completed_at = None
+        return False
+
+    @classmethod
+    async def count_if_completed(
+        cls, session: AsyncSession, user_id: int, row: SDConceptProgress, tz_offset_minutes: int
+    ) -> None:
+        """Recompute completion; a topic finished just now counts as one solved today."""
+        if cls.recompute_completed_at(row):
+            await solve_ledger.record_solve(
+                session, user_id, solve_ledger.KIND_SD_TOPIC, row.concept_id,
+                solve_ledger.local_day(tz_offset_minutes),
+            )
 
     @staticmethod
     def _to_dto(row: SDConceptProgress) -> SDProgressDTO:

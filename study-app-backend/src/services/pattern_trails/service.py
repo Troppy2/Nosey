@@ -15,7 +15,7 @@ from typing import Optional
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.models.lc_sync import LCActivityDate, LCLecture, LCProgress
+from src.models.lc_sync import LCLecture, LCProgress
 from src.models.pattern_trail import (
     PTFight,
     PTGateAnswer,
@@ -53,7 +53,7 @@ from src.schemas.pattern_trails_schema import (
     PTTopicSummary,
     PTWeakest,
 )
-from src.services import lc_catalog
+from src.services import lc_catalog, solve_ledger
 from src.services.pattern_trails import rpg_player, rpg_rules, rules
 from src.services.pattern_trails.trails import enemy_info, lesson_lecture
 from src.utils.exceptions import ResourceNotFoundException, StudyAppException
@@ -636,8 +636,9 @@ class PatternTrailService:
         self, session: AsyncSession, user_id: int, slug: str, now: datetime, tz_offset_minutes: int
     ) -> None:
         """+1 solved in KojoCode: mark the problem done (keeping its first-solve stamp)
-        and add one to today's tally. Q2 (2026-11-25): the tally goes up even when the
-        problem was already solved before."""
+        and count it in the daily tally through the solve ledger, once per problem per
+        day (user, 2026-11-28: the editor's own pass of the same round no longer adds a
+        second one)."""
         progress = (
             await session.execute(
                 select(LCProgress).where(LCProgress.user_id == user_id, LCProgress.problem_slug == slug)
@@ -649,16 +650,9 @@ class PatternTrailService:
             progress.done = True
             if progress.solved_at is None:
                 progress.solved_at = now
-        day = _local_day(now, tz_offset_minutes)
-        activity = (
-            await session.execute(
-                select(LCActivityDate).where(LCActivityDate.user_id == user_id, LCActivityDate.activity_date == day)
-            )
-        ).scalar_one_or_none()
-        if activity is None:
-            session.add(LCActivityDate(user_id=user_id, activity_date=day, count=1))
-        else:
-            activity.count += 1
+        await solve_ledger.record_solve(
+            session, user_id, solve_ledger.KIND_PROBLEM, slug, _local_day(now, tz_offset_minutes)
+        )
 
     async def _schedule_redo(
         self,

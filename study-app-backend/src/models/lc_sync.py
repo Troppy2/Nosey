@@ -62,6 +62,32 @@ class LCActivityDate(Base):
         return f"LCActivityDate(user_id={self.user_id!r}, date={self.activity_date!r}, count={self.count!r})"
 
 
+class LCSolveEvent(Base):
+    """One counted solve on the user's local day: the ledger behind lc_activity_dates.count.
+
+    kind is "problem" (ref = problem slug; any pass in the editor, a bank, a drill pass or
+    a Pattern Trails round), "mock" (ref = mock interview session id) or "sd_topic" (ref =
+    System Design concept id, when all its sub-modules are done). The unique key makes a
+    problem count once per day however many places it is passed in (user, 2026-11-28).
+    Written only through services/solve_ledger.py."""
+
+    __tablename__ = "lc_solve_events"
+    __table_args__ = (
+        UniqueConstraint("user_id", "day", "kind", "ref", name="uq_lc_solve_events"),
+        Index("ix_lc_solve_events_user_day", "user_id", "day"),
+    )
+
+    id: Mapped[int] = mapped_column(BIGINT_ID, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(BIGINT_ID, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    day: Mapped[str] = mapped_column(String(10), nullable=False)  # YYYY-MM-DD, the user's local day
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)
+    ref: Mapped[str] = mapped_column(String(200), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    def __repr__(self) -> str:
+        return f"LCSolveEvent(user_id={self.user_id!r}, day={self.day!r}, kind={self.kind!r}, ref={self.ref!r})"
+
+
 class LCCodeWorkspace(Base, TimestampMixin):
     __tablename__ = "lc_code_workspaces"
     __table_args__ = (UniqueConstraint("user_id", "problem_slug", name="uq_lc_workspace_user_problem"),)

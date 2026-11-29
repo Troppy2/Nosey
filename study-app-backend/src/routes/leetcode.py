@@ -60,6 +60,8 @@ from src.schemas.leetcode_schema import (
     LCNotesSyncRequest,
     LCProgressResponse,
     LCProgressSyncRequest,
+    LCSolveRequest,
+    LCSolveResponse,
     LCReclassifyResponse,
     LCReskinRequestBase,
     LCSolutionArticleRequest,
@@ -83,6 +85,7 @@ from src.schemas.leetcode_schema import (
     LeetCodeHintResponse,
     LeetCodeProblemResponse,
 )
+from src.services import solve_ledger
 from src.services.lc_taxonomy import TOPIC_IDS
 from src.services.leetcode_service import LeetCodeService
 from src.services.scoring_service import (
@@ -418,25 +421,35 @@ async def sync_lc_progress(
                 )
             )
 
-    existing_dates = {
-        row.activity_date: row
-        for row in (
-            await session.execute(select(LCActivityDate).where(LCActivityDate.user_id == user.id))
-        ).scalars().all()
-    }
-    # Merge counts monotonically (max): the client sends the full per-day tally, and
-    # taking the max means a stale device can never ratchet a day's count back down.
-    # Dates without a supplied count default to 1 (one known solve).
-    for date_str in body.activity_dates:
-        incoming = max(1, body.activity_counts.get(date_str, 1))
-        row = existing_dates.get(date_str)
-        if row is None:
-            session.add(LCActivityDate(user_id=user.id, activity_date=date_str, count=incoming))
-        elif incoming > row.count:
-            row.count = incoming
+    # The daily tally belongs to the solve ledger now (POST /leetcode/solves and the
+    # server-side counters); a client-sent tally only seeds an account that has no
+    # activity yet (a guest's local history on sign-up). Before 2026-11-28 the client's
+    # max-merged tally plus the server's own +1s counted a trail round twice.
+    has_activity = (
+        await session.execute(select(LCActivityDate.id).where(LCActivityDate.user_id == user.id).limit(1))
+    ).first() is not None
+    if not has_activity:
+        for date_str in dict.fromkeys(body.activity_dates):
+            session.add(LCActivityDate(
+                user_id=user.id, activity_date=date_str, count=max(1, body.activity_counts.get(date_str, 1)),
+            ))
 
     await session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/solves", response_model=LCSolveResponse)
+async def record_lc_solve(
+    body: LCSolveRequest,
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(get_current_user),
+) -> LCSolveResponse:
+    """A problem passed in the editor counts once per local day, wherever it was passed
+    (list, bank, drill pass, Pattern Trails). Repeats the same day return counted=False."""
+    day = solve_ledger.local_day(body.tz_offset_minutes)
+    counted = await solve_ledger.record_solve(session, user.id, solve_ledger.KIND_PROBLEM, body.problem_slug, day)
+    await session.commit()
+    return LCSolveResponse(counted=counted, day=day, today_count=await solve_ledger.day_count(session, user.id, day))
 
 
 # ── Code workspace sync ───────────────────────────────────────────────────────

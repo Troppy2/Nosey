@@ -118,6 +118,19 @@ class LCProgressSyncRequest(BaseModel):
     activity_counts: dict[str, int] = Field(default_factory=dict)
 
 
+class LCSolveRequest(BaseModel):
+    """One pass in the editor (any context: list, bank, drill pass, trail)."""
+
+    problem_slug: str = Field(min_length=1, max_length=200, pattern=r"^[a-z0-9][a-z0-9-]*$")
+    tz_offset_minutes: int = Field(default=0, ge=-14 * 60, le=14 * 60)
+
+
+class LCSolveResponse(BaseModel):
+    counted: bool  # False: this problem already counted today
+    day: str
+    today_count: int
+
+
 class LCWorkspaceResponse(BaseModel):
     workspace: Optional[Any] = None
 

@@ -258,6 +258,8 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   if (token) {
     headers.set("Authorization", `Bearer ${token}`);
   }
+  // The user's local day for server-side tallies (solve ledger, System Design).
+  headers.set("X-Tz-Offset", String(new Date().getTimezoneOffset()));
 
   const response = await guardedFetch(`${API_BASE_URL}${path}`, {
     ...options,
@@ -2030,6 +2032,16 @@ export async function syncLCProgress(data: LCProgressData): Promise<void> {
   await request("/leetcode/progress", {
     method: "PUT",
     body: JSON.stringify(data),
+  });
+}
+
+export type LCSolveResult = { counted: boolean; day: string; today_count: number };
+
+/** Count a pass in the editor: once per problem per local day, wherever it was passed. */
+export async function recordLCSolve(problemSlug: string): Promise<LCSolveResult> {
+  return request<LCSolveResult>("/leetcode/solves", {
+    method: "POST",
+    body: JSON.stringify({ problem_slug: problemSlug, tz_offset_minutes: new Date().getTimezoneOffset() }),
   });
 }
 
