@@ -34,6 +34,7 @@ from src.models.lc_sync import (
 from src.models.user import User
 from src.schemas.leetcode_schema import (
     LCCustomProblemListResponse,
+    LCLessonNote,
     LCCustomProblemResponse,
     LCBankAddProblemRequest,
     LCBankBulkAddRequest,
@@ -88,6 +89,7 @@ from src.schemas.leetcode_schema import (
 from src.services import solve_ledger
 from src.services.lc_taxonomy import TOPIC_IDS
 from src.services.leetcode_service import LeetCodeService
+from src.services.pattern_trails.lessons import lessons_for_problem
 from src.services.scoring_service import (
     EVENT_COMPLEXITY_MISS_MAJOR,
     EVENT_COMPLEXITY_MISS_MINOR,
@@ -135,6 +137,17 @@ STREAK_CHALLENGE_FALLBACK_SLUG = "trapping-rain-water"
 # SECURITY: beta-only feature, enforced server-side (see dependencies.get_beta_user).
 # It is excluded from usage limits, so basic users must not be able to reach it.
 router = APIRouter(prefix="/leetcode", tags=["leetcode"], dependencies=[Depends(get_beta_user)])
+
+
+@router.get("/problems/{title_slug}/lessons", response_model=list[LCLessonNote])
+async def list_problem_lessons(
+    title_slug: str,
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(get_current_user),
+) -> list[LCLessonNote]:
+    """Kojo's notes for every Pattern Trails path this problem belongs to, for the
+    editor's Solutions tab. Read-only content, no LLM; empty when it is in no path."""
+    return await lessons_for_problem(session, title_slug)
 
 
 @router.get("/problems/{title_slug}", response_model=LeetCodeProblemResponse)

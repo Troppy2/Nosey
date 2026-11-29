@@ -1,0 +1,39 @@
+/* Solutions tab: Kojo's lesson notes for the patterns a problem belongs to, above the
+   approaches, and the approaches' own lock while the notes stay readable. */
+.lc-lessons {
+  display: grid;
+  gap: var(--space-2);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--border);
+}
+.lc-lessons h3 {
+  margin: 0;
+  font-size: var(--text-lg);
+}
+.lc-lesson h4 {
+  margin: 0 0 var(--space-1);
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+.lc-lesson-cues ul {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding-left: var(--space-5);
+}
+.lc-lesson .button-row {
+  margin: 0;
+}
+.lc-sol-locked {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-md);
+  color: var(--muted);
+}
+.lc-sol-locked p {
+  margin: 0;
+}
