@@ -102,6 +102,7 @@ from src.services.scoring_service import (
     EVENT_SELF_RATED_MEDIUM,
     EVENT_SOLUTION_VIEWED,
     EVENT_TIMER_EXPIRY,
+    SELF_RATED_EVENTS,
     ScoringService,
 )
 
@@ -291,6 +292,26 @@ async def log_struggle_event(
     )
     await session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/self-ratings", response_model=dict[str, str])
+async def list_self_ratings(
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(get_current_user),
+) -> dict[str, str]:
+    """The newest "How hard was it?" answer per problem ({slug: easy|medium|hard|brutal}),
+    so the rating chips show the current answer on any device. Matches the scorer, which
+    counts only the newest rating per problem."""
+    rows = await session.execute(
+        select(LCStruggleEvent.problem_slug, LCStruggleEvent.event_type)
+        .where(
+            LCStruggleEvent.user_id == user.id,
+            LCStruggleEvent.event_type.in_(SELF_RATED_EVENTS),
+            LCStruggleEvent.problem_slug.is_not(None),
+        )
+        .order_by(LCStruggleEvent.occurred_at.asc(), LCStruggleEvent.id.asc())
+    )
+    return {slug: event_type.removeprefix("self_rated_") for slug, event_type in rows.all()}
 
 
 @router.get("/test-runs/{slug}", response_model=list[LCTestRunSummary])

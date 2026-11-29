@@ -13,6 +13,7 @@ import { fetchTrailPath, markTrailLessonWatched } from "../lib/api";
 import { toast } from "../lib/toast";
 import type { PTPath } from "../lib/types";
 import { useMobileShell } from "../lib/useMobileShell";
+import { useUnseenFightToast } from "../lib/unseenFightResult";
 import { dueIn, formatMinutes, kojoIndex, pathStops, readWalkState, stepEditorUrl, type PathStop } from "../lib/trailView";
 
 const TAG: Record<PathStop["state"], string> = {
@@ -46,6 +47,7 @@ export default function PatternTrailPath() {
   const navigate = useNavigate();
   const location = useLocation();
   const mobile = useMobileShell();
+  useUnseenFightToast();
   const [path, setPath] = useState<PTPath | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);

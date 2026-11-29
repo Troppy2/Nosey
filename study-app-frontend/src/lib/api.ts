@@ -2380,6 +2380,11 @@ export async function logLCStruggleEvent(
   }
 }
 
+/** The newest "How hard was it?" answer per problem slug. */
+export function fetchLCSelfRatings() {
+  return request<Record<string, "easy" | "medium" | "hard" | "brutal">>("/leetcode/self-ratings");
+}
+
 export function listLCTestRuns(slug: string) {
   return request<import("./types").LCTestRunSummary[]>(`/leetcode/test-runs/${encodeURIComponent(slug)}`);
 }
