@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { skipAway, useAwayGaps } from "./awayClock";
 
 // A test timer: a stopwatch, or a countdown that keeps counting past zero as
 // overtime. State is saved per test so a refresh or a resumed draft keeps the
@@ -57,9 +58,19 @@ export function useTestTimer(storageKey: string) {
   useEffect(() => {
     if (!running) return undefined;
     setNow(Date.now());
-    const id = window.setInterval(() => setNow(Date.now()), 250);
+    const id = window.setInterval(() => {
+      // Hidden: time away is skipped when the page shows again, so do not tick into it.
+      if (document.visibilityState !== "hidden") setNow(Date.now());
+    }, 250);
     return () => window.clearInterval(id);
   }, [running]);
+
+  // Counts only while you are on the test: a hidden tab, leaving and a sleeping laptop
+  // move the start forward (user, 2026-11-29).
+  const away = useAwayGaps(running ? `${storageKey}_seen` : null, state.startedAt, (awayMs) => {
+    setState((s) => skipAway(s, awayMs));
+    setNow(Date.now());
+  });
 
   const elapsedMs = state.accumulatedMs + (state.startedAt !== null ? Math.max(0, now - state.startedAt) : 0);
   const remainingMs = state.durationMs - elapsedMs;
@@ -70,15 +81,17 @@ export function useTestTimer(storageKey: string) {
   // Fire the time's-up callback once per countdown run.
   const onTimeUpRef = useRef<(() => void) | null>(null);
   useEffect(() => {
-    if (overtime && running && !state.notified) {
+    if (overtime && running && !state.notified && away.ready) {
       setState((s) => ({ ...s, notified: true }));
       onTimeUpRef.current?.();
     }
-  }, [overtime, running, state.notified]);
+  }, [overtime, running, state.notified, away.ready]);
 
   return {
     state,
     running,
+    /** How long the clock was just paused for being away (ms), shown for a few seconds. */
+    awayNote: away.note,
     idle,
     elapsedMs,
     remainingMs,

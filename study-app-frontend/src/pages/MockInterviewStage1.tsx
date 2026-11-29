@@ -28,6 +28,9 @@ import {
   type Stage1QuestionProgress,
 } from "../lib/mockInterview";
 import { MockPauseOverlay } from "../components/MockPauseOverlay";
+import { scopeKey } from "../lib/api";
+import { formatAway, useAwayGaps } from "../lib/awayClock";
+import { toast } from "../lib/toast";
 import { MockProgressGate } from "../components/MockProgressGate";
 import {
   COMPANY_OPTIONS,
@@ -235,11 +238,31 @@ function Stage1Runner({ stored }: { stored: MockProgress | null }) {
   }, []);
 
   useEffect(() => {
-    tickRef.current = setInterval(() => setNow(Date.now()), 1000);
+    tickRef.current = setInterval(() => {
+      // Hidden: away time is skipped when the page shows again, so do not tick into it.
+      if (document.visibilityState !== "hidden") setNow(Date.now());
+    }, 1000);
     return () => {
       if (tickRef.current) clearInterval(tickRef.current);
     };
   }, []);
+
+  // The OA clock counts only while you are on it: a hidden tab, leaving and a sleeping
+  // laptop move the running question's start forward (user, 2026-11-29).
+  const runningStart = !paused && questions[currentIdx]?.startedAt > 0 ? questions[currentIdx].startedAt : null;
+  const away = useAwayGaps(
+    runningStart != null && !missingContext ? scopeKey(`nosey_mock_s1_seen_${numericSessionId}`) : null,
+    runningStart,
+    (awayMs) => {
+      setQuestions((prev) =>
+        prev.map((q, i) => (i === currentIdx && q.startedAt > 0 ? { ...q, startedAt: q.startedAt + awayMs } : q)),
+      );
+      setNow(Date.now());
+    },
+  );
+  useEffect(() => {
+    if (away.note != null) toast.info(`Clock paused while you were away (${formatAway(away.note)})`);
+  }, [away.note]);
 
   // Debounced persistence of the whole Stage 1 snapshot.
   useEffect(() => {
@@ -328,11 +351,11 @@ function Stage1Runner({ stored }: { stored: MockProgress | null }) {
   // Time's up: submit everything, like a real OA closing the window.
   const autoSubmitted = useRef(false);
   useEffect(() => {
-    if (!isExpiredNow || autoSubmitted.current || submitting || finished) return;
+    if (!isExpiredNow || autoSubmitted.current || submitting || finished || !away.ready) return;
     autoSubmitted.current = true;
     void handleSubmitAll();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isExpiredNow]);
+  }, [isExpiredNow, away.ready]);
 
   function setHidden(slug: string, patch: Partial<Stage1QuestionProgress>) {
     setQuestions((prev) => prev.map((q) => (q.slug === slug ? { ...q, ...patch } : q)));
