@@ -1,5 +1,6 @@
 // Pattern Trails fight display helpers (spec-pattern-trails-rpg.md). Pure: the server
 // decides hearts, rounds and XP; these only turn what it sent into what the HUD shows.
+import { scopeKey } from "./api";
 import type { PTFight, PTFightSubmitResult, PTRewards } from "./types";
 
 /** Blocks per round on the enemy's HP bar (5 rounds = 10 blocks, as in the preview). */
@@ -37,6 +38,28 @@ export function roundElapsed(fight: Pick<PTFight, "round_started_at">, now = Dat
   if (!fight.round_started_at) return 0;
   const started = Date.parse(fight.round_started_at);
   return Number.isFinite(started) ? Math.max(0, (now - started) / 1000) : 0;
+}
+
+/** Time spent away from a round (hidden tab, left, laptop asleep), saved per round so a
+    reload keeps excluding it. The server stamps the round start; the editor sends the
+    active seconds on Submit (user, 2026-11-29). */
+const awayKey = (fightId: number, round: number) => scopeKey(`nosey_pt_round_away_${fightId}_${round}`);
+
+export function roundAwayMs(fightId: number, round: number): number {
+  try {
+    const value = Number(localStorage.getItem(awayKey(fightId, round)));
+    return Number.isFinite(value) && value > 0 ? value : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function addRoundAway(fightId: number, round: number, ms: number): void {
+  try {
+    localStorage.setItem(awayKey(fightId, round), String(roundAwayMs(fightId, round) + ms));
+  } catch {
+    /* Storage blocked: this visit still excludes it. */
+  }
 }
 
 /** "Round 2/5", 1-based for people. */

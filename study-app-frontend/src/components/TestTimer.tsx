@@ -1,6 +1,7 @@
 import { Pause, Play, Square } from "lucide-react";
 import { ChevronDownIcon, RetryIcon } from "../icons";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { formatAway } from "../lib/awayClock";
 import { toast } from "../lib/toast";
 import { formatClock, useTestTimer, type TimerMode } from "../lib/useTestTimer";
 import "../styles/components/test-timer.css";
@@ -113,6 +114,12 @@ export function TestTimer({ storageKey }: { storageKey: string }) {
           </button>
         </span>
       </div>
+
+      {timer.awayNote != null ? (
+        <p className="tt-away" role="status">
+          Paused while you were away ({formatAway(timer.awayNote)})
+        </p>
+      ) : null}
 
       {menuOpen ? (
         <div className="tt-menu" role="dialog" aria-label="Timer settings">

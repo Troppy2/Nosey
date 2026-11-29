@@ -109,7 +109,8 @@ import { Link, useNavigate } from "react-router-dom";
 import { clock, readTrailRun, trailLimit, type TrailRun } from "../lib/trailEditor";
 import { TrailWriteup } from "../components/trails/TrailWriteup";
 import { FightBarEnd, FightBarStart, FightResult, KojoWriting } from "../components/trails/rpg/Fight";
-import { caseCounts, HELPER_NAMES, roundElapsed } from "../lib/trailFight";
+import { addRoundAway, caseCounts, HELPER_NAMES, roundAwayMs, roundElapsed } from "../lib/trailFight";
+import { formatAway, SLEEP_GAP_MS, useAwayGaps } from "../lib/awayClock";
 import { useMobileShell } from "../lib/useMobileShell";
 import type { PTFight, PTFightSubmitResult, PTPlayer, PTStepResult } from "../lib/types";
 import type {
@@ -2396,9 +2397,17 @@ export default function LeetCodeMode() {
   // When the open problem was opened, for "Time spent" on a submission.
   const openedAtRef = useRef<{ slug: string; at: number } | null>(null);
   const openSlug = view.type === "problem" ? view.problemSlug : null;
+  // When this visit to the problem began (a new visit starts the count again).
+  const [openVisit, setOpenVisit] = useState<number | null>(null);
   useEffect(() => {
-    openedAtRef.current = openSlug ? { slug: openSlug, at: Date.now() } : null;
+    const at = Date.now();
+    openedAtRef.current = openSlug ? { slug: openSlug, at } : null;
+    setOpenVisit(openSlug ? at : null);
   }, [openSlug]);
+  // "Time spent" leaves out time away from the page (hidden tab, laptop asleep).
+  useAwayGaps(openVisit != null ? scopeKey("nosey_lc_open_seen") : null, openVisit, (awayMs) => {
+    if (openedAtRef.current) openedAtRef.current = { ...openedAtRef.current, at: openedAtRef.current.at + awayMs };
+  });
   // Each problem keeps its own timer (clock based, saved), so it survives reloads and
   // switching problems. Keyed by slug so a switch never shows the last problem's timer.
   const [timerState, setTimerState] = useState<{ slug: string | null; timer: TimerState | null }>(() => ({
@@ -5017,9 +5026,39 @@ export default function LeetCodeMode() {
 
   useEffect(() => {
     if (trailStartedAt == null) return;
-    const id = window.setInterval(() => setTrailNow(Date.now()), 1000);
+    let last = Date.now();
+    const id = window.setInterval(() => {
+      const now = Date.now();
+      const slept = now - last > SLEEP_GAP_MS;
+      last = now;
+      // Hidden or just woken: the away gap is applied first, so the clock never runs out
+      // on time spent away.
+      if (document.visibilityState === "hidden" || slept) return;
+      setTrailNow(now);
+    }, 1000);
     return () => window.clearInterval(id);
   }, [trailStartedAt]);
+
+  // A step or fight round counts only while you are on it. A fight round's away time is
+  // saved per round, so a reload (which restarts from the server's round stamp) still
+  // leaves it out of the seconds sent on Submit.
+  const trailClockKey =
+    trailStartedAt == null || !trail
+      ? null
+      : trail.kind === "fight"
+        ? fight
+          ? scopeKey(`nosey_pt_clock_seen_f${fight.id}_${fight.round_index}`)
+          : null
+        : trail.kind === "step"
+          ? scopeKey(`nosey_pt_clock_seen_s${trail.stepId}`)
+          : null;
+  const trailAway = useAwayGaps(trailClockKey, trailStartedAt, (awayMs) => {
+    setTrailStartedAt((started) => (started == null ? started : started + awayMs));
+    if (trail?.kind === "fight" && fight) addRoundAway(fight.id, fight.round_index, awayMs);
+  });
+  useEffect(() => {
+    if (trailAway.note != null) toast.info(`Clock paused while you were away (${formatAway(trailAway.note)})`);
+  }, [trailAway.note]);
 
   const trailLimitS =
     trail?.kind === "fight" && fight?.problem ? fight.problem.time_limit_s : trailLimit(currentProblem?.difficulty);
@@ -5085,7 +5124,9 @@ export default function LeetCodeMode() {
       openTrailProblem(slug);
     }
     // A reload resumes the round's clock from the server; a new round starts now.
-    setTrailStartedAt(resume && next.round_started_at ? Date.now() - roundElapsed(next) * 1000 : Date.now());
+    setTrailStartedAt(
+      resume && next.round_started_at ? Date.now() - roundElapsed(next) * 1000 + roundAwayMs(next.id, next.round_index) : Date.now(),
+    );
   }
 
   /** The pool is used up: Kojo writes one problem, checks it in this runner, and it
@@ -7580,7 +7621,7 @@ export default function LeetCodeMode() {
 
           <div className="lc-toolbar-cluster" data-cluster="timer" aria-label="Timer">
             <span className="lc-toolbar-cluster-label">Timer</span>
-            <ProblemTimer key={currentProblem.slug} timer={problemTimer} onChange={(timer) => setProblemTimer(timer)} onZero={handleTimerZero} />
+            <ProblemTimer key={currentProblem.slug} timer={problemTimer} onChange={(timer) => setProblemTimer(timer)} onZero={handleTimerZero} awayKey={scopeKey("nosey_lc_timer_seen_" + currentProblem.slug)} />
           </div>
 
           <div className="lc-toolbar-cluster" data-cluster="notes" aria-label="Notes">
@@ -8537,7 +8578,7 @@ export default function LeetCodeMode() {
                 />
               ) : null}
               {trail?.kind === "fight" ? null : (
-                <ProblemTimer key={currentProblem.slug} timer={problemTimer} onChange={(timer) => setProblemTimer(timer)} onZero={handleTimerZero} />
+                <ProblemTimer key={currentProblem.slug} timer={problemTimer} onChange={(timer) => setProblemTimer(timer)} onZero={handleTimerZero} awayKey={scopeKey("nosey_lc_timer_seen_" + currentProblem.slug)} />
               )}
               {activeDrill ? (
                 <div

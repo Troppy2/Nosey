@@ -23,6 +23,9 @@ import { VoiceRoom } from "../components/VoiceRoom";
 import { MockPauseOverlay } from "../components/MockPauseOverlay";
 import { VoiceStartCard } from "../components/VoiceStart";
 import { useInterviewerVoice } from "../lib/voice";
+import { scopeKey } from "../lib/api";
+import { formatAway, useAwayGaps } from "../lib/awayClock";
+import { toast } from "../lib/toast";
 
 // A real phone screen: 45 minutes on the clock, and Kojo checks in after a long silence.
 const ROUND_MS = 45 * 60 * 1000;
@@ -207,9 +210,23 @@ function Stage2Runner({ stored }: { stored: MockProgress | null }) {
 
   useEffect(() => {
     if (submitted) return;
-    const t = window.setInterval(() => setNow(Date.now()), 1000);
+    const t = window.setInterval(() => {
+      // Hidden: away time is skipped when the page shows again, so do not tick into it.
+      if (document.visibilityState !== "hidden") setNow(Date.now());
+    }, 1000);
     return () => window.clearInterval(t);
   }, [submitted]);
+
+  // The round clock counts only while you are on it: a hidden tab, leaving and a
+  // sleeping laptop move its start forward, like the pause button does (user, 2026-11-29).
+  const away = useAwayGaps(!paused && !submitted ? scopeKey(`nosey_mock_s2_seen_${numericSessionId}`) : null, startedAt, (awayMs) => {
+    setStartedAt((s) => s + awayMs);
+    lastActivity.current = Date.now();
+    setNow(Date.now());
+  });
+  useEffect(() => {
+    if (away.note != null) toast.info(`Clock paused while you were away (${formatAway(away.note)})`);
+  }, [away.note]);
 
   async function finishRound(history: InterviewChatMessage[], ranOut: boolean) {
     const problem = codingProblem ?? preparedProblem;
@@ -308,11 +325,11 @@ function Stage2Runner({ stored }: { stored: MockProgress | null }) {
 
   // At zero Kojo wraps up and asks for questions; the next answer ends the round.
   useEffect(() => {
-    if (remainingMs > 0 || timeUpSent.current || submitted || initializing || sending || paused || messages.length === 0) return;
+    if (remainingMs > 0 || timeUpSent.current || submitted || initializing || sending || paused || messages.length === 0 || !away.ready) return;
     timeUpSent.current = true;
     setTimeUp(true);
     void sendTurnRef.current(null, "time_up");
-  }, [remainingMs, submitted, initializing, sending, paused, messages.length]);
+  }, [remainingMs, submitted, initializing, sending, paused, messages.length, away.ready]);
 
   // A long silence on the problem gets a check-in. It is not a hint (the server never
   // counts a nudge as one), and it never fires while the candidate is talking.

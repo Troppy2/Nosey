@@ -11,6 +11,7 @@ import {
   TIMER_PRESETS,
   type ProblemTimer as Timer,
 } from "../lib/problemTimer";
+import { formatAway, skipAway, useAwayGaps } from "../lib/awayClock";
 import { Button } from "./Button";
 import { TextInput } from "./Field";
 import "../styles/components/problem-timer.css";
@@ -50,10 +51,13 @@ export function ProblemTimer({
   timer,
   onChange,
   onZero,
+  awayKey,
 }: {
   timer: Timer | null;
   onChange: (timer: Timer | null) => void;
   onZero: () => void;
+  /** Storage key for when this clock was last on screen (per problem); time away pauses it. */
+  awayKey: string;
 }) {
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<Timer["mode"]>(timer?.mode ?? "timer");
@@ -62,6 +66,17 @@ export function ProblemTimer({
   const box = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const running = timer?.startedAt != null;
+  // Counts only while you are on this problem: a hidden tab, leaving the problem and a
+  // sleeping laptop all move the start forward (user, 2026-11-29).
+  const timerRef = useRef(timer);
+  timerRef.current = timer;
+  const away = useAwayGaps(running ? awayKey : null, timer?.startedAt ?? null, (awayMs) => {
+    if (timerRef.current) {
+      const next = skipAway(timerRef.current, awayMs);
+      timerRef.current = next;
+      onChange(next);
+    }
+  });
 
   useEffect(() => {
     setNow(Date.now());
@@ -77,7 +92,7 @@ export function ProblemTimer({
   // One notice per countdown even if the effect runs twice before the timer updates.
   const notified = useRef<string | null>(null);
   useEffect(() => {
-    if (!timer || !reachedZero || timer.overNotified) return;
+    if (!timer || !reachedZero || timer.overNotified || !away.ready) return;
     const id = `${timer.totalMs}:${timer.startedAt}:${timer.elapsedMs}`;
     if (notified.current === id) return;
     notified.current = id;
@@ -85,7 +100,7 @@ export function ProblemTimer({
     onChange({ ...timer, overNotified: true });
     if (overtime < 5000) onZero();
     // Fires once when the countdown crosses zero; overNotified stops it repeating.
-  }, [reachedZero, timer?.overNotified]);
+  }, [reachedZero, timer?.overNotified, away.ready]);
 
   useEffect(() => {
     if (!open) return;
@@ -138,6 +153,11 @@ export function ProblemTimer({
 
   return (
     <div className="lc-ptimer" ref={box}>
+      {away.note != null ? (
+        <p className="lc-ptimer-away" role="status">
+          Paused while you were away ({formatAway(away.note)})
+        </p>
+      ) : null}
       <div className={"lc-ptimer-bar is-" + tone}>
         <button
           ref={trigger}
