@@ -2385,6 +2385,11 @@ export function fetchLCSelfRatings() {
   return request<Record<string, "easy" | "medium" | "hard" | "brutal">>("/leetcode/self-ratings");
 }
 
+/** Kojo's notes for every Pattern Trails path this problem belongs to (empty if none). */
+export function fetchProblemLessons(slug: string) {
+  return request<import("./types").LCLessonNote[]>(`/leetcode/problems/${encodeURIComponent(slug)}/lessons`);
+}
+
 export function listLCTestRuns(slug: string) {
   return request<import("./types").LCTestRunSummary[]>(`/leetcode/test-runs/${encodeURIComponent(slug)}`);
 }

@@ -2,12 +2,14 @@ import { useEffect, useRef, useState } from "react";
 import {
   fetchLCNotes,
   syncLCNotes,
+  fetchProblemLessons,
   fetchSolutionWalkthrough,
   isGuestSession,
   scopeKey,
 } from "../lib/api";
 import { toast } from "../lib/toast";
 import type {
+  LCLessonNote,
   SolutionWalkthroughResponse,
   WalkApproach,
 } from "../lib/types";
@@ -21,6 +23,9 @@ import { LoadingNotice } from "./Loaders";
 import { CollapsibleSection } from "./CollapsibleSection";
 import { MarkdownContent } from "./MarkdownContent";
 import { PlayIcon } from "../icons";
+import { Skeleton } from "./Skeletons";
+import { CodingLock } from "./Tab";
+import "../styles/components/editor-lessons.css";
 
 type NoteFormat = { label: string; glyph: string; kind: string; run: (state: EditorState) => TransactionSpec };
 // Text glyphs, like the selection bar in MarkdownLiveEditor: each shows what it applies.
@@ -179,6 +184,74 @@ const VERDICT_LABEL: Record<WalkApproach["verdict"], string> = {
   "too slow": "Too slow",
   fails: "Fails",
 };
+/** Kojo's notes for the Pattern Trails paths this problem belongs to: what the pattern
+    is, the cues that point to it, its template, and the lecture. Nothing renders when
+    the problem is in no path. */
+function LessonNotes({ slug, onWatchLecture }: { slug: string; onWatchLecture: (lectureSlug: string) => void }) {
+  const [lessons, setLessons] = useState<LCLessonNote[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    setLessons(null);
+    fetchProblemLessons(slug)
+      .then((rows) => live && setLessons(rows))
+      .catch(() => live && setLessons([]));
+    return () => {
+      live = false;
+    };
+  }, [slug]);
+
+  if (lessons == null)
+    return (
+      <div className="lc-lessons" role="status" aria-label="Loading lesson notes">
+        <Skeleton width="140px" height="1.1rem" />
+        <Skeleton width="100%" height="48px" />
+      </div>
+    );
+  if (!lessons.length) return null;
+  return (
+    <section className="lc-lessons" aria-labelledby="lc-lessons-title">
+      <h3 id="lc-lessons-title">Lesson notes</h3>
+      <ol className="lc-sol-list">
+        {lessons.map((lesson, i) => (
+          <li key={lesson.path_slug}>
+            <CollapsibleSection
+              className="lc-sol-item lc-lesson"
+              title={lesson.title}
+              defaultOpen={i === 0}
+              meta={<span className="lc-sol-verdict">{lesson.topic_title}</span>}
+            >
+              {lesson.summary ? <MarkdownContent content={lesson.summary} /> : null}
+              {lesson.cues.length ? (
+                <div className="lc-lesson-cues">
+                  <h4>Cues that point here</h4>
+                  <ul>
+                    {lesson.cues.map((cue) => (
+                      <li key={cue}>{cue}</li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+              {lesson.template_code.trim() ? (
+                <div className="lc-lesson-template">
+                  <h4>The template</h4>
+                  <MarkdownContent content={"```python\n" + lesson.template_code.trimEnd() + "\n```"} />
+                </div>
+              ) : null}
+              {lesson.lecture_slug ? (
+                <div className="button-row">
+                  <Button variant="secondary" icon={<PlayIcon size={14} />} onClick={() => onWatchLecture(lesson.lecture_slug!)}>
+                    Watch the lecture
+                  </Button>
+                </div>
+              ) : null}
+            </CollapsibleSection>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
 export function EditorSolutions({
   slug,
   title,
@@ -188,6 +261,9 @@ export function EditorSolutions({
   onReveal,
   onWatch,
   custom,
+  showLessons,
+  solutionLock,
+  onWatchLecture,
 }: {
   slug: string;
   title: string;
@@ -197,6 +273,13 @@ export function EditorSolutions({
   onReveal: () => void;
   onWatch: () => void;
   custom: boolean;
+  /** Kojo's notes for the patterns this problem belongs to (hidden in fights and
+      interview realism, where naming the pattern is part of the test). */
+  showLessons: boolean;
+  /** Why the approaches are still locked (before a Run, the streak challenge); the
+      lesson notes stay readable. */
+  solutionLock?: string | null;
+  onWatchLecture: (lectureSlug: string) => void;
 }) {
   const [data, setData] = useState<SolutionWalkthroughResponse | null>(null);
   const [busy, setBusy] = useState(false);
@@ -221,6 +304,7 @@ export function EditorSolutions({
   const approaches = data?.walkthrough.approaches ?? [];
   return (
     <div className="lc-sol">
+      {showLessons ? <LessonNotes slug={slug} onWatchLecture={onWatchLecture} /> : null}
       <div className="lc-sol-head">
         <h3>Approaches</h3>
         <div className="lc-sol-actions">
@@ -244,7 +328,12 @@ export function EditorSolutions({
           )}
         </div>
       </div>
-      {busy ? (
+      {solutionLock ? (
+        <div className="lc-sol-locked">
+          <CodingLock size={18} aria-hidden="true" />
+          <p>{solutionLock}</p>
+        </div>
+      ) : busy ? (
         <LoadingNotice
           title="Kojo is laying out the approaches"
           estimate="Reading the problem and comparing approaches"

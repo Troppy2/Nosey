@@ -8,7 +8,7 @@ import {
   GraphIcon, HashTableIcon, HeapIcon, IntervalsIcon, LectureIcon, LinkedListIcon, MathIcon, ProblemListIcon, PuzzleIcon,
   SlidingWindowIcon, StackIcon, StringsIcon, SummitIcon, SystemDesignIcon, TilesIcon, TreeIcon,
 } from "../icons";
-import { KojoWalkthrough } from "../components/KojoWalkthrough";
+import { KojoLecture, KojoWalkthrough } from "../components/KojoWalkthrough";
 import { LectureLibrary } from "../components/LectureLibrary";
 import { KojoTopicGrid } from "../components/KojoTopicGrid";
 import { AlertIcon, ArrowLeftIcon, ArrowRightIcon, CheckCircleIcon, CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, CrossCircleIcon, PencilIcon, PlusIcon, SearchIcon, SparklesIcon, TrashIcon } from "../icons";
@@ -2379,6 +2379,8 @@ export default function LeetCodeMode() {
   // The newest "How hard was it?" answer per slug (server-backed, re-ratable). The rating
   // is a button row after a submit, never a prompt.
   const [selfRatings, setSelfRatings] = useState<Record<string, SelfRating>>({});
+  // A lecture opened from the Solutions tab's lesson notes (plays over the editor).
+  const [lessonLecture, setLessonLecture] = useState<string | null>(null);
   // A settled fight round (won, lost or retreat) waits for Continue before its rewards
   // modal opens, so the post-submit buttons are never covered.
   const [fightResultOpen, setFightResultOpen] = useState(false);
@@ -8428,15 +8430,13 @@ export default function LeetCodeMode() {
         key={scopeKey("editor:" + currentProblem.slug)}
         locks={{
           // A fight round never shows an answer: Solutions and Kojo wait for the fight.
+          // Before a Run (and in the streak challenge) the tab opens for the lesson notes;
+          // only the approaches stay locked (solutionLock below).
           Solutions: trail?.kind === "fight"
             ? "Solutions open after the fight."
             : assistsLocked
             ? drillLock
-            : isStreakChallengeProblem
-              ? "Solutions open after the streak challenge."
-              : !hasAttempted
-                ? "Run your code to open Solutions."
-                : undefined,
+            : undefined,
           Kojo: trail?.kind === "fight"
             ? "Kojo opens after the fight."
             : assistsLocked
@@ -9018,6 +9018,15 @@ export default function LeetCodeMode() {
               provider={generationProvider}
               onReveal={recordSolutionView}
               onWatch={openWalkthrough}
+              showLessons={!interviewRealism && trail?.kind !== "fight"}
+              solutionLock={
+                isStreakChallengeProblem
+                  ? "Approaches open after the streak challenge."
+                  : !hasAttempted
+                    ? "Run your code to open the approaches."
+                    : null
+              }
+              onWatchLecture={setLessonLecture}
             />
           ),
           Kojo: (
@@ -9041,6 +9050,7 @@ export default function LeetCodeMode() {
           ),
         }}
       />
+          {lessonLecture ? <KojoLecture slug={lessonLecture} onClose={() => setLessonLecture(null)} /> : null}
           {walkOpen && currentProblem ? (
             <KojoWalkthrough
               slug={currentProblem.slug}

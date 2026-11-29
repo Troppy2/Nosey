@@ -419,6 +419,19 @@ class LCWeaknessResponse(BaseModel):
     topics: list[LCWeaknessTopic] = Field(default_factory=list)
 
 
+class LCLessonNote(BaseModel):
+    """Kojo's notes for one Pattern Trails path a problem belongs to (Solutions tab)."""
+
+    path_slug: str
+    title: str
+    topic_title: str
+    summary: str
+    cues: list[str]
+    template_code: str
+    # The recorded lecture the path's lesson plays (its own or a related one), else None.
+    lecture_slug: Optional[str] = None
+
+
 class LCTestRunSummary(BaseModel):
     id: int
     passed: bool

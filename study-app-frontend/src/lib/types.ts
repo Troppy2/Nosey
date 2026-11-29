@@ -1510,6 +1510,17 @@ export type SolutionWalkthrough = {
   complexity_say: string;
 };
 export type LCTestRunSummary = { id: number; passed: boolean; run_at: string };
+/** Kojo's notes for one Pattern Trails path a problem belongs to (Solutions tab). */
+export type LCLessonNote = {
+  path_slug: string;
+  title: string;
+  topic_title: string;
+  summary: string;
+  cues: string[];
+  template_code: string;
+  /** The recorded lecture to watch, or null when the path has none yet. */
+  lecture_slug: string | null;
+};
 
 export type SolutionWalkthroughResponse = { slug: string; solution_code: string; walkthrough: SolutionWalkthrough };
 
