@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Button } from "../components/Button";
 import { EmptyState } from "../components/EmptyState";
-import { SkeletonTrailMap } from "../components/Skeletons";
+import { TrailMapLoading } from "../components/trails/TrailMapLoading";
 import { TrailScene, type SceneStop } from "../components/trails/TrailScene";
 import { YarnBall } from "../components/trails/YarnBall";
 import { GearModal, LevelChip } from "../components/trails/rpg/GearModal";
@@ -166,7 +166,7 @@ export default function PatternTrails() {
       </div>
     );
   }
-  if (!map) return <SkeletonTrailMap />;
+  if (!map) return <TrailMapLoading />;
 
   const redoUrl = redoRunUrl(map.redos_due);
   // "Walk with Kojo" goes to the first open path that is not finished yet.

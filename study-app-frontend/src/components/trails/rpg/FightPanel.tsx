@@ -26,6 +26,7 @@ import type { PTFight, PTPath } from "../../../lib/types";
 import { useMobileShell } from "../../../lib/useMobileShell";
 import { EnemyHp, FightIntro } from "./Fight";
 import { PixelSprite, computeSpriteLayout, hasSprite, toneOf } from "./PixelSprite";
+import { PixelBar, PixelDots } from "./PixelLoading";
 
 type Run = { x: number; y: number; w: number; tone: string };
 
@@ -99,6 +100,52 @@ function Scene({ path, mobile }: { path: PTPath; mobile: boolean }) {
         <Art name={fight.enemy.key} x={enemy} foot={roadY(enemy) - 1} flip className="ptf-trail-bob ptf-trail-bob--slow" />
       ) : null}
     </svg>
+  );
+}
+
+/**
+ * The path page while it loads: the same pixel frame, ground and sign as the scene,
+ * Kojo hopping by the sign, and pixel bars where the title will land. No stones or
+ * enemy yet, so nothing on screen turns out to be wrong once the path arrives.
+ */
+export function FightPanelLoading() {
+  const mobile = useMobileShell();
+  const ground = useMemo(() => landscapeRuns(sceneLandscape()), []);
+  const kojo = SIGN_X + 14;
+  const signTop = roadY(SIGN_X) - 3;
+  return (
+    <section className={`ptf ptf-trail ptf-trail--loading${mobile ? " ptf-trail--phone" : ""}`} role="status" aria-label="Loading this path">
+      <header className="ptf-trail-panel ptf-trail-title">
+        <Link to="/pattern-trails" className="ptf-trail-back">
+          <ChevronLeftIcon size={14} /> Pattern trails
+        </Link>
+        <PixelBar className="ptf-px-bar--kicker" />
+        <PixelBar className="ptf-px-bar--title" />
+        <PixelBar className="ptf-px-bar--sub" />
+      </header>
+      <div className="ptf-trail-stage">
+        <svg className="ptf-trail-art" viewBox={mobile ? phoneViewBox(kojo) : `0 0 ${SCENE_W} ${SCENE_H}`} shapeRendering="crispEdges" aria-hidden>
+          {ground.map((r, i) => (
+            <rect key={i} x={r.x} y={r.y} width={r.w} height={1} className={`ptf-t-${r.tone}`} />
+          ))}
+          {SCENERY.map(([name, x, foot], i) => (
+            <Art key={i} name={name} x={x} foot={foot} />
+          ))}
+          <Art name="scene-sign" x={SIGN_X} foot={signTop} />
+          <Art name="kojo" x={kojo} foot={roadY(kojo)} className="ptf-trail-bob" />
+        </svg>
+        <div className="ptf-trail-panel ptf-trail-count" aria-hidden="true">
+          <PixelSprite name="scene-yarn" px={5} />
+          <PixelBar className="ptf-px-bar--rounds" />
+        </div>
+      </div>
+      <div className="ptf-trail-dialog">
+        <p className="ptf-trail-enemy ptf-loading-line">
+          Kojo is finding the path
+          <PixelDots />
+        </p>
+      </div>
+    </section>
   );
 }
 

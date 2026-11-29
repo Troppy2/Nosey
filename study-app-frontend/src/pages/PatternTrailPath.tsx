@@ -2,11 +2,10 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { Button } from "../components/Button";
 import { EmptyState } from "../components/EmptyState";
-import { SkeletonTrailPath } from "../components/Skeletons";
 import { TrailLesson } from "../components/trails/TrailLesson";
 import { TrailScene, type SceneStop } from "../components/trails/TrailScene";
 import { YarnBall } from "../components/trails/YarnBall";
-import { FightPanel } from "../components/trails/rpg/FightPanel";
+import { FightPanel, FightPanelLoading } from "../components/trails/rpg/FightPanel";
 import { usePageTour } from "../components/tours/usePageTour";
 import { AlertIcon, CheckIcon, ChevronLeftIcon, PlayIcon } from "../icons";
 import { fetchTrailPath, markTrailLessonWatched } from "../lib/api";
@@ -133,7 +132,12 @@ export default function PatternTrailPath() {
       </div>
     );
   }
-  if (!path) return <SkeletonTrailPath />;
+  if (!path)
+    return (
+      <div className="page pt-page pt-path-page">
+        <FightPanelLoading />
+      </div>
+    );
 
   const step = stop?.kind === "step" ? path.steps.find((s) => s.id === stop.stepId) ?? null : null;
   const hasVideo = Boolean(path.lesson.lecture_slug);
