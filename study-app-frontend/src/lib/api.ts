@@ -3354,3 +3354,18 @@ export async function selectTrailCharacter(key: string): Promise<import("./types
     method: "POST",
   });
 }
+// Tower Defense
+export async function fetchTDProfile(): Promise<import("./types").TDProfile> {
+  return request<import("./types").TDProfile>("/tower-defense/profile");
+}
+
+export async function fetchTDFolderRuns(folderId: number, limit = 10): Promise<import("./types").TDFolderSummary> {
+  return request<import("./types").TDFolderSummary>(`/tower-defense/folders/${folderId}/runs?limit=${limit}`);
+}
+
+export async function saveTDRun(folderId: number, body: import("./types").TDRunCreate): Promise<import("./types").TDRunSaved> {
+  return request<import("./types").TDRunSaved>(`/tower-defense/folders/${folderId}/runs`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
