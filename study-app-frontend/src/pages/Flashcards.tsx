@@ -1,6 +1,6 @@
 import { FolderIcon } from "../icons";
 import { AlertIcon, ArrowLeftIcon, CheckCircleIcon, ChevronLeftIcon, ChevronRightIcon, CrossCircleIcon, RetryIcon, TrashIcon } from "../icons";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { Button } from "../components/Button";
 import { FormError } from "../components/FormError";
@@ -51,17 +51,31 @@ export default function Flashcards() {
   const { folderId } = useParams();
   const [searchParams] = useSearchParams();
   const cardParam = searchParams.get("card");
+  const cardsParam = searchParams.get("cards");
+  const requestedCardIds = useMemo(() => {
+    const ids = new Set<number>();
+    for (const part of (cardsParam ?? "").split(",")) {
+      const value = part.trim();
+      if (!/^\d+$/.test(value)) continue;
+      const id = Number(value);
+      if (!Number.isSafeInteger(id) || id <= 0) continue;
+      ids.add(id);
+      if (ids.size === 500) break;
+    }
+    return [...ids];
+  }, [cardsParam]);
   // ?due=1 (from the dashboard) reviews only the cards that are due, so the
   // session size matches the "N cards due" the widget showed.
   const dueOnly = searchParams.get("due") === "1";
   const initialFolderId = folderId ? Number(folderId) : null;
   const [cards, setCards] = useState<Flashcard[]>([]);
-  // The folder's full deck, kept for "delete all" when the session is due-only.
+  // Keep the full deck available for "delete all" during a filtered session.
   const folderCardsRef = useRef<Flashcard[]>([]);
   const [folders, setFolders] = useState<Folder[]>([]);
   const [selectedFolderId, setSelectedFolderId] = useState<number | null>(initialFolderId);
   const [queue, setQueue] = useState<Flashcard[]>([]);
   const [sessionSize, setSessionSize] = useState(0);
+  const [subsetFolderSize, setSubsetFolderSize] = useState(0);
   const [clearedCardIds, setClearedCardIds] = useState<Set<number>>(new Set());
   const [lapsedInSession, setLapsedInSession] = useState<Set<number>>(new Set());
   const [flipped, setFlipped] = useState(false);
@@ -234,6 +248,7 @@ export default function Flashcards() {
       setCards([]);
       setQueue([]);
       setSessionSize(0);
+      setSubsetFolderSize(0);
       setClearedCardIds(new Set());
       setLapsedInSession(new Set());
       setFlipped(false);
@@ -242,14 +257,26 @@ export default function Flashcards() {
       return;
     }
 
+    let cancelled = false;
     setLoadingCards(true);
     fetchFlashcards(selectedFolderId)
       .then((all) => {
-        const due = dueOnly ? all.filter((c) => c.is_due) : [];
-        const data = due.length ? due : all;
+        if (cancelled) return;
+
+        const subset: Flashcard[] = [];
+        if (requestedCardIds.length) {
+          const cardsById = new Map(all.map((card) => [card.id, card]));
+          for (const id of requestedCardIds) {
+            const card = cardsById.get(id);
+            if (card) subset.push(card);
+          }
+        }
+        const due = subset.length === 0 && dueOnly ? all.filter((c) => c.is_due) : [];
+        const data = subset.length ? subset : due.length ? due : all;
         folderCardsRef.current = all;
         setCards(data);
         setSessionSize(data.length);
+        setSubsetFolderSize(subset.length ? all.length : 0);
         setClearedCardIds(new Set());
         setLapsedInSession(new Set());
         setFlipped(false);
@@ -265,12 +292,19 @@ export default function Flashcards() {
         }
         setQueue(data);
       })
-      .finally(() => setLoadingCards(false));
-  }, [selectedFolderId, cardParam, dueOnly]);
+      .finally(() => {
+        if (!cancelled) setLoadingCards(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedFolderId, cardParam, dueOnly, cardsParam, requestedCardIds]);
 
   const selectedFolder = folders.find((folder) => folder.id === selectedFolderId) ?? null;
   const progress = sessionSize ? (clearedCardIds.size / sessionSize) * 100 : 0;
   const complete = cards.length > 0 && queue.length === 0;
+  const subsetActive = subsetFolderSize > 0;
   const dueCount = cards.filter((c) => c.is_due).length;
   const newCount = cards.filter((c) => c.is_new).length;
 
@@ -287,7 +321,7 @@ export default function Flashcards() {
     setDeletingAll(true);
     setActionError(null);
     try {
-      // Every card in the folder, not just this session's (a due-only session holds a subset).
+      // Delete every card in the folder, including cards outside this session.
       const everyCard = folderCardsRef.current.length ? folderCardsRef.current : cards;
       await Promise.all(everyCard.map((card) => deleteFlashcard(card.folder_id, card.id)));
       folderCardsRef.current = [];
@@ -387,8 +421,13 @@ export default function Flashcards() {
           <p>Done for now. Next review: {formatRelativeSoonestDue(cards)}.</p>
           <div className="button-row">
             <Button icon={<RetryIcon size={18} />} onClick={reset}>
-              Study all cards again
+              {subsetActive ? "Study these again" : "Study all cards again"}
             </Button>
+            {subsetActive && (
+              <Link to={`/flashcards/${selectedFolderId}/review`} className="button button-secondary">
+                Review the whole class
+              </Link>
+            )}
             <Link to="/dashboard">
               <Button variant="secondary">Dashboard</Button>
             </Link>
@@ -413,7 +452,7 @@ export default function Flashcards() {
           <div className="flash-header-title">
             <h1>{selectedFolder?.name ?? "Flashcards"}</h1>
             <p className="flash-header-sub">
-              {dueCount} due, {newCount} new
+              {subsetActive ? `Reviewing ${sessionSize} of ${subsetFolderSize} cards` : `${dueCount} due, ${newCount} new`}
             </p>
           </div>
           <div className="flash-header-actions">
