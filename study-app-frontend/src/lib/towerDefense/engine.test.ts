@@ -230,3 +230,37 @@ describe("engine", () => {
     expect(distToSegment(3, 0, 0, 0, 2, 0)).toBe(1);
   });
 });
+
+describe("boards A and C in play", () => {
+  const make = (key: "a" | "c") =>
+    new TDEngine({ board: BOARDS[key], towersUnlocked: ALL, loadout: loadoutFrom([]), seed: 9 });
+
+  it("open field: builds on grass, never on the road, scenery or an existing tower", () => {
+    const e = make("a");
+    expect(e.build("post", 1, 1)).not.toBeNull();
+    expect(e.build("post", 1, 1)).toBeNull(); // taken
+    expect(e.build("post", 0, 2)).toBeNull(); // road
+    expect(e.build("post", 6, 0)).toBeNull(); // tree
+    expect(e.build("post", 15, 6)).toBeNull(); // bowl
+  });
+
+  it("two roads: a wave walks both roads and both reach the bowl", () => {
+    const e = make("c");
+    e.callWave();
+    const roadsSeen = new Set<number>();
+    let leaks = 0;
+    for (let t = 0; t < 90 && e.phase !== "over"; t += 0.05) {
+      e.step(0.05);
+      for (const m of e.mobs) roadsSeen.add(m.path);
+      leaks += e.drainEvents().filter((ev) => ev.type === "leak").length;
+    }
+    expect(roadsSeen).toEqual(new Set([0, 1]));
+    expect(leaks).toBeGreaterThan(1);
+    expect(e.food).toBeLessThan(5);
+  });
+
+  it("two roads: the wave plan alternates roads", () => {
+    const plan = planWave(2, 3, 2);
+    expect(new Set(plan.spawns.map((s) => s.path))).toEqual(new Set([0, 1]));
+  });
+});

@@ -7,6 +7,7 @@ import { MarkdownContent } from "../components/MarkdownContent";
 import { PixelSprite, type SpriteLayer } from "../components/trails/rpg/PixelSprite";
 import { PixelDots, PixelLoading } from "../components/trails/rpg/PixelLoading";
 import { TDGame, type RunSummary } from "../components/towerDefense/TDGame";
+import { TDBoardMap } from "../components/towerDefense/TDBoardMap";
 import {
   fetchFlashcards,
   fetchFolders,
@@ -256,7 +257,13 @@ export default function TowerDefense() {
         cards={cards}
         profile={profile}
         player={player.layers}
-        onAgain={() => setPhase("setup")}
+        onAgain={(next) => {
+          if (next) {
+            setBoardKey(next);
+            try { localStorage.setItem(boardKeyStore, next); } catch { /* private mode */ }
+          }
+          setPhase("setup");
+        }}
       />
     );
   }
@@ -264,6 +271,7 @@ export default function TowerDefense() {
   // ── Setup ───────────────────────────────────────────────────────────────────
   const canStart = chosen.length >= MIN_CARDS && !!board;
   const bestHere = summary?.best_wave[board?.key ?? "b"] ?? 0;
+  const topWave = Math.max(0, ...(profile?.boards ?? []).map((b) => b.best_wave));
   return (
     <div className="page td-page td-setup ptf">
       <div className="td-setup-head">
@@ -335,9 +343,14 @@ export default function TowerDefense() {
                   setBoardKey(b.key);
                   try { localStorage.setItem(boardKeyStore, b.key); } catch { /* private mode */ }
                 }}>
+                <TDBoardMap board={BOARDS[b.key]} locked={!b.unlocked} />
                 <b>{b.name}</b>
                 <span>{BOARD_BLURB[b.key]}</span>
-                <small>{b.unlocked ? (b.best_wave ? <>Best wave <span className="ptf-num">{b.best_wave}</span></> : "Not played yet") : <>Reach wave <span className="ptf-num">{b.unlock_wave}</span> to open</>}</small>
+                <small>
+                  {b.unlocked
+                    ? b.best_wave ? `Best wave ${b.best_wave}` : "Not played yet"
+                    : `Opens at wave ${b.unlock_wave} on any board. Your best: ${topWave}`}
+                </small>
               </button>
             ))}
           </div>
@@ -406,7 +419,8 @@ function Results({
   cards: Flashcard[];
   profile: TDProfile | null;
   player: SpriteLayer[];
-  onAgain: () => void;
+  /** Back to setup; with a board key, that board is picked. */
+  onAgain: (board?: TDBoardKey) => void;
 }) {
   const missed = cards.filter((c) => result.missedIds.includes(c.id));
   const accuracy = result.answered ? Math.round((result.right / result.answered) * 100) : 0;
@@ -463,7 +477,10 @@ function Results({
           ) : null
         ) : null}
         <div className="td-results-acts">
-          <button type="button" className="ptf-btn" onClick={onAgain}>Play again</button>
+          {(saved?.new_boards ?? []).map((k) => (
+            <button key={k} type="button" className="ptf-btn" onClick={() => onAgain(k)}>Try {boardName(k)}</button>
+          ))}
+          <button type="button" className={saved?.new_boards.length ? "ptf-btn ptf-btn--ghost" : "ptf-btn"} onClick={() => onAgain()}>Play again</button>
           <Link to={back} className="ptf-btn ptf-btn--ghost td-link-btn">Back to games</Link>
         </div>
       </div>

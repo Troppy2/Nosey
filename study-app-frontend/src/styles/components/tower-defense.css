@@ -66,6 +66,14 @@
 .td-deck small, .td-board-pick small { font-size: var(--text-xs); color: var(--green-dark); font-weight: 600; }
 .td-deck.is-on, .td-board-pick.is-on { border-color: var(--green-dark); box-shadow: inset 0 0 0 1px var(--green-dark); background: var(--green-lightest); }
 .td-deck:disabled, .td-board-pick:disabled { opacity: 0.55; cursor: not-allowed; }
+/* Board map in the picker: a flat 16 x 10 tile map. */
+.td-map { display: block; width: 100%; aspect-ratio: 16 / 10; margin-bottom: var(--space-1); border-radius: var(--radius-xs); }
+.td-map-grass { fill: var(--green-light); }
+.td-map-road { fill: var(--pt-dirt); }
+.td-map-plot { fill: color-mix(in srgb, var(--pt-dirt) 55%, var(--white)); stroke: var(--pt-storm); stroke-width: 0.08; }
+.td-map-den { fill: var(--ink); }
+.td-map-bowl { fill: var(--pt-petal-pink); }
+.td-map.is-locked { filter: grayscale(1); }
 
 .td-picker { border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--white); font-family: var(--font-sans); overflow: hidden; }
 .td-picker-head { display: flex; justify-content: space-between; gap: var(--space-3); padding: var(--space-2) var(--space-3); font-size: var(--text-xs); color: var(--muted); border-bottom: 1px solid var(--border); }
