@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link, Navigate, useParams } from "react-router-dom";
+import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeftIcon } from "../icons";
 import { Button } from "../components/Button";
 import { ConfirmModal } from "../components/ConfirmModal";
@@ -35,12 +35,14 @@ type Editing = { id: number | null; initial: TDCharacterIn | null };
 // game; each one has a single power that only works in tower defense.
 export default function TDWardrobe() {
   const { folderId } = useParams();
+  const navigate = useNavigate();
   const id = folderId ? Number(folderId) : null;
   const { betaMode } = useSettings();
   const phone = useMobileShell();
   const [profile, setProfile] = useState<TDProfile | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
+  const [selectedCosmeticKey, setSelectedCosmeticKey] = useState<string | null>(null);
   const [removing, setRemoving] = useState<TDCharacter | null>(null);
   const [busy, setBusy] = useState(false);
   const player = usePlayer(profile);
@@ -136,26 +138,17 @@ export default function TDWardrobe() {
   };
 
   const countLabel = `${profile.characters.length} of ${profile.max_characters} characters`;
-  const head = (
-    <div className="td-setup-head">
-      <Link className="flash-back-btn" to={back} aria-label="Back to tower defense" title="Back to tower defense">
-        <ArrowLeftIcon size={18} />
-      </Link>
-      <p className="td-setup-folder">Tower defense</p>
-    </div>
-  );
-
   if (editing && !phone) {
     return (
       <div className="page td-page td-wardrobe ptf">
-        {head}
-        <h1 className="td-setup-title">{editing.id == null ? "New character" : `Edit ${editing.initial?.name ?? "character"}`}</h1>
         <TDCharacterEditor
+          title={editing.initial ? `Edit ${editing.initial.name}` : "New character"}
           initial={editing.initial}
           worn={player.pieces}
           countLabel={countLabel}
           onSave={saveCharacter}
           onCancel={() => setEditing(null)}
+          onBack={() => navigate(back)}
         />
       </div>
     );
@@ -163,88 +156,118 @@ export default function TDWardrobe() {
 
   const drawn = profile.characters.find((c) => c.id === profile.character_id) ?? null;
   const canAdd = profile.characters.length < profile.max_characters;
+  const selectedCosmetic = profile.cosmetics.find((item) => item.key === selectedCosmeticKey)
+    ?? player.worn[0] ?? profile.cosmetics[0];
+  const selectedIsWorn = selectedCosmetic && profile.equipped[selectedCosmetic.slot] === selectedCosmetic.key;
 
   return (
     <div className="page td-page td-wardrobe ptf">
-      {head}
-      <h1 className="td-setup-title">Wardrobe</h1>
-
-      <section className="td-chars" aria-label="Who you play as">
-        <button type="button" className={`td-char${profile.character_id == null ? " is-on" : ""}`}
-          aria-pressed={profile.character_id == null} onClick={() => void choose(null)}>
-          <PixelSprite name={dressedLayers("kojo", KOJO_PINS, [])} px={3} flip />
-          Kojo
-        </button>
-        {profile.characters.map((c) => (
-          <button key={c.id} type="button" className={`td-char${profile.character_id === c.id ? " is-on" : ""}`}
-            aria-pressed={profile.character_id === c.id} onClick={() => void choose(c.id)}>
-            <PixelSprite name={registerDrawnSprite(c.id, c.pixels)} px={3} flip />
-            {c.name}
-          </button>
-        ))}
-        {canAdd && !phone ? (
-          <button type="button" className="td-char td-char--add" onClick={() => setEditing({ id: null, initial: null })}>
-            New character
-          </button>
-        ) : null}
-      </section>
-
-      <div className="td-wd-grid">
-        <aside className="td-equipped ptf-box">
-          <span className="ptf-bob"><PixelSprite name={player.layers} px={5} flip label={player.name} /></span>
-          <b className="td-equipped-name">{player.name}</b>
-          <div className="td-eq-slots">
-            {SLOTS.map((s) => {
-              const item = player.worn.find((c) => c.slot === s.key);
-              return (
-                <div key={s.key} className="td-eq-slot">
-                  <span className="td-eq-box">{item ? <PixelSprite name={item.sprite} px={5} label={item.name} /> : null}</span>
-                  {s.title}
-                </div>
-              );
-            })}
-          </div>
-          {drawn && !phone ? (
-            <div className="td-equipped-acts">
-              <button type="button" className="ptf-btn" onClick={() => setEditing({ id: drawn.id, initial: { name: drawn.name, pixels: drawn.pixels, pins: drawn.pins } })}>
-                Edit drawing
-              </button>
-              <button type="button" className="ptf-btn ptf-btn--ghost" onClick={() => setRemoving(drawn)}>Delete</button>
+      <div className="td-gear-frame">
+        <header className="ptf-hud-titlebar td-gear-titlebar">
+          <h1>Wardrobe</h1>
+          <Link className="ptf-hud-close td-gear-back" to={back} aria-label="Back to tower defense" title="Back to tower defense">
+            <ArrowLeftIcon size={18} />
+          </Link>
+        </header>
+        <div className="td-wd-grid">
+          <aside className="td-equipped" aria-label="Equipped character">
+            <div className="ptf-hud-stage td-gear-stage">
+              <span className="ptf-bob"><PixelSprite name={player.layers} px={7} flip label={player.name} /></span>
             </div>
-          ) : null}
-          {phone ? <p className="td-side-note">Draw characters on a laptop or desktop.</p> : null}
-        </aside>
+            <b className="ptf-hud-hero-name td-equipped-name">{player.name}</b>
+            <div className="td-eq-slots">
+              {SLOTS.map((s) => {
+                const item = player.worn.find((c) => c.slot === s.key);
+                return (
+                  <div key={s.key} className="td-eq-slot">
+                    {item ? (
+                      <button type="button" className="td-eq-box" aria-label={`Show equipped ${item.name}`} onClick={() => setSelectedCosmeticKey(item.key)}>
+                        <PixelSprite name={item.sprite} px={4} />
+                      </button>
+                    ) : <span className="td-eq-box is-empty" aria-label={`Empty ${s.title.toLowerCase()} slot`}>+</span>}
+                    {s.title}
+                  </div>
+                );
+              })}
+            </div>
+            {drawn && !phone ? (
+              <div className="td-equipped-acts">
+                <button type="button" className="ptf-btn" onClick={() => setEditing({ id: drawn.id, initial: { name: drawn.name, pixels: drawn.pixels, pins: drawn.pins } })}>
+                  Edit drawing
+                </button>
+                <button type="button" className="ptf-btn ptf-btn--ghost" onClick={() => setRemoving(drawn)}>Delete</button>
+              </div>
+            ) : null}
+            {phone ? <p className="td-side-note">Draw characters on a laptop or desktop.</p> : null}
+          </aside>
 
-        <div className="td-cosm-list">
-          {SLOTS.map((s) => (
-            <section key={s.key} aria-label={s.title}>
-              <h2 className="td-h2">{s.title}</h2>
-              <div className="td-cosm-grid">
-                {profile.cosmetics.filter((c) => c.slot === s.key).map((c) => {
-                  const wearing = profile.equipped[c.slot] === c.key && c.unlocked;
-                  return (
-                    <div key={c.key} className={`td-cosm${c.unlocked ? "" : " is-locked"}${wearing ? " is-worn" : ""}`}>
-                      <span className="td-cosm-ic"><PixelSprite name={c.sprite} px={6} /></span>
-                      <div>
-                        <b>{c.name}</b>
-                        <p>{c.description}</p>
-                        {wearing ? (
-                          <button type="button" className="td-cosm-btn" onClick={() => void wear(c, false)}>Take off</button>
-                        ) : c.unlocked ? (
-                          <button type="button" className="td-cosm-btn" onClick={() => void wear(c, true)}>Wear</button>
-                        ) : (
-                          <>
-                            <small>{c.goal} &middot; {Math.min(c.progress, c.need)} / {c.need}</small>
-                            <span className="td-cosm-bar"><i style={{ width: `${Math.min(100, Math.round((c.progress / Math.max(1, c.need)) * 100))}%` }} /></span>
-                          </>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
+          <div className="td-gear-main">
+            <section aria-labelledby="td-fighters-heading">
+              <h2 id="td-fighters-heading" className="ptf-hud-label">Characters</h2>
+              <div className="ptf-hud-slots td-gear-slots">
+                <button type="button" className={`ptf-hud-slot${profile.character_id == null ? " is-selected" : ""}`}
+                  aria-pressed={profile.character_id == null} onClick={() => void choose(null)}>
+                  <span className="ptf-hud-slot-art"><PixelSprite name={dressedLayers("kojo", KOJO_PINS, [])} px={3} flip /></span>
+                  <span className="ptf-hud-slot-name">Kojo</span>
+                </button>
+                {profile.characters.map((c) => (
+                  <button key={c.id} type="button" className={`ptf-hud-slot${profile.character_id === c.id ? " is-selected" : ""}`}
+                    aria-pressed={profile.character_id === c.id} onClick={() => void choose(c.id)}>
+                    <span className="ptf-hud-slot-art"><PixelSprite name={registerDrawnSprite(c.id, c.pixels)} px={3} flip /></span>
+                    <span className="ptf-hud-slot-name">{c.name}</span>
+                  </button>
+                ))}
+                {canAdd && !phone ? (
+                  <button type="button" className="ptf-hud-slot td-gear-new" onClick={() => setEditing({ id: null, initial: null })}>
+                    <span className="ptf-hud-slot-art ptf-hud-mystery" aria-hidden="true">+</span>
+                    <span className="ptf-hud-slot-name">New character</span>
+                  </button>
+                ) : null}
               </div>
             </section>
-          ))}
+            <div className="td-gear-categories">
+              {SLOTS.map((s) => (
+                <section key={s.key} aria-label={`${s.title} gear`}>
+                  <h2 className="ptf-hud-label">{s.title}</h2>
+                  <div className="ptf-hud-slots td-gear-slots">
+                    {profile.cosmetics.filter((c) => c.slot === s.key).map((c) => {
+                      const wearing = profile.equipped[c.slot] === c.key && c.unlocked;
+                      return (
+                        <button key={c.key} type="button"
+                          className={`ptf-hud-slot td-gear-item${c.unlocked ? "" : " is-locked-gear"}${selectedCosmetic?.key === c.key ? " is-selected" : ""}`}
+                          aria-label={`${c.name}${wearing ? ", equipped" : c.unlocked ? "" : ", locked"}`}
+                          aria-pressed={selectedCosmetic?.key === c.key} onClick={() => setSelectedCosmeticKey(c.key)}>
+                          <span className="ptf-hud-slot-art"><PixelSprite name={c.sprite} px={4} /></span>
+                          {wearing ? <span className="ptf-hud-on">On</span> : null}
+                          <span className="ptf-hud-slot-name">{c.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+              ))}
+            </div>
+            {selectedCosmetic ? (
+              <div className="ptf-hud-detail td-gear-detail" aria-live="polite">
+                <span className="td-gear-detail-icon"><PixelSprite name={selectedCosmetic.sprite} px={5} /></span>
+                <div className="ptf-hud-detail-text">
+                  <b>{selectedCosmetic.name}</b>
+                  <p>{selectedCosmetic.description}</p>
+                  {!selectedCosmetic.unlocked ? (
+                    <>
+                      <p className="td-gear-goal">{selectedCosmetic.goal} &middot; {Math.min(selectedCosmetic.progress, selectedCosmetic.need)} / {selectedCosmetic.need}</p>
+                      <progress className="td-gear-progress" max={Math.max(1, selectedCosmetic.need)}
+                        value={Math.min(selectedCosmetic.progress, selectedCosmetic.need)} aria-label={`${selectedCosmetic.name} unlock progress`} />
+                    </>
+                  ) : null}
+                </div>
+                {selectedCosmetic.unlocked ? (
+                  <button type="button" className={`ptf-btn${selectedIsWorn ? " ptf-btn--ghost" : ""}`}
+                    onClick={() => void wear(selectedCosmetic, !selectedIsWorn)}>{selectedIsWorn ? "Take off" : "Wear"}</button>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
         </div>
       </div>
 

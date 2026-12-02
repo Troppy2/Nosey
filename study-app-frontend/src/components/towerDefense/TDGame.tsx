@@ -39,6 +39,7 @@ type Hud = {
   wave: number;
   phase: TDEngine["phase"];
   countdown: number;
+  earlyBonus: number;
   streak: number;
   slots: (PowerUpKey | null)[];
   speed: 1 | 2;
@@ -55,9 +56,10 @@ function snapshot(e: TDEngine): Hud {
   return {
     coins: e.coins,
     food: e.food,
-    wave: e.wave,
+    wave: e.plan.wave,
     phase: e.phase,
     countdown: Math.ceil(e.countdown),
+    earlyBonus: e.earlyWaveBonus,
     streak: e.streak,
     slots: [...e.slots],
     speed: e.speed,
@@ -96,6 +98,7 @@ export function TDGame({
   const reviewWaveRef = useRef(0);
   const askedRef = useRef(false);
   const finishedRef = useRef(false);
+  const resumeAfterQuitRef = useRef(false);
 
   const [hud, setHud] = useState<Hud>(() => snapshot(engine));
   const [question, setQuestion] = useState<Question>(() => queue.next());
@@ -249,6 +252,7 @@ export function TDGame({
     viewRef.current.hover = null;
   };
   const onClick = (ev: React.MouseEvent) => {
+    if (engine.phase === "paused") return;
     const tile = rendererRef.current?.tileAt(ev.clientX, ev.clientY);
     if (!tile) return;
     const existing = engine.towerAt(tile.x, tile.y);
@@ -269,16 +273,16 @@ export function TDGame({
 
   const chooseTower = useCallback(
     (key: TowerKey) => {
-      if (!towersUnlocked.includes(key)) return;
+      if (engine.phase === "paused" || !towersUnlocked.includes(key)) return;
       setSelected(null);
       setBuilding((cur) => (cur === key ? null : key));
     },
-    [towersUnlocked],
+    [engine, towersUnlocked],
   );
 
   const firePowerUp = useCallback(
     (slot: number) => {
-      if (engine.usePowerUp(slot)) setHud(snapshot(engine));
+      if (engine.phase !== "paused" && engine.usePowerUp(slot)) setHud(snapshot(engine));
     },
     [engine],
   );
@@ -316,15 +320,14 @@ export function TDGame({
   const selTower = engine.towers.find((t) => t.id === selected) ?? null;
   const paused = hud.phase === "paused";
   const reviewDone = reviewedCount >= queue.total;
-  const phaseLabel = hud.nextBoss && hud.phase === "break" ? "Boss next" : reviewDone ? (keepGoing === "yes" ? "Endless" : "Reviewed") : `Review ${reviewedCount} of ${queue.total}`;
+  const phaseLabel = reviewDone ? (keepGoing === "yes" ? "Endless" : "Deck reviewed") : `${reviewedCount} / ${queue.total} reviewed`;
+  const preparing = hud.phase === "break";
 
   return (
     <div className="td-game ptf" ref={frameRef}>
-      <div className="td-hud">
-        <div className="td-hud-grp">
-          <span className="ptf-bob">
-            <PixelSprite name={player} px={2} flip label={playerName} />
-          </span>
+      <header className="td-hud">
+        <div className="td-hud-grp td-hud-player">
+          <div className="td-hud-portrait"><span className="ptf-bob"><PixelSprite name={player} px={3} flip label={playerName} /></span></div>
           <div>
             <div className="td-k">Food</div>
             <div className="td-food" aria-label={`${hud.food} of ${loadout.food} portions`}>
@@ -334,13 +337,8 @@ export function TDGame({
             </div>
           </div>
         </div>
-        <div className="td-hud-grp">
-          <div>
-            <div className="td-k">{phaseLabel}</div>
-            <div className="td-v ptf-num">Wave {Math.max(1, hud.phase === "break" ? hud.wave + 1 : hud.wave)}</div>
-          </div>
-        </div>
-        <div className="td-hud-grp">
+        <div className="td-hud-grp td-hud-money">
+          <div className="td-coin-mark" aria-hidden="true" />
           <div>
             <div className="td-k">Coins</div>
             <div className="td-v ptf-num td-coins">{hud.coins}</div>
@@ -348,7 +346,7 @@ export function TDGame({
         </div>
         <div className="td-hud-grp">
           <div>
-            <div className="td-k">Streak</div>
+            <div className="td-k">Streak <span className="ptf-num">{hud.streak}</span></div>
             <div className="td-streak" aria-label={`Streak ${hud.streak}`}>
               {Array.from({ length: loadout.powerUpEvery }, (_, i) => (
                 <i key={i} className={i < hud.streak % loadout.powerUpEvery || (hud.streak > 0 && hud.streak % loadout.powerUpEvery === 0) ? "is-on" : ""} />
@@ -364,33 +362,57 @@ export function TDGame({
               {s}x
             </button>
           ))}
-          <button type="button" className={paused ? "is-on" : ""} onClick={togglePause} aria-pressed={paused}>
+          <button type="button" className={paused ? "is-on" : ""} onClick={togglePause} aria-pressed={paused} disabled={keepGoing === "ask"}>
             {paused ? "Play" : "Pause"}
           </button>
         </div>
-        <div className="td-hud-grp">
-          <span className="td-k">Power-ups</span>
+        <div className="td-hud-grp td-hud-powers" role="group" aria-label="Power-ups">
+          <span className="td-k" aria-hidden="true">Power-ups</span>
           <div className="td-slots">
             {hud.slots.map((key, i) =>
               key ? (
-                <button key={i} type="button" className="td-slot" onClick={() => firePowerUp(i)}
+                <button key={i} type="button" className="td-slot" onClick={() => firePowerUp(i)} disabled={paused}
+                  aria-label={`${POWER_UPS.find((p) => p.key === key)?.name}, slot ${i + 1}`}
                   title={`${POWER_UPS.find((p) => p.key === key)?.name}: ${POWER_UPS.find((p) => p.key === key)?.what}`}>
                   <PixelSprite name={key} px={2} />
                   <kbd>{i + 1}</kbd>
                 </button>
               ) : (
-                <span key={i} className="td-slot is-empty" />
+                <span key={i} className="td-slot is-empty" aria-hidden="true"><kbd>{i + 1}</kbd></span>
               ),
             )}
           </div>
         </div>
-        <button type="button" className="td-quit" onClick={() => { engine.pause(); setConfirmQuit(true); }}>
+        <button type="button" className="td-quit" disabled={keepGoing === "ask"} onClick={() => {
+          resumeAfterQuitRef.current = engine.phase !== "paused";
+          engine.pause();
+          setHud(snapshot(engine));
+          setConfirmQuit(true);
+        }}>
           Leave
         </button>
-      </div>
+      </header>
 
       <div className="td-body">
         <div className="td-mapcol">
+          <div className={`td-wavebar${preparing && hud.nextBoss ? " is-boss" : ""}`}>
+            <h2>Wave <span className="ptf-num">{hud.wave}</span></h2>
+            {preparing ? (
+              <>
+                <div className="td-wave-details">
+                  <span>{hud.nextBoss ? "Boss incoming" : hud.next}</span>
+                  <span>Starts in <span className="ptf-num">{hud.countdown}s</span></span>
+                </div>
+                <button type="button" className="ptf-btn td-next-btn" onClick={() => {
+                  const bonus = engine.callWave();
+                  if (bonus > 0) setNote({ text: `Early wave: +${bonus} coins.` });
+                  setHud(snapshot(engine));
+                }}>
+                  Next wave{hud.earlyBonus > 0 ? <span className="td-wave-bonus">+{hud.earlyBonus} coins</span> : null}
+                </button>
+              </>
+            ) : <p>{paused ? "Paused" : leakNote ?? "Wave in progress"}</p>}
+          </div>
           <div className="td-board">
             <canvas
               ref={canvasRef}
@@ -398,9 +420,9 @@ export function TDGame({
               onMouseMove={onMove}
               onMouseLeave={onLeave}
               onClick={onClick}
-              aria-label="The board. Pick a tower in the shop, then click a stone plot to build it."
+              aria-label={`The board. Pick a tower in the shop, then click ${board.plots ? "a stone plot" : "open grass"} to build it.`}
             />
-            {selTower ? (
+            {selTower && !paused ? (
               <div className="td-tip ptf-box" style={{ left: `${((selTower.x + 0.5) / 16) * 100}%`, top: `${(selTower.y / 10) * 100}%` }}>
                 <b>{TOWER_BY_KEY[selTower.key].name}{selTower.level === 2 ? " II" : ""}</b>
                 <div className="td-tip-acts">
@@ -437,6 +459,10 @@ export function TDGame({
               </div>
             ) : null}
           </div>
+          <div className="td-shop-heading">
+            <h2>Tower shop</h2>
+            <p>{building ? `Place ${TOWER_BY_KEY[building].name} on ${board.plots ? "a stone plot" : "open grass"}.` : "Pick a tower to build."}</p>
+          </div>
           <div className="td-shop">
             {TOWERS.map((t) => {
               const locked = !towersUnlocked.includes(t.key);
@@ -444,7 +470,7 @@ export function TDGame({
               return (
                 <button key={t.key} type="button"
                   className={`td-tower-btn${building === t.key ? " is-on" : ""}${locked ? " is-locked" : ""}${!locked && hud.coins < cost ? " is-poor" : ""}`}
-                  disabled={locked} aria-pressed={building === t.key} onClick={() => chooseTower(t.key)}
+                  disabled={locked || paused} aria-pressed={building === t.key} onClick={() => chooseTower(t.key)}
                   title={locked ? `Unlocks at your best wave ${t.unlockWave} on this board` : `${t.name}: ${t.blurb}`}>
                   <PixelSprite name={t.sprite} px={2} />
                   <span>
@@ -454,23 +480,18 @@ export function TDGame({
                 </button>
               );
             })}
-            <div className="td-next">
-              {hud.phase === "break" ? (
-                <>
-                  <small>Next: {hud.next}</small>
-                  <button type="button" className="ptf-btn td-next-btn" onClick={() => { engine.callWave(); setHud(snapshot(engine)); }}>
-                    Next wave <span className="ptf-num">+{hud.countdown}</span>
-                  </button>
-                </>
-              ) : hud.phase === "wave" ? (
-                <small>{leakNote ?? "Wave in progress"}</small>
-              ) : null}
-            </div>
           </div>
         </div>
 
-        <aside className="td-cardcol">
-          <QuestionPanel question={question} feedback={feedback} wait={hud.wait} waitTotal={loadout.wrongWaitS} onPick={pick} />
+        <aside className="td-cardcol" aria-labelledby="td-flashcard-title">
+          <div className="td-card-titlebar">
+            <h2 id="td-flashcard-title">Flashcard</h2>
+            <span>{phaseLabel}</span>
+          </div>
+          <div className="td-review-gauge" role="progressbar" aria-label="Cards reviewed" aria-valuenow={reviewedCount} aria-valuemax={queue.total}>
+            <span style={{ width: `${100 * reviewedCount / Math.max(1, queue.total)}%` }} />
+          </div>
+          <QuestionPanel question={question} feedback={feedback} wait={hud.wait} waitTotal={loadout.wrongWaitS} disabled={paused} onPick={pick} />
           {note ? (
             <div className="ptf-box td-drop">
               {note.helper ? <PixelSprite name={note.helper} px={3} /> : null}
@@ -485,7 +506,11 @@ export function TDGame({
           title="Leave this game?"
           message={engine.wavesCleared > 0 ? "The waves you cleared still count for XP." : "Nothing is saved before the first wave is cleared."}
           confirmLabel="Leave"
-          onCancel={() => { setConfirmQuit(false); if (keepGoing !== "ask") engine.resume(); }}
+          onCancel={() => {
+            setConfirmQuit(false);
+            if (resumeAfterQuitRef.current) engine.resume();
+            setHud(snapshot(engine));
+          }}
           onConfirm={() => { setConfirmQuit(false); finish("stopped"); }}
         />
       ) : null}
@@ -498,16 +523,18 @@ function QuestionPanel({
   feedback,
   wait,
   waitTotal,
+  disabled,
   onPick,
 }: {
   question: Question;
   feedback: Feedback;
   wait: number;
   waitTotal: number;
+  disabled: boolean;
   onPick: (i: number) => void;
 }) {
   return (
-    <div className="td-question">
+    <div className={`td-question${disabled ? " is-paused" : ""}`}>
       <div className="td-front">
         <MarkdownContent content={question.card.front} />
       </div>
@@ -515,7 +542,7 @@ function QuestionPanel({
         {question.options.map((opt, i) => {
           const state = !feedback ? "" : i === question.answer ? " is-right" : i === feedback.picked ? " is-wrong" : " is-dim";
           return (
-            <button key={`${question.card.id}-${i}`} type="button" className={`td-opt${state}`} disabled={!!feedback} onClick={() => onPick(i)}>
+            <button key={`${question.card.id}-${i}`} type="button" className={`td-opt${state}`} disabled={disabled || !!feedback} onClick={() => onPick(i)}>
               <span className="td-opt-mark ptf-num">{String.fromCharCode(65 + i)}</span>
               <span className="td-opt-text"><MarkdownContent content={opt} /></span>
             </button>

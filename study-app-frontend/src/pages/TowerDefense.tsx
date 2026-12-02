@@ -253,120 +253,124 @@ export default function TowerDefense() {
   const topWave = Math.max(0, ...(profile?.boards ?? []).map((b) => b.best_wave));
   return (
     <div className="page td-page td-setup ptf">
-      <div className="td-setup-head">
-        <Link className="flash-back-btn" to={back} aria-label="Back to games" title="Back to games">
-          <ArrowLeftIcon size={18} />
-        </Link>
-        <p className="td-setup-folder">{folder?.name ?? "Tower defense"}</p>
-      </div>
-      <h1 className="td-setup-title">Tower defense</h1>
-
-      <div className="td-setup-grid">
-        <section className="td-setup-main">
-          <h2 className="td-h2">Which cards?</h2>
-          <div className="td-decks">
-            {DECKS.map((d) => {
-              const count =
-                d.id === "struggling" ? cards.filter(isStruggling).length
-                : d.id === "unseen" ? cards.filter(isUnseen).length
-                : d.id === "all" ? cards.length
-                : customIds.size;
-              const tooFew = d.id !== "custom" && count < MIN_CARDS;
-              return (
-                <button key={d.id} type="button" className={`td-deck${deckId === d.id ? " is-on" : ""}`} disabled={tooFew}
-                  aria-pressed={deckId === d.id} onClick={() => setDeckId(d.id)}>
-                  <b>{d.title}</b>
-                  <span>{d.blurb}</span>
-                  <small>{tooFew ? `Needs ${MIN_CARDS} cards` : d.id === "custom" && count === 0 ? "Choose cards" : `${count} cards`}</small>
-                </button>
-              );
-            })}
+      <div className="td-gear-frame">
+        <header className="ptf-hud-titlebar td-gear-titlebar">
+          <div>
+            <h1>Tower defense</h1>
+            {folder ? <p className="td-setup-folder">{folder.name}</p> : null}
           </div>
-          {deckId === "custom" ? (
-            <div className="td-picker">
-              <div className="td-picker-head">
-                <span>{customIds.size} of {cards.length} chosen{customIds.size < MIN_CARDS ? `, pick at least ${MIN_CARDS}` : ""}</span>
-                <span className="td-picker-acts">
-                  <button type="button" onClick={() => setCustomIds(new Set(cards.map((c) => c.id)))}>Select all</button>
-                  <button type="button" onClick={() => setCustomIds(new Set())}>Clear</button>
-                </span>
+          <Link className="ptf-hud-close td-gear-back" to={back} aria-label="Back to games" title="Back to games">
+            <ArrowLeftIcon size={18} />
+          </Link>
+        </header>
+
+        <div className="td-setup-grid">
+          <section className="td-setup-main">
+            <h2 className="td-h2">Deck</h2>
+            <div className="td-decks">
+              {DECKS.map((d) => {
+                const count =
+                  d.id === "struggling" ? cards.filter(isStruggling).length
+                  : d.id === "unseen" ? cards.filter(isUnseen).length
+                  : d.id === "all" ? cards.length
+                  : customIds.size;
+                const tooFew = d.id !== "custom" && count < MIN_CARDS;
+                return (
+                  <button key={d.id} type="button" className={`td-deck${deckId === d.id ? " is-on" : ""}`} disabled={tooFew}
+                    aria-pressed={deckId === d.id} onClick={() => setDeckId(d.id)}>
+                    <b>{d.title}</b>
+                    <span>{d.blurb}</span>
+                    <small>{tooFew ? `Needs ${MIN_CARDS} cards` : d.id === "custom" && count === 0 ? "Choose cards" : `${count} cards`}</small>
+                  </button>
+                );
+              })}
+            </div>
+            {deckId === "custom" ? (
+              <div className="td-picker">
+                <div className="td-picker-head">
+                  <span>{customIds.size} of {cards.length} chosen{customIds.size < MIN_CARDS ? `, pick at least ${MIN_CARDS}` : ""}</span>
+                  <span className="td-picker-acts">
+                    <button type="button" onClick={() => setCustomIds(new Set(cards.map((c) => c.id)))}>Select all</button>
+                    <button type="button" onClick={() => setCustomIds(new Set())}>Clear</button>
+                  </span>
+                </div>
+                <ul>
+                  {cards.map((card) => {
+                    const on = customIds.has(card.id);
+                    return (
+                      <li key={card.id}>
+                        <button type="button" className={`td-pick${on ? " is-on" : ""}`} aria-pressed={on}
+                          onClick={() => setCustomIds((prev) => {
+                            const next = new Set(prev);
+                            if (next.has(card.id)) next.delete(card.id);
+                            else next.add(card.id);
+                            return next;
+                          })}>
+                          <span className="td-pick-box">{on ? <CheckIcon size={13} /> : null}</span>
+                          <span>{cardPreview(card.front)}</span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
               </div>
-              <ul>
-                {cards.map((card) => {
-                  const on = customIds.has(card.id);
-                  return (
-                    <li key={card.id}>
-                      <button type="button" className={`td-pick${on ? " is-on" : ""}`} aria-pressed={on}
-                        onClick={() => setCustomIds((prev) => {
-                          const next = new Set(prev);
-                          if (next.has(card.id)) next.delete(card.id);
-                          else next.add(card.id);
-                          return next;
-                        })}>
-                        <span className="td-pick-box">{on ? <CheckIcon size={13} /> : null}</span>
-                        <span>{cardPreview(card.front)}</span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          ) : null}
+            ) : null}
 
-          <h2 className="td-h2">Board</h2>
-          <div className="td-boards">
-            {(profile?.boards ?? []).map((b) => (
-              <button key={b.key} type="button" className={`td-board-pick${board?.key === b.key ? " is-on" : ""}`}
-                disabled={!b.unlocked} aria-pressed={board?.key === b.key}
-                onClick={() => {
-                  setBoardKey(b.key);
-                  try { localStorage.setItem(boardKeyStore, b.key); } catch { /* private mode */ }
-                }}>
-                <TDBoardMap board={BOARDS[b.key]} locked={!b.unlocked} />
-                <b>{b.name}</b>
-                <span>{BOARD_BLURB[b.key]}</span>
-                <small>
-                  {b.unlocked
-                    ? b.best_wave ? `Best wave ${b.best_wave}` : "Not played yet"
-                    : `Opens at wave ${b.unlock_wave} on any board. Your best: ${topWave}`}
-                </small>
-              </button>
-            ))}
-          </div>
-        </section>
-
-        <aside className="td-setup-side ptf-box">
-          <div className="td-playing-as">
-            <span className="ptf-bob"><PixelSprite name={player.layers} px={4} flip label={player.name} /></span>
-            <div>
-              <small>Playing as</small>
-              <b>{player.name}</b>
-            </div>
-            <Link to={`/flashcards/${id}/games/tower-defense/wardrobe`} className="ptf-btn ptf-btn--ghost td-wardrobe-link">Wardrobe</Link>
-          </div>
-          {player.worn.length ? (
-            <ul className="td-powers">
-              {player.worn.map((c) => (
-                <li key={c.key}><PixelSprite name={c.sprite} px={3} /><span><b>{c.name}</b> {c.description}</span></li>
+            <h2 className="td-h2">Board</h2>
+            <div className="td-boards">
+              {(profile?.boards ?? []).map((b) => (
+                <button key={b.key} type="button" className={`td-board-pick${board?.key === b.key ? " is-on" : ""}`}
+                  disabled={!b.unlocked} aria-pressed={board?.key === b.key}
+                  onClick={() => {
+                    setBoardKey(b.key);
+                    try { localStorage.setItem(boardKeyStore, b.key); } catch { /* private mode */ }
+                  }}>
+                  <TDBoardMap board={BOARDS[b.key]} locked={!b.unlocked} />
+                  <b>{b.name}</b>
+                  <span>{BOARD_BLURB[b.key]}</span>
+                  <small>
+                    {b.unlocked
+                      ? b.best_wave ? `Best wave ${b.best_wave}` : "Not played yet"
+                      : `Opens at wave ${b.unlock_wave} on any board. Your best: ${topWave}`}
+                  </small>
+                </button>
               ))}
-            </ul>
-          ) : (
-            <p className="td-side-note">Cosmetics you earn here each bring a power. Put them on in the wardrobe.</p>
-          )}
-          <div className="td-side-towers">
-            {TOWER_ORDER.map((key) => (
-              <span key={key} className={towersUnlocked.includes(key) ? "" : "is-locked"} title={TOWER_BY_KEY[key].name}>
-                <PixelSprite name={TOWER_BY_KEY[key].sprite} px={2} />
-              </span>
-            ))}
-          </div>
-          <button type="button" className="ptf-btn td-start" disabled={!canStart} onClick={start}>Start</button>
-          <p className="td-side-meta">
-            About <span className="ptf-num">{reviewWaveEstimate(chosen.length)}</span> review waves
-            {bestHere ? <> &middot; Best wave here <span className="ptf-num">{bestHere}</span></> : null}
-            {profile ? <> &middot; XP today <span className="ptf-num">{profile.xp_today} / {profile.xp_cap}</span></> : null}
-          </p>
-        </aside>
+            </div>
+          </section>
+
+          <aside className="td-setup-side ptf-box">
+            <div className="td-playing-as">
+              <span className="ptf-bob"><PixelSprite name={player.layers} px={4} flip label={player.name} /></span>
+              <div>
+                <small>Playing as</small>
+                <b>{player.name}</b>
+              </div>
+              <Link to={`/flashcards/${id}/games/tower-defense/wardrobe`} className="ptf-btn ptf-btn--ghost td-wardrobe-link">Wardrobe</Link>
+            </div>
+            {player.worn.length ? (
+              <ul className="td-powers">
+                {player.worn.map((c) => (
+                  <li key={c.key}><PixelSprite name={c.sprite} px={3} /><span><b>{c.name}</b> {c.description}</span></li>
+                ))}
+              </ul>
+            ) : (
+              <p className="td-side-note">Cosmetics you earn here each bring a power. Put them on in the wardrobe.</p>
+            )}
+            <div className="td-side-towers">
+              {TOWER_ORDER.map((key) => (
+                <span key={key} className={towersUnlocked.includes(key) ? "" : "is-locked"} title={TOWER_BY_KEY[key].name}>
+                  <PixelSprite name={TOWER_BY_KEY[key].sprite} px={2} />
+                </span>
+              ))}
+            </div>
+            <button type="button" className="ptf-btn td-start" disabled={!canStart} onClick={start}>Start game</button>
+            <p className="td-side-meta">
+              About <span className="ptf-num">{reviewWaveEstimate(chosen.length)}</span> review waves
+              {bestHere ? <> &middot; Best wave here <span className="ptf-num">{bestHere}</span></> : null}
+              {profile ? <> &middot; XP today <span className="ptf-num">{profile.xp_today} / {profile.xp_cap}</span></> : null}
+            </p>
+          </aside>
+        </div>
       </div>
     </div>
   );

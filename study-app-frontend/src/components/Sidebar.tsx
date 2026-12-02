@@ -7,7 +7,7 @@ import { useMobileShell } from "../lib/useMobileShell";
 import { getStoredUser, isGuestSession, scopeKey } from "../lib/api";
 import { OnboardingTour } from "./OnboardingTour";
 import { AgeGateModal } from "./AgeGateModal";
-import { MobileDock, isImmersiveRoute } from "./MobileDock";
+import { MobileDock, isImmersiveRoute, isTowerDefenseRoute } from "./MobileDock";
 
 const ADMIN_EMAILS = ["jamesinah34@gmail.com", "jamesinah883@gmail.com"];
 
@@ -41,8 +41,9 @@ export function Sidebar() {
   const dockItems = visibleBaseItems;
   const isMobileShell = useMobileShell();
   const [isNavHidden, setIsNavHidden] = useState(false);
-  // Pattern Trails is a full-screen game on desktop: no app sidebar, its own back link.
-  const isFullscreen = !isMobileShell && location.pathname.startsWith("/pattern-trails");
+  const towerDefense = isTowerDefenseRoute(location.pathname);
+  const isFullscreen = !isMobileShell && (towerDefense || location.pathname.startsWith("/pattern-trails"));
+  const shellClass = isMobileShell ? "shell shell--mobile" : isFullscreen ? "shell shell--full" : "shell";
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(() => {
     if (typeof window === "undefined") return false;
@@ -111,7 +112,7 @@ export function Sidebar() {
   // re-ran every page's data load and flashed its loading state.
   return (
     <div
-      className={isMobileShell ? "shell shell--mobile" : isFullscreen ? "shell shell--full" : "shell"}
+      className={`${shellClass}${towerDefense ? " shell--tower-defense" : ""}`}
       data-sidebar-collapsed={isMobileShell ? undefined : isSidebarCollapsed}
     >
       {isMobileShell || isFullscreen ? null : (

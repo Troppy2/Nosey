@@ -6,6 +6,12 @@ import { isImmersiveRoute } from "./MobileDock";
 // a phone user with no navigation at all, which is why the boundaries are
 // pinned here rather than eyeballed.
 describe("isImmersiveRoute", () => {
+  it("keeps app navigation off tower defense and its wardrobe", () => {
+    expect(isImmersiveRoute("/flashcards/7/games/tower-defense")).toBe(true);
+    expect(isImmersiveRoute("/flashcards/7/games/tower-defense/wardrobe")).toBe(true);
+    expect(isImmersiveRoute("/flashcards/7/games")).toBe(false);
+  });
+
   it("treats the article lesson as immersive so its audio player owns the bottom edge", () => {
     expect(isImmersiveRoute("/flashcards/7/modules/42")).toBe(true);
   });

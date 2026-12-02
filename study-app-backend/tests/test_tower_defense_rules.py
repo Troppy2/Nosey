@@ -47,7 +47,7 @@ def test_registry_is_consistent():
         assert c.slot in reg.SLOTS
         assert c.milestone.stat in reg.STATS
         assert c.milestone.n > 0
-        assert "—" not in c.description + c.milestone.goal
+        assert "\u2014" not in c.description + c.milestone.goal
     assert sum(c.slot == "head" for c in reg.COSMETICS) == 3
     assert reg.BOARD_BY_KEY[reg.DEFAULT_BOARD].unlock_wave == 0
 

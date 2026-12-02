@@ -19,7 +19,6 @@ const IMMERSIVE_PATTERNS = [
   /^\/test\/[^/]+$/,
   /^\/flashcards\/[^/]+\/review$/,
   /^\/flashcards\/[^/]+\/matching$/,
-  /^\/flashcards\/[^/]+\/games\/tower-defense$/,
   /^\/flashcards\/[^/]+\/episode\/[^/]+$/,
   // The article lesson owns the bottom edge for its audio player, so the nav
   // dock would be a second pill stacked under it. The page's own back button
@@ -32,8 +31,12 @@ const IMMERSIVE_PATTERNS = [
   /^\/mock-interview\/[^/]+\/stage\d$/,
 ];
 
+export function isTowerDefenseRoute(pathname: string) {
+  return /^\/flashcards\/[^/]+\/games\/tower-defense(?:\/wardrobe)?\/?$/.test(pathname);
+}
+
 export function isImmersiveRoute(pathname: string) {
-  return IMMERSIVE_PATTERNS.some((pattern) => pattern.test(pathname));
+  return isTowerDefenseRoute(pathname) || IMMERSIVE_PATTERNS.some((pattern) => pattern.test(pathname));
 }
 
 const HIDE_AFTER_PX = 100;
