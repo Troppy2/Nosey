@@ -3354,3 +3354,42 @@ export async function selectTrailCharacter(key: string): Promise<import("./types
     method: "POST",
   });
 }
+// Tower Defense
+export async function fetchTDProfile(): Promise<import("./types").TDProfile> {
+  return request<import("./types").TDProfile>("/tower-defense/profile");
+}
+
+export async function fetchTDFolderRuns(folderId: number, limit = 10): Promise<import("./types").TDFolderSummary> {
+  return request<import("./types").TDFolderSummary>(`/tower-defense/folders/${folderId}/runs?limit=${limit}`);
+}
+
+export async function saveTDRun(folderId: number, body: import("./types").TDRunCreate): Promise<import("./types").TDRunSaved> {
+  return request<import("./types").TDRunSaved>(`/tower-defense/folders/${folderId}/runs`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export async function setTDEquipped(body: import("./types").TDEquipped): Promise<import("./types").TDEquipped> {
+  return request<import("./types").TDEquipped>("/tower-defense/equipped", { method: "PUT", body: JSON.stringify(body) });
+}
+
+/** Who you play as in tower defense: a drawn character's id, or null for Kojo. */
+export async function selectTDCharacter(characterId: number | null): Promise<{ character_id: number | null }> {
+  return request<{ character_id: number | null }>("/tower-defense/character", {
+    method: "PUT",
+    body: JSON.stringify({ character_id: characterId }),
+  });
+}
+
+export async function createTDCharacter(body: import("./types").TDCharacterIn): Promise<import("./types").TDCharacter> {
+  return request<import("./types").TDCharacter>("/tower-defense/characters", { method: "POST", body: JSON.stringify(body) });
+}
+
+export async function updateTDCharacter(id: number, body: import("./types").TDCharacterIn): Promise<import("./types").TDCharacter> {
+  return request<import("./types").TDCharacter>(`/tower-defense/characters/${id}`, { method: "PUT", body: JSON.stringify(body) });
+}
+
+export async function deleteTDCharacter(id: number): Promise<void> {
+  await request<void>(`/tower-defense/characters/${id}`, { method: "DELETE" });
+}

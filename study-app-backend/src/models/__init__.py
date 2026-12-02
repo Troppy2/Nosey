@@ -61,6 +61,7 @@ from src.models.study_plan import StudyPlan, StudyPlanItem
 from src.models.survey_response import SurveyResponse
 from src.models.system_design import SDConceptProgress, SDCustomTopic, SDQuizAttempt, SDSubmission
 from src.models.test import Test
+from src.models.tower_defense import TDBoardProgress, TDCharacter, TDPlayer, TDRun, TDUnlock
 from src.models.narration_clip import NarrationClip
 from src.models.usage_event import UsageEvent
 from src.models.user import User
@@ -141,4 +142,9 @@ __all__ = [
     "UserAttempt",
     "UserJobDescription",
     "UserMemory",
+    "TDBoardProgress",
+    "TDCharacter",
+    "TDPlayer",
+    "TDRun",
+    "TDUnlock",
 ]

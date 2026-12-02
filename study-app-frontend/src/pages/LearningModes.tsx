@@ -1,5 +1,5 @@
 import { BookCopy, Puzzle } from "lucide-react";
-import { FolderIcon } from "../icons";
+import { FolderIcon, PlayIcon } from "../icons";
 import { ArrowLeftIcon } from "../icons";
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
@@ -141,6 +141,17 @@ export default function LearningModes() {
             accent="var(--info)"
             title="Learning Modules"
             blurb="AI-written lessons from your notes, read aloud, each followed by a short quiz."
+            beta
+          />
+        ) : null}
+        {betaMode ? (
+          <ModeCard
+            to={`/flashcards/${selectedFolderId}/games`}
+            disabled={!hasCards}
+            icon={<PlayIcon size={26} />}
+            accent="var(--info)"
+            title="Game modes"
+            blurb="Play with your flashcards."
             beta
           />
         ) : null}
