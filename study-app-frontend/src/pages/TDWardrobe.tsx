@@ -1,12 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeftIcon } from "../icons";
-import { Button } from "../components/Button";
 import { ConfirmModal } from "../components/ConfirmModal";
-import { EmptyState } from "../components/EmptyState";
 import { PixelSprite } from "../components/trails/rpg/PixelSprite";
-import { PixelLoading } from "../components/trails/rpg/PixelLoading";
 import { TDCharacterEditor } from "../components/towerDefense/TDCharacterEditor";
+import { TDStatusScreen } from "../components/towerDefense/TDStatusScreen";
 import {
   createTDCharacter,
   deleteTDCharacter,
@@ -63,24 +61,17 @@ export default function TDWardrobe() {
   if (id == null) return <Navigate to="/flashcards" replace />;
   if (!betaMode) return <Navigate to={`/flashcards/${id}`} replace />;
   const back = `/flashcards/${id}/games/tower-defense`;
+  const games = `/flashcards/${id}/games`;
 
   if (error) {
     return (
-      <div className="page page-narrow">
-        <EmptyState
-          icon={<PixelSprite name="td-bowl-empty" px={3} />}
-          title="Could not open the wardrobe"
-          body={error}
-          action={<Button onClick={() => void load()}>Try again</Button>}
-        />
-      </div>
+      <TDStatusScreen title="Could not open the wardrobe" backTo={games} backLabel="Back to games"
+        message={error} onRetry={() => void load()} />
     );
   }
   if (!profile) {
     return (
-      <div className="page td-page ptf">
-        <PixelLoading label="Opening the wardrobe" />
-      </div>
+      <TDStatusScreen title="Wardrobe" backTo={games} backLabel="Back to games" loadingLabel="Opening the wardrobe" />
     );
   }
 

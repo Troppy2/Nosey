@@ -2,12 +2,12 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
 import { ArrowLeftIcon, CheckIcon } from "../icons";
 import { Button } from "../components/Button";
-import { EmptyState } from "../components/EmptyState";
 import { MarkdownContent } from "../components/MarkdownContent";
 import { PixelSprite, type SpriteLayer } from "../components/trails/rpg/PixelSprite";
-import { PixelDots, PixelLoading } from "../components/trails/rpg/PixelLoading";
+import { PixelDots } from "../components/trails/rpg/PixelLoading";
 import { TDGame, type RunSummary } from "../components/towerDefense/TDGame";
 import { TDBoardMap } from "../components/towerDefense/TDBoardMap";
+import { TDStatusScreen } from "../components/towerDefense/TDStatusScreen";
 import {
   fetchFlashcards,
   fetchFolders,
@@ -80,8 +80,8 @@ export default function TowerDefense() {
     setError(null);
     try {
       const [folders, flashcards, prof, runs] = await Promise.all([
-        fetchFolders(),
-        fetchFlashcards(id),
+        fetchFolders({ throwOnError: true }),
+        fetchFlashcards(id, { throwOnError: true }),
         fetchTDProfile(),
         fetchTDFolderRuns(id),
       ]);
@@ -162,48 +162,28 @@ export default function TowerDefense() {
 
   if (phone) {
     return (
-      <div className="page page-narrow">
-        <div className="td-phone ptf">
-          <PixelSprite name={["td-yarn"]} px={4} />
-          <h1>Play on a bigger screen</h1>
-          <p className="muted">Tower defense needs room for the board and your cards side by side. Open it on a laptop or desktop.</p>
-          <Link to={back}><Button variant="secondary">Back to games</Button></Link>
-        </div>
-      </div>
+      <TDStatusScreen title="Play on a bigger screen" backTo={back} backLabel="Back to games" sprite="td-yarn"
+        message="Open Tower defense on a laptop or desktop to see the board and your cards side by side." />
     );
   }
 
   if (phase === "loading") {
     return (
-      <div className="page td-page ptf">
-        <PixelLoading label="Setting up the board" />
-      </div>
+      <TDStatusScreen title="Tower defense" backTo={back} backLabel="Back to games" loadingLabel="Setting up the board" />
     );
   }
 
   if (phase === "error") {
     return (
-      <div className="page page-narrow">
-        <EmptyState
-          icon={<PixelSprite name="td-bowl-empty" px={3} />}
-          title="Could not start tower defense"
-          body={error ?? "Something went wrong."}
-          action={<Button onClick={() => void load()}>Try again</Button>}
-        />
-      </div>
+      <TDStatusScreen title="Could not start tower defense" backTo={back} backLabel="Back to games"
+        message={error ?? "The board could not load."} onRetry={() => void load()} />
     );
   }
 
   if (cards.length < MIN_CARDS) {
     return (
-      <div className="page page-narrow">
-        <EmptyState
-          icon={<PixelSprite name="td-bowl-empty" px={3} />}
-          title="Not enough cards yet"
-          body={`Tower defense needs at least ${MIN_CARDS} flashcards in this class. Add or make some, then come back.`}
-          action={<Link to={back}><Button>Back to games</Button></Link>}
-        />
-      </div>
+      <TDStatusScreen title="Not enough cards yet" backTo={back} backLabel="Back to games"
+        message={`Add at least ${MIN_CARDS} flashcards to this class to play Tower defense.`} />
     );
   }
 

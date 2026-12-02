@@ -980,7 +980,7 @@ export async function generateFlashcards(
 
 export async function fetchFlashcards(
   folderId?: number,
-  opts?: { limit?: number; offset?: number },
+  opts?: { limit?: number; offset?: number; throwOnError?: boolean },
 ): Promise<Flashcard[]> {
   try {
     let path = folderId ? `/folders/${folderId}/flashcards` : "/flashcards";
@@ -995,7 +995,8 @@ export async function fetchFlashcards(
       if (qs) path += `?${qs}`;
     }
     return await request<Flashcard[]>(path);
-  } catch {
+  } catch (error) {
+    if (opts?.throwOnError) throw error;
     return [];
   }
 }
