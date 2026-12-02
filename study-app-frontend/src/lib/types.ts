@@ -1884,6 +1884,7 @@ export type TDCosmetic = {
 };
 export type TDPins = { head: [number, number]; neck: [number, number]; paw: [number, number] };
 export type TDCharacter = { id: number; name: string; pixels: string[]; pins: TDPins; updated_at: string };
+export type TDCharacterIn = { name: string; pixels: string[]; pins: TDPins };
 export type TDEquipped = { head: string | null; neck: string | null; paw: string | null };
 export type TDProfile = {
   level: { level: number; xp: number; level_start_xp: number; next_level_xp: number };

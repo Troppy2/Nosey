@@ -23,8 +23,7 @@ import { useMobileShell } from "../lib/useMobileShell";
 import { useSettings } from "../lib/useSettings";
 import { BOARDS } from "../lib/towerDefense/boards";
 import { reviewWaveEstimate, TOWER_BY_KEY, type TowerKey } from "../lib/towerDefense/catalog";
-import { KOJO_PINS, dressedLayers, registerDrawnSprite, type Piece } from "../lib/towerDefense/dress";
-import { loadoutFrom } from "../lib/towerDefense/engine";
+import { usePlayer } from "../lib/towerDefense/player";
 import type { QCard } from "../lib/towerDefense/questions";
 import type { Flashcard, Folder, TDBoardKey, TDCosmetic, TDFolderSummary, TDProfile, TDRunSaved } from "../lib/types";
 import "../styles/components/tower-defense.css";
@@ -44,26 +43,6 @@ function newRunId(): string {
   const c = globalThis.crypto;
   if (c?.randomUUID) return c.randomUUID();
   return `run-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-}
-
-/** Who you play as, dressed in what you have on, and the powers that brings. */
-function usePlayer(profile: TDProfile | null) {
-  return useMemo(() => {
-    const worn: TDCosmetic[] = [];
-    if (profile) {
-      for (const slot of ["head", "neck", "paw"] as const) {
-        const key = profile.equipped[slot];
-        const item = profile.cosmetics.find((c) => c.key === key && c.unlocked);
-        if (item) worn.push(item);
-      }
-    }
-    const pieces: Piece[] = worn.map((c) => ({ sprite: c.sprite, slot: c.slot }));
-    const drawn = profile?.characters.find((c) => c.id === profile.character_id) ?? null;
-    const layers: SpriteLayer[] = drawn
-      ? dressedLayers(registerDrawnSprite(drawn.id, drawn.pixels), drawn.pins, pieces)
-      : dressedLayers("kojo", KOJO_PINS, pieces);
-    return { layers, name: drawn?.name ?? "Kojo", worn, loadout: loadoutFrom(worn.map((c) => c.effect)) };
-  }, [profile]);
 }
 
 export default function TowerDefense() {
@@ -363,6 +342,7 @@ export default function TowerDefense() {
               <small>Playing as</small>
               <b>{player.name}</b>
             </div>
+            <Link to={`/flashcards/${id}/games/tower-defense/wardrobe`} className="ptf-btn ptf-btn--ghost td-wardrobe-link">Wardrobe</Link>
           </div>
           {player.worn.length ? (
             <ul className="td-powers">
@@ -371,7 +351,7 @@ export default function TowerDefense() {
               ))}
             </ul>
           ) : (
-            <p className="td-side-note">Earn cosmetics in tower defense to give {player.name} powers here.</p>
+            <p className="td-side-note">Cosmetics you earn here each bring a power. Put them on in the wardrobe.</p>
           )}
           <div className="td-side-towers">
             {TOWER_ORDER.map((key) => (
