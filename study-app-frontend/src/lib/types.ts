@@ -1858,3 +1858,95 @@ export type PTPlayer = {
 };
 export type PTHelperUse = { key: string; left: number; fight: PTFight | null; redo: PTRedo | null };
 export type PTRoundWriteupResponse = { grade: PTWriteupGrade | null; rewards: PTRewards };
+// Tower Defense (backend: routes/tower_defense.py, spec todo-tower-defense.md section 0)
+export type TDBoardKey = "a" | "b" | "c";
+export type TDTowerKey = "post" | "yarn" | "jug" | "laser" | "catapult" | "catnip";
+export type TDSlot = "head" | "neck" | "paw";
+export type TDBoard = {
+  key: TDBoardKey;
+  name: string;
+  unlock_wave: number;
+  unlocked: boolean;
+  best_wave: number;
+  towers_unlocked: TDTowerKey[];
+};
+export type TDCosmetic = {
+  key: string;
+  name: string;
+  slot: TDSlot;
+  sprite: string;
+  description: string;
+  effect: { type: string; value: number; towers: string[] };
+  goal: string;
+  progress: number;
+  need: number;
+  unlocked: boolean;
+};
+export type TDPins = { head: [number, number]; neck: [number, number]; paw: [number, number] };
+export type TDCharacter = { id: number; name: string; pixels: string[]; pins: TDPins; updated_at: string };
+export type TDCharacterIn = { name: string; pixels: string[]; pins: TDPins };
+export type TDEquipped = { head: string | null; neck: string | null; paw: string | null };
+export type TDProfile = {
+  level: { level: number; xp: number; level_start_xp: number; next_level_xp: number };
+  xp_today: number;
+  xp_cap: number;
+  stats: {
+    total_right: number;
+    bosses_beaten: number;
+    best_streak: number;
+    best_clean_streak: number;
+    decks_reviewed: number;
+    best_wave: number;
+  };
+  boards: TDBoard[];
+  towers: { key: TDTowerKey; name: string; unlock_wave: number }[];
+  cosmetics: TDCosmetic[];
+  equipped: TDEquipped;
+  characters: TDCharacter[];
+  character_id: number | null;
+  max_characters: number;
+};
+export type TDRunCreate = {
+  client_run_id: string;
+  board: TDBoardKey;
+  result: "lost" | "stopped";
+  reviewed: boolean;
+  waves_cleared: number;
+  review_waves: number;
+  cards_answered: number;
+  right: number;
+  best_streak: number;
+  clean_streak: number;
+  score: number;
+  duration_ms: number;
+  missed_card_ids: number[];
+};
+export type TDRun = {
+  id: number;
+  board: TDBoardKey;
+  result: "lost" | "stopped";
+  reviewed: boolean;
+  waves_cleared: number;
+  cards_answered: number;
+  right: number;
+  accuracy: number;
+  best_streak: number;
+  score: number;
+  duration_ms: number;
+  missed_card_ids: number[];
+  xp: number;
+  created_at: string;
+};
+export type TDRunSaved = {
+  run: TDRun;
+  duplicate: boolean;
+  rewards: PTRewards;
+  xp_today: number;
+  xp_cap: number;
+  new_best: boolean;
+  best_wave: number;
+  new_boards: TDBoardKey[];
+  new_towers: { board: TDBoardKey; tower: TDTowerKey }[];
+  new_cosmetics: string[];
+};
+export type TDFolderSummary = { best_wave: Partial<Record<TDBoardKey, number>>; best_score: number; runs: TDRun[] };

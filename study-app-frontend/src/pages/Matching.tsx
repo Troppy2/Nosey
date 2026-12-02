@@ -10,6 +10,7 @@ import { MarkdownContent } from "../components/MarkdownContent";
 import { Skeleton } from "../components/Skeletons";
 import { fetchFlashcards, fetchFolders, recordFlashcardAttempt, scopeKey } from "../lib/api";
 import type { Flashcard, Folder } from "../lib/types";
+import { isStruggling, isUnseen } from "../lib/flashcardDecks";
 import { usePageTour } from "../components/tours/usePageTour";
 
 type Tile = {
@@ -31,13 +32,6 @@ const ROUND_CLEAR_MS = 950;
 const BOARD_SIZES = [4, 5, 6] as const;
 const DEFAULT_BOARD_SIZE = 5;
 
-/** A card counts as struggling on evidence, not on one unlucky tap: it has to
- *  have been attempted at least twice and missed more than half the time.
- *  Never-attempted cards are not struggling, they are unseen, and they get
- *  their own deck. */
-const STRUGGLING_MIN_ATTEMPTS = 2;
-const STRUGGLING_MAX_RATE = 0.5;
-
 /** Tile counts are always even and bounded by BOARD_SIZES, so the column count
  *  can be chosen to divide evenly and never leave a ragged final row. */
 const COLUMNS_FOR_TILES: Record<number, number> = { 4: 2, 6: 3, 8: 4, 10: 5, 12: 4 };
@@ -52,18 +46,6 @@ function columnsForTiles(count: number): number {
 function boardVars(tileCount: number): Record<string, number> {
   const cols = columnsForTiles(tileCount);
   return { "--match-cols": cols, "--match-rows": Math.max(1, Math.ceil(tileCount / cols)) };
-}
-
-function isStruggling(card: Flashcard): boolean {
-  return (
-    card.attempt_count >= STRUGGLING_MIN_ATTEMPTS &&
-    card.success_rate != null &&
-    card.success_rate < STRUGGLING_MAX_RATE
-  );
-}
-
-function isUnseen(card: Flashcard): boolean {
-  return card.attempt_count === 0;
 }
 
 // Split a deck into rounds of at most `size` pairs. Sizes are balanced rather

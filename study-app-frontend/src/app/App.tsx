@@ -18,6 +18,9 @@ import LearningModuleLesson from "../pages/LearningModuleLesson";
 import LearningModulesPage from "../pages/LearningModulesPage";
 import EpisodePlayer from "../pages/EpisodePlayer";
 import Matching from "../pages/Matching";
+import GamesHub from "../pages/GamesHub";
+import TowerDefense from "../pages/TowerDefense";
+import TDWardrobe from "../pages/TDWardrobe";
 import FlashcardsManage from "../pages/FlashcardsManage";
 import FolderDetail from "../pages/FolderDetail";
 import Folders from "../pages/Folders";
@@ -117,6 +120,9 @@ export default function App() {
           <Route path="/flashcards/:folderId" element={<LearningModes />} />
           <Route path="/flashcards/:folderId/review" element={<Flashcards />} />
           <Route path="/flashcards/:folderId/matching" element={<Matching />} />
+          <Route path="/flashcards/:folderId/games" element={<GamesHub />} />
+          <Route path="/flashcards/:folderId/games/tower-defense" element={<TowerDefense />} />
+          <Route path="/flashcards/:folderId/games/tower-defense/wardrobe" element={<TDWardrobe />} />
           <Route path="/flashcards/:folderId/modules" element={<LearningModulesPage />} />
           <Route path="/flashcards/:folderId/modules/:moduleId" element={<LearningModuleLesson />} />
           <Route path="/flashcards/:folderId/episode/:moduleId" element={<EpisodePlayer />} />
