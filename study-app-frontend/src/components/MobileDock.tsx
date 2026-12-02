@@ -19,6 +19,7 @@ const IMMERSIVE_PATTERNS = [
   /^\/test\/[^/]+$/,
   /^\/flashcards\/[^/]+\/review$/,
   /^\/flashcards\/[^/]+\/matching$/,
+  /^\/flashcards\/[^/]+\/games\/tower-defense$/,
   /^\/flashcards\/[^/]+\/episode\/[^/]+$/,
   // The article lesson owns the bottom edge for its audio player, so the nav
   // dock would be a second pill stacked under it. The page's own back button
