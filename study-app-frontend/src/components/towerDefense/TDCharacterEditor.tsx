@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { Button } from "../Button";
+import { ArrowLeftIcon } from "../../icons";
+import { ConfirmModal } from "../ConfirmModal";
 import { TextInput } from "../Field";
 import { PixelSprite, toneOf } from "../trails/rpg/PixelSprite";
 import {
@@ -41,12 +42,15 @@ const UNDO_MAX = 60;
 
 /** Draw a tower defense character on a 14 x 12 grid, place its Hat / Neck / Paw pins, save. */
 export function TDCharacterEditor({
+  title,
   initial,
   worn,
   countLabel,
   onSave,
   onCancel,
+  onBack,
 }: {
+  title: string;
   /** The character being edited; null starts a new one from Kojo. */
   initial: TDCharacterIn | null;
   /** Pieces the player wears, for the preview. */
@@ -54,6 +58,7 @@ export function TDCharacterEditor({
   countLabel: string;
   onSave: (body: TDCharacterIn) => Promise<void>;
   onCancel: () => void;
+  onBack: () => void;
 }) {
   const starts = useMemo(() => templates(), []);
   const [name, setName] = useState(initial?.name ?? "");
@@ -65,9 +70,30 @@ export function TDCharacterEditor({
   const [activePin, setActivePin] = useState<PinName>("head");
   const [undo, setUndo] = useState<Snapshot[]>([]);
   const [saving, setSaving] = useState(false);
+  const [discardAction, setDiscardAction] = useState<"cancel" | "back" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const drawing = useRef(false);
+  const startGrid = initial?.pixels ?? starts[0].grid;
+  const startPins = initial?.pins ?? starts[0].pins;
+  const dirty = name !== (initial?.name ?? "") || grid.some((row, y) => row !== startGrid[y])
+    || PIN_ORDER.some((pin) => pins[pin][0] !== startPins[pin][0] || pins[pin][1] !== startPins[pin][1]);
+
+  useEffect(() => {
+    if (!dirty) return;
+    function warnBeforeUnload(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = "";
+    }
+    window.addEventListener("beforeunload", warnBeforeUnload);
+    return () => window.removeEventListener("beforeunload", warnBeforeUnload);
+  }, [dirty]);
+
+  function requestExit(action: "cancel" | "back") {
+    if (dirty) setDiscardAction(action);
+    else if (action === "back") onBack();
+    else onCancel();
+  }
 
   const remember = useCallback(() => {
     setUndo((u) => [...u.slice(-(UNDO_MAX - 1)), { grid, pins }]);
@@ -155,117 +181,130 @@ export function TDCharacterEditor({
   };
 
   return (
-    <div className="td-editor">
-      <div className="td-tools" role="toolbar" aria-label="Drawing tools">
-        {TOOLS.map((t) => (
-          <button key={t.key} type="button" className={`td-tool${tool === t.key ? " is-on" : ""}`}
-            aria-pressed={tool === t.key} onClick={() => setTool(t.key)}>
-            {t.label}
+    <div className="td-gear-frame">
+      <header className="ptf-hud-titlebar td-gear-titlebar">
+        <h1>{title}</h1>
+        <button type="button" className="ptf-hud-close td-gear-back" aria-label="Back to tower defense"
+          title="Back to tower defense" onClick={() => requestExit("back")} disabled={saving}>
+          <ArrowLeftIcon size={18} />
+        </button>
+      </header>
+      <div className="td-editor">
+        <div className="td-tools" role="toolbar" aria-label="Drawing tools">
+          {TOOLS.map((t) => (
+            <button key={t.key} type="button" className={`td-tool${tool === t.key ? " is-on" : ""}`}
+              aria-pressed={tool === t.key} onClick={() => setTool(t.key)}>
+              {t.label}
+            </button>
+          ))}
+          <button type="button" className={`td-tool${mirror ? " is-on" : ""}`} aria-pressed={mirror}
+            onClick={() => setMirror((m) => !m)}>
+            Mirror
           </button>
-        ))}
-        <button type="button" className={`td-tool${mirror ? " is-on" : ""}`} aria-pressed={mirror}
-          onClick={() => setMirror((m) => !m)}>
-          Mirror
-        </button>
-        <button type="button" className="td-tool" onClick={stepBack} disabled={!undo.length}>
-          Undo
-        </button>
-      </div>
+          <button type="button" className="td-tool" onClick={stepBack} disabled={!undo.length}>
+            Undo
+          </button>
+        </div>
 
-      <div className="td-canvas-col">
-        <svg ref={svgRef} className={`td-draw${tool === "pins" ? " is-pins" : ""}`}
-          viewBox={`${VB_X} ${VB_Y} ${VB_W} ${VB_H}`} shapeRendering="crispEdges"
-          onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
-          role="img" aria-label="Drawing grid">
-          <rect className="td-draw-margin" x={VB_X} y={VB_Y} width={VB_W} height={VB_H} />
-          {grid.map((row, y) =>
-            [...row].map((ch, x) => {
-              const tone = toneOf(ch);
-              return (
-                <rect key={`${x},${y}`} x={x} y={y} width={1} height={1}
-                  className={tone ? `ptf-t-${tone}` : (x + y) % 2 ? "td-draw-cell" : "td-draw-cell td-draw-cell--alt"} />
-              );
-            }),
-          )}
-          {Array.from({ length: CHAR_COLS + 1 }, (_, x) => (
-            <rect key={`vx${x}`} className="td-draw-line" x={x - 0.02} y={0} width={0.04} height={CHAR_ROWS} />
-          ))}
-          {Array.from({ length: CHAR_ROWS + 1 }, (_, y) => (
-            <rect key={`hy${y}`} className="td-draw-line" x={0} y={y - 0.02} width={CHAR_COLS} height={0.04} />
-          ))}
-          {mirror ? <rect className="td-draw-mirror" x={CHAR_COLS / 2 - 0.05} y={0} width={0.1} height={CHAR_ROWS} /> : null}
-          {PIN_ORDER.map((p) => (
-            <g key={p} className={`td-pin${tool === "pins" && activePin === p ? " is-on" : ""}`}>
-              <rect x={pins[p][0] + 0.1} y={pins[p][1] + 0.1} width={0.8} height={0.8} />
-              <text x={pins[p][0] + 0.5} y={pins[p][1] - 0.2}>{PIN_LABEL[p]}</text>
-            </g>
-          ))}
-        </svg>
-        <p className="td-editor-hint">
-          {tool === "pins"
-            ? `Click where the ${PIN_LABEL[activePin].toLowerCase()} goes. Pins can sit off the grid.`
-            : "Mirror draws both halves at once. Ctrl+Z undoes."}
-        </p>
-        {tool === "pins" ? (
-          <div className="td-pin-pick" role="group" aria-label="Which pin">
+        <div className="td-canvas-col">
+          <svg ref={svgRef} className={`td-draw${tool === "pins" ? " is-pins" : ""}`}
+            viewBox={`${VB_X} ${VB_Y} ${VB_W} ${VB_H}`} shapeRendering="crispEdges"
+            onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
+            role="img" aria-label="Drawing grid">
+            <rect className="td-draw-margin" x={VB_X} y={VB_Y} width={VB_W} height={VB_H} />
+            {grid.map((row, y) =>
+              [...row].map((ch, x) => {
+                const tone = toneOf(ch);
+                return (
+                  <rect key={`${x},${y}`} x={x} y={y} width={1} height={1}
+                    className={tone ? `ptf-t-${tone}` : (x + y) % 2 ? "td-draw-cell" : "td-draw-cell td-draw-cell--alt"} />
+                );
+              }),
+            )}
+            {Array.from({ length: CHAR_COLS + 1 }, (_, x) => (
+              <rect key={`vx${x}`} className="td-draw-line" x={x - 0.02} y={0} width={0.04} height={CHAR_ROWS} />
+            ))}
+            {Array.from({ length: CHAR_ROWS + 1 }, (_, y) => (
+              <rect key={`hy${y}`} className="td-draw-line" x={0} y={y - 0.02} width={CHAR_COLS} height={0.04} />
+            ))}
+            {mirror ? <rect className="td-draw-mirror" x={CHAR_COLS / 2 - 0.05} y={0} width={0.1} height={CHAR_ROWS} /> : null}
             {PIN_ORDER.map((p) => (
-              <button key={p} type="button" className={`td-tool td-tool--small${activePin === p ? " is-on" : ""}`}
-                aria-pressed={activePin === p} onClick={() => setActivePin(p)}>
-                {PIN_LABEL[p]}
-              </button>
+              <g key={p} className={`td-pin${tool === "pins" && activePin === p ? " is-on" : ""}`}>
+                <rect x={pins[p][0] + 0.1} y={pins[p][1] + 0.1} width={0.8} height={0.8} />
+                <text x={pins[p][0] + 0.5} y={pins[p][1] - 0.2}>{PIN_LABEL[p]}</text>
+              </g>
             ))}
-          </div>
-        ) : null}
-      </div>
+          </svg>
+          <p className="td-editor-hint">
+            {tool === "pins"
+              ? `Click where the ${PIN_LABEL[activePin].toLowerCase()} goes. Pins can sit off the grid.`
+              : "Mirror draws both halves at once. Ctrl+Z undoes."}
+          </p>
+          {tool === "pins" ? (
+            <div className="td-pin-pick" role="group" aria-label="Which pin">
+              {PIN_ORDER.map((p) => (
+                <button key={p} type="button" className={`td-tool td-tool--small${activePin === p ? " is-on" : ""}`}
+                  aria-pressed={activePin === p} onClick={() => setActivePin(p)}>
+                  {PIN_LABEL[p]}
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </div>
 
-      <div className="td-editor-side">
-        <TextInput label="Name" value={name} maxLength={NAME_MAX} onChange={(e) => setName(e.target.value)} />
-        <div>
-          <span className="field-label">Colors</span>
-          <div className="td-palette" role="radiogroup" aria-label="Color">
-            {PALETTE.map((p) => (
-              <button key={p.ch} type="button" role="radio" aria-checked={color === p.ch} title={p.name} aria-label={p.name}
-                className={`td-swatch${color === p.ch ? " is-on" : ""}`}
-                onClick={() => {
-                  setColor(p.ch);
-                  if (tool === "eraser" || tool === "pins") setTool("pencil");
-                }}>
-                <svg viewBox="0 0 1 1" aria-hidden="true"><rect width={1} height={1} className={`ptf-t-${toneOf(p.ch)}`} /></svg>
-              </button>
-            ))}
+        <div className="td-editor-side">
+          <TextInput label="Name" value={name} maxLength={NAME_MAX} onChange={(e) => setName(e.target.value)} />
+          <div>
+            <span className="field-label">Colors</span>
+            <div className="td-palette" role="radiogroup" aria-label="Color">
+              {PALETTE.map((p) => (
+                <button key={p.ch} type="button" role="radio" aria-checked={color === p.ch} title={p.name} aria-label={p.name}
+                  className={`td-swatch${color === p.ch ? " is-on" : ""}`}
+                  onClick={() => {
+                    setColor(p.ch);
+                    if (tool === "eraser" || tool === "pins") setTool("pencil");
+                  }}>
+                  <svg viewBox="0 0 1 1" aria-hidden="true"><rect width={1} height={1} className={`ptf-t-${toneOf(p.ch)}`} /></svg>
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
-        <div>
-          <span className="field-label">Start from</span>
-          <div className="td-templates">
-            {starts.map((t) => (
-              <button key={t.key} type="button" className="td-template"
-                onClick={() => {
-                  remember();
-                  setGrid(t.grid);
-                  setPins(t.pins);
-                }}>
-                {t.key === "blank" ? <span className="td-template-blank" /> : <PixelSprite name={t.key} px={2} />}
-                {t.name}
-              </button>
-            ))}
+          <div>
+            <span className="field-label">Start from</span>
+            <div className="td-templates">
+              {starts.map((t) => (
+                <button key={t.key} type="button" className="td-template"
+                  onClick={() => {
+                    remember();
+                    setGrid(t.grid);
+                    setPins(t.pins);
+                  }}>
+                  {t.key === "blank" ? <span className="td-template-blank" /> : <PixelSprite name={t.key} px={2} />}
+                  {t.name}
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
-        <div>
-          <span className="field-label">Preview</span>
-          <div className="td-preview ptf-box">
-            <span className="ptf-bob"><PixelSprite name={preview.dressed} px={4} flip /></span>
-            <PixelSprite name={preview.dressed} px={3} flip />
-            <PixelSprite name={preview.bare} px={2} flip />
+          <div>
+            <span className="field-label">Preview</span>
+            <div className="td-preview ptf-box">
+              <span className="ptf-bob"><PixelSprite name={preview.dressed} px={4} flip /></span>
+              <PixelSprite name={preview.dressed} px={3} flip />
+              <PixelSprite name={preview.bare} px={2} flip />
+            </div>
           </div>
-        </div>
-        {error ? <p className="td-bad" role="alert">{error}</p> : null}
-        <div className="td-editor-acts">
-          <Button onClick={() => void save()} disabled={saving}>{saving ? "Saving" : "Save character"}</Button>
-          <Button variant="ghost" onClick={onCancel} disabled={saving}>Cancel</Button>
-          <span className="muted small">{countLabel}</span>
+          {error ? <p className="td-bad" role="alert">{error}</p> : null}
+          <div className="td-editor-acts">
+            <button type="button" className="ptf-btn" onClick={() => void save()} disabled={saving}>{saving ? "Saving" : "Save character"}</button>
+            <button type="button" className="ptf-btn ptf-btn--ghost" onClick={() => requestExit("cancel")} disabled={saving}>Cancel</button>
+            <span className="muted small">{countLabel}</span>
+          </div>
         </div>
       </div>
+      {discardAction ? (
+        <ConfirmModal title="Discard your drawing?" message="Your unsaved changes will be lost." confirmLabel="Discard" danger
+          onConfirm={discardAction === "back" ? onBack : onCancel} onCancel={() => setDiscardAction(null)} />
+      ) : null}
     </div>
   );
 }

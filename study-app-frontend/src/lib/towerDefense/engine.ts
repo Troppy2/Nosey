@@ -305,10 +305,14 @@ export class TDEngine {
     return value;
   }
 
+  get earlyWaveBonus(): number {
+    return Math.floor(this.countdown) * EARLY_COINS_PER_S;
+  }
+
   /** Start the next wave now; pays a coin per second skipped. */
   callWave(): number {
     if (this.phase !== "break") return 0;
-    const bonus = Math.floor(this.countdown) * EARLY_COINS_PER_S;
+    const bonus = this.earlyWaveBonus;
     this.coins += bonus;
     this.startWave();
     return bonus;
