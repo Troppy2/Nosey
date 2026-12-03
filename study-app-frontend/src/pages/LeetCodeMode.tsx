@@ -4152,7 +4152,7 @@ export default function LeetCodeMode() {
       applyBankCompletion(problem.slug, true);
       if (progress[problem.slug]) {
         const nextCounts = isGuestSession() ? bumpTodayCount() : solvedDayCounts;
-        pushProgressToDb(progress, recordSolvedToday(), nextCounts);
+        pushProgressToDb(progress, recordSolveDates(problem), nextCounts);
         onProblemCompleted(problem);
         return;
       }
@@ -4160,7 +4160,9 @@ export default function LeetCodeMode() {
     if (progress[problem.slug]) {
       // Already solved before: the ledger still counts today's pass (once a day), and
       // the day is active for the streak.
-      pushProgressToDb(progress, recordSolvedToday(), solvedDayCounts);
+      // recordSolveDates, not recordSolvedToday: an already-solved rescue must still
+      // close the challenge, or it stays active and every Save my streak reopens it.
+      pushProgressToDb(progress, recordSolveDates(problem), solvedDayCounts);
       return;
     }
     const next = { ...progress, [problem.slug]: true };
