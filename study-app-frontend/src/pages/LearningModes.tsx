@@ -151,7 +151,7 @@ export default function LearningModes() {
             icon={<PlayIcon size={26} />}
             accent="var(--info)"
             title="Game modes"
-            blurb="Play with your flashcards."
+            blurb="Play a variety of games to learn your cards in a fun, interactive way."
             beta
           />
         ) : null}

@@ -33,6 +33,7 @@ import { applyTextHighlights, clearTextHighlights, getSelectionSignature, HIGHLI
 import { buildScreens, fullQuestionText, screenAnchor, type QuestionScreens } from "../lib/questionScreens";
 import { formatCodingProblem } from "../lib/codingProblemFormat";
 import { useSettings } from "../lib/useSettings";
+import "../styles/pages/take-test.css";
 import type { AnswerInput, DraftAttemptAnswer, KojoTestRef, Question, SubmittedAnswer, TestTake } from "../lib/types";
 
 // Monaco ids that differ from the lowercased display name. Monaco has no OCaml
@@ -81,6 +82,8 @@ export default function TakeTest() {
   const [test, setTest] = useState<TestTake | null>(null);
   const [index, setIndex] = useState(0);
   const [answers, setAnswers] = useState<Record<number, string>>({});
+  // Folded blocks on multi-part screens: `setup:<groupId>` and `part:<questionId>`.
+  const [folded, setFolded] = useState<Set<string>>(() => new Set());
   // Scratch-pad drawings, keyed by question id (STEM Scratch Pad feature,
   // beta only). Available on every question type in math mode, not just
   // free-response, so this lives at the page level rather than inside
@@ -477,7 +480,17 @@ export default function TakeTest() {
     if (!container) return;
     applyTextHighlights(container, highlights[questionId] ?? []);
     return () => clearTextHighlights();
-  }, [toolsEnabled, questionId, highlights, index]);
+    // `folded`: an unfolded setup is a fresh node and needs repainting.
+  }, [toolsEnabled, questionId, highlights, index, folded]);
+
+  function toggleFold(key: string) {
+    setFolded((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
 
   function toggleBookmark() {
     if (questionId == null) return;
@@ -1084,6 +1097,8 @@ export default function TakeTest() {
           const stuckBadge = toolsEnabled && bookmarks.has(question.id) ? (
             <span className="question-stuck-badge"><Flag size={12} /> Stuck</span>
           ) : null;
+          const setupKey = question.group ? `setup:${question.group.id}` : "";
+          const setupFolded = folded.has(setupKey);
           const questionCard = isGroupScreen && question.group ? (
             <Card className="question-card question-card--problem">
               <div className="question-card-top">
@@ -1092,10 +1107,23 @@ export default function TakeTest() {
                 </span>
                 <span className="muted small">{screenQuestions.length} part{screenQuestions.length === 1 ? "" : "s"}</span>
                 {stuckBadge}
+                {question.group.stem ? (
+                  <button
+                    type="button"
+                    className="question-fold-toggle"
+                    onClick={() => toggleFold(setupKey)}
+                    aria-expanded={!setupFolded}
+                    aria-controls={`problem-setup-${question.group.id}`}
+                  >
+                    {setupFolded ? "Show setup" : "Hide setup"}
+                    <ChevronDownIcon size={16} className="question-fold-chevron" />
+                  </button>
+                ) : null}
               </div>
               {highlightHint}
-              {question.group.stem ? (
+              {question.group.stem && !setupFolded ? (
                 <div
+                  id={`problem-setup-${question.group.id}`}
                   className="test-question-markdown question-problem-setup"
                   ref={questionTextRef}
                   onMouseUp={toolsEnabled ? captureHighlight : undefined}
@@ -1104,18 +1132,40 @@ export default function TakeTest() {
                   <MarkdownContent content={question.group.stem} />
                 </div>
               ) : null}
-              {screenQuestions.map((part) => (
-                <section key={part.id} className="question-part" aria-label={`Part ${part.part_label ?? ""}`}>
-                  <div className="question-part-head">
-                    <strong>({part.part_label ?? "?"})</strong>
-                    <span className="pill">{questionTypeLabel(part)}</span>
-                  </div>
-                  <div className="test-question-markdown question-part-text">
-                    <MarkdownContent content={part.question_text} />
-                  </div>
-                  {renderAnswer(part)}
-                </section>
-              ))}
+              {screenQuestions.map((part) => {
+                const partFolded = folded.has(`part:${part.id}`);
+                const partAnswered = isQuestionAnswered(part, answers[part.id], hasScratchWork(part.id));
+                return (
+                  <section
+                    key={part.id}
+                    className={`question-part${partFolded ? " question-part--folded" : ""}`}
+                    aria-label={`Part ${part.part_label ?? ""}`}
+                  >
+                    <button
+                      type="button"
+                      className="question-part-head"
+                      onClick={() => toggleFold(`part:${part.id}`)}
+                      aria-expanded={!partFolded}
+                      aria-controls={`question-part-body-${part.id}`}
+                    >
+                      <strong>({part.part_label ?? "?"})</strong>
+                      <span className="pill">{questionTypeLabel(part)}</span>
+                      {partAnswered ? (
+                        <span className="question-part-done"><CheckIcon size={14} /> Answered</span>
+                      ) : null}
+                      <ChevronDownIcon size={18} className="question-fold-chevron" />
+                    </button>
+                    {partFolded ? null : (
+                      <div id={`question-part-body-${part.id}`} className="question-part-body">
+                        <div className="test-question-markdown question-part-text">
+                          <MarkdownContent content={part.question_text} />
+                        </div>
+                        {renderAnswer(part)}
+                      </div>
+                    )}
+                  </section>
+                );
+              })}
             </Card>
           ) : (
             <Card className="question-card">

@@ -1,0 +1,103 @@
+/* Take Test: folding the setup and parts of a multi-part problem.
+   Base part styles live in legacy/22-quiz-scratchpad-review.css. */
+
+.question-part.question-part--folded {
+  padding-top: var(--space-3);
+  padding-bottom: var(--space-3);
+}
+
+.question-part-head {
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.question-part-head:focus-visible,
+.question-fold-toggle:focus-visible {
+  outline: 2px solid var(--green-dark);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+.question-part-head .pill,
+.question-part-done {
+  white-space: nowrap;
+}
+
+.question-part-done {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--accent-positive-strong);
+}
+
+.question-fold-chevron {
+  flex: none;
+  margin-left: auto;
+  color: var(--muted);
+  transition: transform var(--transition-fast);
+}
+
+.question-part--folded .question-fold-chevron,
+.question-fold-toggle[aria-expanded="false"] .question-fold-chevron {
+  transform: rotate(-90deg);
+}
+
+.question-part-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  min-width: 0;
+}
+
+.question-part-body > * {
+  min-width: 0;
+}
+
+.question-card--problem .question-card-top {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+
+.question-card--problem .question-card-top > * {
+  white-space: nowrap;
+}
+
+.question-fold-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 44px;
+  margin-left: auto;
+  padding: 0 var(--space-2);
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--green-dark);
+  cursor: pointer;
+}
+
+.question-fold-toggle:hover {
+  color: var(--ink);
+}
+
+.question-fold-toggle .question-fold-chevron {
+  margin-left: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .question-fold-chevron {
+    transition: none;
+  }
+}
