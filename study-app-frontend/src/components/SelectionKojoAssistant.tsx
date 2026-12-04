@@ -2,7 +2,11 @@ import { Layers, MessageSquare } from "lucide-react";
 import { ChevronDownIcon, ChevronUpIcon, CloseIcon, SparklesIcon } from "../icons";
 import KojoMascot from "./KojoMascot";
 import { ReactNode, useEffect, useRef, useState } from "react";
-import { createFlashcard, kojoChatStream } from "../lib/api";
+import { generateFlashcards, kojoChatStream } from "../lib/api";
+import { cardCountFor, selectionCardPrompt } from "../lib/selectionCards";
+import { toast } from "../lib/toast";
+import { useNavigate } from "react-router-dom";
+import { Spinner } from "./Loaders";
 import { MarkdownContent } from "./MarkdownContent";
 import { useSettings } from "../lib/useSettings";
 
@@ -44,7 +48,10 @@ export function SelectionKojoAssistant({ folderId, folderName, children, onAskKo
   const [retryNumber, setRetryNumber] = useState(0);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [textExpanded, setTextExpanded] = useState(false);
-  const [flashcardDone, setFlashcardDone] = useState(false);
+  // Cards Kojo made from this selection (null until made), and whether it is making them.
+  const [cardsMade, setCardsMade] = useState<number | null>(null);
+  const [makingCards, setMakingCards] = useState(false);
+  const navigate = useNavigate();
   const [flashcardError, setFlashcardError] = useState<string | null>(null);
 
   isOpenRef.current = isOpen;
@@ -87,7 +94,7 @@ export function SelectionKojoAssistant({ folderId, folderName, children, onAskKo
         setPosition({ x, y: Math.max(16, y) });
         setResponse(null);
         setError(null);
-        setFlashcardDone(false);
+        setCardsMade(null);
         setFlashcardError(null);
         setTextExpanded(false);
         setMode("toolbar");
@@ -111,7 +118,7 @@ export function SelectionKojoAssistant({ folderId, folderName, children, onAskKo
           setResponse(null);
           setError(null);
           setTextExpanded(false);
-          setFlashcardDone(false);
+          setCardsMade(null);
           setFlashcardError(null);
           setMode("toolbar");
           isDragging.current = false;
@@ -214,7 +221,7 @@ export function SelectionKojoAssistant({ folderId, folderName, children, onAskKo
     setResponse(null);
     setError(null);
     setTextExpanded(false);
-    setFlashcardDone(false);
+    setCardsMade(null);
     setFlashcardError(null);
     setMode("toolbar");
     isDragging.current = false;
@@ -239,19 +246,31 @@ export function SelectionKojoAssistant({ folderId, folderName, children, onAskKo
     setMode("explain");
   }
 
+  // Kojo writes real cards (question and answer) from the highlighted passage and saves
+  // them to this folder. It used to save the raw text with a placeholder back.
   async function handleMakeFlashcard() {
-    if (!selectedText || !folderId) return;
-    setFlashcardDone(false);
+    if (!selectedText || !folderId || makingCards) return;
+    setCardsMade(null);
     setFlashcardError(null);
+    setMakingCards(true);
     try {
-      await createFlashcard(folderId, {
-        front: selectedText.slice(0, 500),
-        back: "(Add your answer here)",
+      const cards = await generateFlashcards(folderId, {
+        prompt: selectionCardPrompt(selectedText),
+        count: cardCountFor(selectedText),
+        provider: generationProvider,
+        enableFallback: false,
       });
-      setFlashcardDone(true);
+      if (!cards.length) throw new Error("Kojo couldn't find anything to quiz here. Try selecting a bit more.");
+      setCardsMade(cards.length);
+      toast.success(cards.length === 1 ? "Kojo made a card" : `Kojo made ${cards.length} cards`, `Saved to ${folderName || "this folder"}`, {
+        label: "Open",
+        onClick: () => navigate(`/flashcards/${folderId}`),
+      });
       setTimeout(close, 1600);
     } catch (err) {
-      setFlashcardError(err instanceof Error ? err.message : "Failed to create flashcard.");
+      setFlashcardError(err instanceof Error ? err.message : "Kojo couldn't make cards from this. Try again.");
+    } finally {
+      setMakingCards(false);
     }
   }
 
@@ -312,13 +331,13 @@ export function SelectionKojoAssistant({ folderId, folderName, children, onAskKo
           </button>
           <div className="sel-kojo-toolbar-sep" />
           <button
-            className={`sel-kojo-btn${flashcardDone ? " sel-kojo-btn--done" : ""}`}
+            className={`sel-kojo-btn${cardsMade ? " sel-kojo-btn--done" : ""}`}
             type="button"
             onClick={() => void handleMakeFlashcard()}
-            disabled={flashcardDone}
+            disabled={cardsMade != null || makingCards}
           >
-            <Layers size={13} />
-            {flashcardDone ? "Saved!" : "Flashcard"}
+            {makingCards ? <Spinner size="xs" label="Making cards" /> : <Layers size={13} />}
+            {makingCards ? "Making cards" : cardsMade ? `Made ${cardsMade}` : "Flashcards"}
           </button>
           {flashcardError && (
             <span className="sel-kojo-error">{flashcardError}</span>
@@ -431,13 +450,17 @@ export function SelectionKojoAssistant({ folderId, folderName, children, onAskKo
         {/* Panel footer */}
         <div className="selection-kojo-footer">
           <button
-            className={`sel-kojo-footer-btn${flashcardDone ? " sel-kojo-footer-btn--done" : ""}`}
+            className={`sel-kojo-footer-btn${cardsMade ? " sel-kojo-footer-btn--done" : ""}`}
             type="button"
             onClick={() => void handleMakeFlashcard()}
-            disabled={flashcardDone || isLoading}
+            disabled={cardsMade != null || makingCards || isLoading}
           >
-            <Layers size={13} />
-            {flashcardDone ? "Saved to flashcards" : "Save as flashcard"}
+            {makingCards ? <Spinner size="xs" label="Making cards" /> : <Layers size={13} />}
+            {makingCards
+              ? "Kojo is making cards"
+              : cardsMade
+                ? `Kojo made ${cardsMade} ${cardsMade === 1 ? "card" : "cards"}`
+                : "Make flashcards"}
           </button>
           {flashcardError && <span className="sel-kojo-footer-error">{flashcardError}</span>}
         </div>
