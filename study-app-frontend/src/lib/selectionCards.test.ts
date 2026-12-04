@@ -12,6 +12,7 @@ describe("selection flashcards", () => {
   it("puts the passage in the prompt and caps its length", () => {
     const prompt = selectionCardPrompt(`  Glycolysis yields 2 ATP.  `);
     expect(prompt).toContain("Passage:\nGlycolysis yields 2 ATP.");
-    expect(selectionCardPrompt("x".repeat(MAX_SELECTION_CHARS + 500)).length).toBeLessThan(MAX_SELECTION_CHARS + 400);
+    const passage = selectionCardPrompt("x".repeat(MAX_SELECTION_CHARS + 500)).split("Passage:\n")[1];
+    expect(passage).toHaveLength(MAX_SELECTION_CHARS);
   });
 });
