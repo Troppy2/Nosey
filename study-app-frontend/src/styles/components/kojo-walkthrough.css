@@ -38,6 +38,7 @@
 .walk-head-title strong { font-size: 1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .walk-close { display: inline-flex; padding: 6px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); cursor: pointer; }
 .walk-shell--loading .walk-close { position: absolute; top: 10px; right: 10px; }
+.walk-loading .loading-notice { padding: 0; border: 0; background: none; }
 .walk-close:hover { background: var(--green-lightest); }
 
 .walk-body { display: grid; grid-template-columns: minmax(260px, 340px) 1fr; flex: 1; min-height: 0; }
