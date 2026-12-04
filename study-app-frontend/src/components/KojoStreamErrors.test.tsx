@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { MemoryRouter } from "react-router-dom";
 
 vi.mock("../lib/api", async () => {
   const actual = await vi.importActual<typeof import("../lib/api")>("../lib/api");
@@ -9,6 +10,7 @@ vi.mock("../lib/api", async () => {
     fetchProviderStatus: vi.fn().mockResolvedValue({}),
     kojoChatStream: vi.fn(),
     kojoChat: vi.fn(),
+    generateFlashcards: vi.fn(),
   };
 });
 const selectionSettings = vi.hoisted(() => ({ generationProvider: "auto", betaMode: false }));
@@ -21,7 +23,7 @@ vi.mock("./MarkdownContent", () => ({ MarkdownContent: ({ content }: { content: 
 
 import { KojoChat } from "./KojoChat";
 import { SelectionKojoAssistant } from "./SelectionKojoAssistant";
-import { KojoStreamError, kojoChat, kojoChatStream } from "../lib/api";
+import { KojoStreamError, generateFlashcards, kojoChat, kojoChatStream } from "../lib/api";
 
 const message = "Kojo got tangled up, try again.";
 afterEach(() => { selectionSettings.generationProvider = "auto"; cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.clearAllMocks(); });
@@ -41,7 +43,7 @@ it("keeps the student's message and drops the assistant on a terminal error with
 
 it("does not restart a failed selection explanation when loading clears", async () => {
   vi.mocked(kojoChatStream).mockRejectedValue(new KojoStreamError(message));
-  render(<SelectionKojoAssistant folderId={1} folderName="Math"><p>Quadrature notes</p></SelectionKojoAssistant>);
+  render(<MemoryRouter><SelectionKojoAssistant folderId={1} folderName="Math"><p>Quadrature notes</p></SelectionKojoAssistant></MemoryRouter>);
   const text = screen.getByText("Quadrature notes");
   const range = {
     commonAncestorContainer: text,
@@ -58,9 +60,28 @@ it("does not restart a failed selection explanation when loading clears", async 
   expect(kojoChat).not.toHaveBeenCalled();
 });
 
+it("has Kojo write real cards from the highlighted passage", async () => {
+  vi.mocked(generateFlashcards).mockResolvedValue([{ id: 1 }, { id: 2 }] as never);
+  render(<MemoryRouter><SelectionKojoAssistant folderId={7} folderName="Bio"><p>ATP synthase uses the proton gradient</p></SelectionKojoAssistant></MemoryRouter>);
+  const text = screen.getByText("ATP synthase uses the proton gradient");
+  vi.spyOn(window, "getSelection").mockReturnValue({
+    isCollapsed: false, toString: () => "ATP synthase uses the proton gradient", rangeCount: 1,
+    getRangeAt: () => ({ commonAncestorContainer: text,
+      getBoundingClientRect: () => ({ left: 100, top: 100, bottom: 130, width: 100, height: 30 }),
+    }),
+  } as unknown as Selection);
+  fireEvent.mouseUp(text);
+  fireEvent.click(await screen.findByRole("button", { name: "Flashcards" }));
+  await screen.findByText("Made 2");
+  const [folder, input] = vi.mocked(generateFlashcards).mock.calls[0];
+  expect(folder).toBe(7);
+  expect(input.prompt).toContain("Passage:\nATP synthase uses the proton gradient");
+  expect(input.count).toBe(1);
+  expect(input.enableFallback).toBe(false);
+});
 
 async function openPendingSelection(top = 100) {
-  render(<SelectionKojoAssistant folderId={1} folderName="Math"><p>Conditional probability</p></SelectionKojoAssistant>);
+  render(<MemoryRouter><SelectionKojoAssistant folderId={1} folderName="Math"><p>Conditional probability</p></SelectionKojoAssistant></MemoryRouter>);
   const text = screen.getByText("Conditional probability");
   vi.spyOn(window, "getSelection").mockReturnValue({
     isCollapsed: false, toString: () => "Conditional probability", rangeCount: 1,
