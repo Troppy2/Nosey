@@ -20,7 +20,7 @@ import {
 } from "../lib/walkthroughTimeline";
 import { Dropdown } from "./Dropdown";
 import { Button } from "./Button";
-import { InlineLoading } from "./Loaders";
+import { LoadingNotice } from "./Loaders";
 import "../styles/components/kojo-walkthrough.css";
 
 // Kojo's NeetCode-style solution video for a KojoCode problem: reads and breaks the
@@ -215,7 +215,11 @@ function usePopOutHost(windowTitle: string) {
   return { host, pip, popOut: pipApi() ? popOut : undefined, popIn };
 }
 
-function LoadingShell({ error, message, onRetry, onClose }: { error: string | null; message: string; onRetry: () => void; onClose: () => void }) {
+type LoadingCopy = { title: string; estimate?: string; slowNote?: string };
+
+// Stacked spinner over the copy. The copy can run to two lines; a side-by-side spinner
+// then sat at the far left of the wrapped text and got squeezed out of round.
+function LoadingShell({ error, copy, onRetry, onClose }: { error: string | null; copy: LoadingCopy; onRetry: () => void; onClose: () => void }) {
   return (
     <div className="walk-shell walk-shell--loading">
       <Button variant="ghost" className="walk-close" onClick={onClose} aria-label="Close video" icon={<CloseIcon size={18} />} />
@@ -226,7 +230,7 @@ function LoadingShell({ error, message, onRetry, onClose }: { error: string | nu
         </div>
       ) : (
         <div className="walk-loading">
-          <InlineLoading label={message} />
+          <LoadingNotice title={copy.title} estimate={copy.estimate} slowNote={copy.slowNote} slowAfterMs={35000} />
         </div>
       )}
     </div>
@@ -272,7 +276,11 @@ export function KojoWalkthrough({ slug, problemTitle, statement, statementText, 
       ) : (
         <LoadingShell
           error={error}
-          message="Kojo is recording the walkthrough. The first time takes about 30 seconds; after that it opens instantly."
+          copy={{
+            title: "Kojo is recording the walkthrough",
+            estimate: "The first time takes about 30 seconds. After that it opens instantly.",
+            slowNote: "Still recording. Longer problems take Kojo a little more time.",
+          }}
           onRetry={() => setAttempt((n) => n + 1)}
           onClose={onClose}
         />
@@ -406,7 +414,7 @@ export function KojoLecture({
           onPopIn={popIn}
         />
       ) : (
-        <LoadingShell error={error} message="Loading Kojo's lecture..." onRetry={() => setAttempt((n) => n + 1)} onClose={onClose} />
+        <LoadingShell error={error} copy={{ title: "Loading Kojo's lecture" }} onRetry={() => setAttempt((n) => n + 1)} onClose={onClose} />
       )}
     </div>,
     host,
