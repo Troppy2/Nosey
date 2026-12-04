@@ -1,0 +1,13 @@
+/* Spinners are circles. In a flex row that runs out of room (a narrow pane, a
+   squeezed window) a flex item shrinks on its main axis only, which turned the
+   ring into an oval. Every spinner keeps its size instead. Imported in main.tsx
+   after styles.css so it applies to the legacy rules too. */
+.loader,
+.loader--xs,
+.lc-complexity-spin,
+.kojo-tool-chip-spinner,
+.lm-spin,
+svg.spin,
+svg[class*="spin"] {
+  flex-shrink: 0;
+}
