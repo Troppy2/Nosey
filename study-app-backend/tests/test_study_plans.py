@@ -315,6 +315,39 @@ async def test_pin_exclusivity(db_session_maker):
         assert plan_b_now.is_pinned is False
 
 
+async def test_replace_items_returns_the_saved_items(db_session_maker):
+    """The response must list what was just saved. The modal shows it as-is, so a
+    stale copy hid new rows and the next save deleted them."""
+    async with db_session_maker() as session:
+        user = await _create_user(session, "replace@test.com")
+        service = StudyPlanService()
+        plan = await service.create_plan(
+            user.id,
+            StudyPlanCreateRequest(title="Plan", items=[StudyPlanItemCreate(kind="free_text", label="First")]),
+            session,
+        )
+        first_id = plan.items[0].id
+
+        added = await service.replace_items(
+            plan.id,
+            user.id,
+            StudyPlanReplaceItemsRequest(items=[
+                StudyPlanItemIn(id=first_id, kind="free_text", label="First"),
+                StudyPlanItemIn(kind="free_text", label="Second"),
+            ]),
+            session,
+        )
+        assert [it.label for it in sorted(added.items, key=lambda it: it.position)] == ["First", "Second"]
+
+        removed = await service.replace_items(
+            plan.id,
+            user.id,
+            StudyPlanReplaceItemsRequest(items=[StudyPlanItemIn(kind="free_text", label="Only")]),
+            session,
+        )
+        assert [it.label for it in removed.items] == ["Only"]
+
+
 # ---------------------------------------------------------------- Catalog ownership tests
 
 async def test_catalog_ownership_validation(db_session_maker):

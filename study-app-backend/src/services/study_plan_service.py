@@ -131,7 +131,11 @@ class StudyPlanService:
         await self.validate_target_ids(user_id, data.items, session)
         await repo.replace_items(plan, data.items)
         await session.commit()
-        plan = await repo.get_for_user(plan_id, user_id)
+        # Sessions keep objects after commit (expire_on_commit=False), and a re-select
+        # does not reload a collection already in memory, so plan.items would still be
+        # the list from before the save: new rows missing, removed rows still there.
+        # The modal shows this response as-is, so reload the items from the database.
+        await session.refresh(plan, attribute_names=["items"])
         return await self._detail(plan, session)
 
     async def toggle_item_done(
