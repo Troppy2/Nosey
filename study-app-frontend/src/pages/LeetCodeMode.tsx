@@ -2589,6 +2589,16 @@ export default function LeetCodeMode() {
   const currentCodeWorkspace = currentProblem ? codeWorkspaces[currentProblem.slug] ?? null : null;
   const currentCodeTab = currentCodeWorkspace?.tabs.find((tab) => tab.id === currentCodeWorkspace.activeTabId) ?? currentCodeWorkspace?.tabs[0] ?? null;
   const currentCode = currentCodeTab?.code ?? "";
+  // Each tab's Monaco model takes its text from `defaultValue` once, when it is created
+  // (uncontrolled, see the <Editor> comment). Opening a problem before its starter code
+  // has loaded created the model empty, so the tab stayed blank after the starter (or a
+  // saved solution) arrived in state. Fill an empty model from state. Only an empty one:
+  // a model with text is the user's typing, which state follows through onChange.
+  useEffect(() => {
+    const model = editorRef.current?.getModel?.();
+    if (!model || !currentCode.trim() || model.getValue().trim()) return;
+    model.setValue(currentCode);
+  }, [currentCode, currentProblem?.slug, currentCodeTab?.id]);
   const allKojoCommands = [...CHAT_COMMANDS, ...customSlashCommands];
   useEffect(() => {
     currentCodeRef.current = currentCode;
@@ -2870,10 +2880,8 @@ export default function LeetCodeMode() {
 
   // Seed starter snippet after async fetch completes (first open when cache is cold).
   // Backfills every still-empty tab, not just tab 0, so a tab added before the fetch
-  // resolved is healed the same way instead of staying blank forever. Interview realism
-  // suppresses the seed entirely; turning it back off backfills the empty tabs.
+  // resolved is healed the same way instead of staying blank forever.
   useEffect(() => {
-    if (interviewRealism) return;
     if (!currentProblem || !currentProblemData?.python_snippet) return;
     const snippet = currentProblemData.python_snippet.trimEnd();
     if (!snippet) return;
@@ -2888,7 +2896,7 @@ export default function LeetCodeMode() {
       saveCodeWorkspace(currentProblem.slug, nextWorkspace);
       return { ...prev, [currentProblem.slug]: nextWorkspace };
     });
-  }, [currentProblemData?.python_snippet, currentProblem?.slug, interviewRealism]);
+  }, [currentProblemData?.python_snippet, currentProblem?.slug]);
 
   // A reload restores the editor view straight from storage (no openProblem call), so
   // load the problem's code tabs here when they are not in state yet.
@@ -2946,7 +2954,7 @@ export default function LeetCodeMode() {
     const drill = drills.find((d) => d.problem_slug === slug && !d.completed_at);
     if (!drill) return;
     const pass = drill.current_pass;
-    const starter = interviewRealism ? "" : currentProblemData?.python_snippet?.trimEnd() ?? "";
+    const starter = currentProblemData?.python_snippet?.trimEnd() ?? "";
     setCodeWorkspaces((prev) => {
       const workspace = prev[slug] ?? loadCodeWorkspace(slug);
       const existing = workspace.tabs.find((tab) => tab.drillPass === pass);
@@ -2972,7 +2980,7 @@ export default function LeetCodeMode() {
     if (drills.some((d) => d.problem_slug === slug && !d.completed_at)) return;
     const run = pendingBankRun(slug);
     if (!run) return;
-    const starter = interviewRealism ? "" : currentProblemData?.python_snippet?.trimEnd() ?? "";
+    const starter = currentProblemData?.python_snippet?.trimEnd() ?? "";
     setCodeWorkspaces((prev) => {
       const workspace = prev[slug] ?? loadCodeWorkspace(slug);
       let tabs = workspace.tabs;
@@ -4650,8 +4658,9 @@ export default function LeetCodeMode() {
   // through openProblem, which used to leave the editor blank with no code tabs.
   function ensureCodeWorkspace(problemSlug: string) {
     const cached = problemStates[problemSlug]?.data;
-    // Interview realism opens a blank editor: no function signature to work backwards from.
-    const initialCode = interviewRealism ? "" : cached?.python_snippet?.trimEnd() ?? "";
+    // Every tab starts from LeetCode's function signature, interview realism included:
+    // without it Run cannot find the method, and students had to copy it in by hand.
+    const initialCode = cached?.python_snippet?.trimEnd() ?? "";
     const workspace = loadCodeWorkspace(problemSlug);
     const hasLocalCode = workspace.tabs.some((tab) => tab.code.trim());
 
@@ -4721,8 +4730,7 @@ export default function LeetCodeMode() {
 
     // Seed the new tab with the same starter snippet the first tab gets, so a fresh
     // tab starts from the problem's function signature instead of a blank buffer.
-    // Interview realism keeps it blank, matching what tab 1 was given.
-    const starter = interviewRealism ? "" : currentProblemData?.python_snippet?.trimEnd() ?? "";
+    const starter = currentProblemData?.python_snippet?.trimEnd() ?? "";
     const nextTab = { id: makeTabId(), name: `Tab ${workspace.tabs.length + 1}`, code: starter };
     const nextWorkspace = { tabs: [...workspace.tabs, nextTab], activeTabId: nextTab.id };
     saveCodeWorkspace(slug, nextWorkspace);
@@ -4818,7 +4826,7 @@ export default function LeetCodeMode() {
         nextWorkspace = { ...nextWorkspace, activeTabId: unlocked.id };
       } else {
         const drill = drills.find((d) => d.problem_slug === slug && !d.completed_at);
-        const starter = interviewRealism ? "" : currentProblemData?.python_snippet?.trimEnd() ?? "";
+        const starter = currentProblemData?.python_snippet?.trimEnd() ?? "";
         const run = pendingBankRun(slug);
         const fresh: CodeTab = drill
           ? { id: makeTabId(), name: `Pass ${drill.current_pass}`, code: starter, drillPass: drill.current_pass }
@@ -5456,7 +5464,7 @@ export default function LeetCodeMode() {
           <span className="lc-settings-label">Interview realism</span>
           <p className="lc-settings-help">
             Hide the giveaways a real interview never hands you: topic tags, technique chips, and
-            the starter code. You get the statement and a blank editor.
+            Kojo's hints. The editor still starts from the function signature.
           </p>
           <ToggleSwitch
             checked={interviewRealism}
