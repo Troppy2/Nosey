@@ -26,6 +26,7 @@ from src.services.lc_taxonomy import (
     canonical_topic,
 )
 from src.services.rag_service import HybridRAGService
+from src.services import reasoning_models
 from src.utils.topics import normalize_topic
 from src.utils.logger import get_logger
 from src.utils.lesson_blocks import normalize_tts_script, numbered_blocks, split_lesson_blocks, tts_entry_count
@@ -44,7 +45,7 @@ from src.utils.usage_context import (
     usage_from_openai,
 )
 from src.utils.reasoning_context import long_output, long_output_enabled, thinking, thinking_enabled
-from typing import Any, AsyncIterator, Awaitable, Callable, Optional
+from typing import Any, AsyncIterator, Awaitable, Callable, Optional, Union
 
 logger = get_logger(__name__)
 
@@ -101,11 +102,7 @@ def _groq_reasoning_params(model: str) -> dict[str, object]:
     low/medium/high effort, and low keeps latency and tokens down. Non-reasoning
     models get nothing, since they reject these fields.
     """
-    if model.startswith("openai/gpt-oss"):
-        return {"reasoning_effort": "low", "reasoning_format": "hidden"}
-    if model.startswith("qwen/qwen3"):
-        return {"reasoning_format": "hidden"}
-    return {}
+    return reasoning_models.groq_params(model)
 
 
 def _gemini_thinking_config(model: str) -> dict[str, object]:
@@ -113,9 +110,7 @@ def _gemini_thinking_config(model: str) -> dict[str, object]:
     maxOutputTokens, which can truncate a long JSON answer. "low" is the
     smallest level gemini-3.8-flash accepts ("minimal" is rejected). Older
     models reject thinkingLevel, so they get nothing."""
-    if model.startswith("gemini-3"):
-        return {"thinkingConfig": {"thinkingLevel": "low"}}
-    return {}
+    return reasoning_models.gemini_thinking_config(model)
 
 
 _OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
@@ -183,12 +178,8 @@ def _nvidia_body(prompt_body: str, *, model: str, temperature: float, max_tokens
     """
     think = reasoning_budget is not None or thinking_enabled()
     budget = settings.nvidia_reasoning_budget if reasoning_budget is None else reasoning_budget
-    # Both spellings of the switch: Nemotron/GLM/Qwen templates read
-    # enable_thinking, DeepSeek reads thinking. A template ignores the other,
-    # so the switch keeps working when NVIDIA_*_MODEL changes family.
-    template: dict[str, object] = {"enable_thinking": think, "thinking": think}
-    if think:
-        template["reasoning_budget"] = budget
+    # The switch itself lives in the reasoning harness (reasoning_models).
+    template = reasoning_models.chat_template_kwargs(think, budget)
     messages: list[dict[str, str]] = []
     if json_mode:
         messages.append({"role": "system", "content": _NVIDIA_JSON_SYSTEM})
@@ -215,7 +206,8 @@ def _nvidia_content(payload: dict[str, Any]) -> str:
     from src.utils.exceptions import LLMException
 
     choice = (payload.get("choices") or [{}])[0]
-    content = str((choice.get("message") or {}).get("content") or "").strip()
+    # Some catalog models inline their thinking as <think>...</think>.
+    content = reasoning_models.strip_think_tags(str((choice.get("message") or {}).get("content") or "")).strip()
     if not content:
         raise LLMException(f"NVIDIA returned no answer (finish_reason={choice.get('finish_reason')})")
     return content
@@ -7291,6 +7283,7 @@ Return a JSON OBJECT ONLY with key "results": an array of {{"id": <ID as a numbe
                 raise LLMException(f"Unsupported LLM provider: {normalized}")
             try:
                 res = await fn(prompt)
+                self.last_kojo_provider = normalized
                 return normalize_latex(res)
             except LLMException:
                 raise
@@ -7311,6 +7304,7 @@ Return a JSON OBJECT ONLY with key "results": an array of {{"id": <ID as a numbe
                 continue
             try:
                 res = await fn(prompt)
+                self.last_kojo_provider = candidate
                 return normalize_latex(res)
             except Exception as exc:
                 last_error = exc
@@ -7330,8 +7324,13 @@ Return a JSON OBJECT ONLY with key "results": an array of {{"id": <ID as a numbe
     # fall through to the next one only if nothing was emitted yet.
 
     async def _stream_text_kojo_groq(self, prompt: str) -> AsyncIterator[str]:
+        from src.utils.exceptions import LLMException
+
         prompt_body = self._prepare_llm_payload(prompt, "groq")
         usage = StreamUsage("groq", settings.groq_chat_model, prompt_body)
+        emitted = False
+        # A native-tools model (gpt-oss) calls Kojo's tools as a real function.
+        tool_calls = reasoning_models.NativeToolCalls()
         try:
             async with httpx.AsyncClient(timeout=settings.llm_timeout_seconds) as client:
                 async with client.stream(
@@ -7344,6 +7343,7 @@ Return a JSON OBJECT ONLY with key "results": an array of {{"id": <ID as a numbe
                     json={
                         "model": settings.groq_chat_model,
                         **_groq_reasoning_params(settings.groq_chat_model),
+                        **reasoning_models.native_tool_params("groq", settings.groq_chat_model, prompt_body),
                         "messages": [{"role": "user", "content": prompt_body}],
                         "temperature": 0.7,
                         "max_tokens": settings.llm_max_tokens,
@@ -7361,13 +7361,29 @@ Return a JSON OBJECT ONLY with key "results": an array of {{"id": <ID as a numbe
                             event = json.loads(data)
                         except json.JSONDecodeError:
                             continue
+                        if event.get("error"):
+                            # Groq reports a failed generation as an in-stream
+                            # error event; it used to be skipped, so the stream
+                            # just looked empty.
+                            recovered = reasoning_models.recover_tool_call(event)
+                            if recovered and not emitted:
+                                usage.add_text(recovered)
+                                yield recovered
+                                return
+                            message = (event["error"] or {}).get("message") if isinstance(event["error"], dict) else None
+                            raise LLMException(f"Groq stream error: {message or event['error']}")
                         usage.set_both(usage_from_openai(event))
                         choices = event.get("choices") or []
                         delta = (choices[0].get("delta") or {}) if choices else {}
+                        tool_calls.feed(delta.get("tool_calls"))
                         text = delta.get("content")
                         if text:
+                            emitted = True
                             usage.add_text(text)
                             yield str(text)
+            for text in tool_calls.texts():
+                usage.add_text(text)
+                yield text
         except Exception:
             usage.finish(success=False)
             raise
@@ -7469,15 +7485,22 @@ Return a JSON OBJECT ONLY with key "results": an array of {{"id": <ID as a numbe
             usage.finish()
 
     async def stream_kojo(
-        self, prompt: str, provider: Optional[str] = None
+        self, prompt: Union[str, Callable[[str], str]], provider: Optional[str] = None
     ) -> AsyncIterator[str]:
         """Stream a Kojo chat response as plain-text deltas.
 
         Mirrors call_kojo's provider selection and auto-fallback. Fallback to
         the next provider is only safe before the first delta is emitted: once a
         provider has streamed any text, switching would duplicate output, so a
-        mid-stream failure raises instead.
+        mid-stream failure raises instead. A provider that ends without a single
+        delta (a reasoning model that spent its budget thinking) counts as failed.
+
+        ``prompt`` may be a function of the provider name: reasoning models need
+        a different response format than the rest (see reasoning_models), and
+        in auto mode the provider is only known here.
         """
+        def _for(name: str) -> str:
+            return prompt(name) if callable(prompt) else prompt
         from src.utils.exceptions import LLMException
 
         _STREAM_DISPATCH: dict[str, Any] = {
@@ -7495,14 +7518,18 @@ Return a JSON OBJECT ONLY with key "results": an array of {{"id": <ID as a numbe
             if fn is None:
                 raise LLMException(f"Unsupported LLM provider: {normalized}")
             self.last_kojo_provider = normalized
+            emitted = False
             try:
-                async with aclosing(fn(prompt)) as stream:
+                async with aclosing(fn(_for(normalized))) as stream:
                     async for chunk in stream:
+                        emitted = True
                         yield chunk
             except LLMException:
                 raise
             except Exception as exc:
                 raise LLMException(f"Kojo error: {exc}") from exc
+            if not emitted:
+                raise LLMException("Kojo didn't get an answer back. Try again.")
             return
 
         candidates = await self._candidate_providers("auto")
@@ -7518,7 +7545,7 @@ Return a JSON OBJECT ONLY with key "results": an array of {{"id": <ID as a numbe
                 continue
             emitted = False
             try:
-                async with aclosing(fn(prompt)) as stream:
+                async with aclosing(fn(_for(candidate))) as stream:
                     async for chunk in stream:
                         if not emitted:
                             # Kojo tools (GH #205) pin later tool rounds to the
@@ -7527,6 +7554,8 @@ Return a JSON OBJECT ONLY with key "results": an array of {{"id": <ID as a numbe
                             self.last_kojo_provider = candidate
                         emitted = True
                         yield chunk
+                if not emitted:
+                    raise LLMException(f"{candidate} returned no answer")
                 return
             except Exception as exc:
                 if emitted:
@@ -7587,15 +7616,28 @@ Return a JSON OBJECT ONLY with key "results": an array of {{"id": <ID as a numbe
                     json={
                         "model": settings.groq_chat_model,
                         **_groq_reasoning_params(settings.groq_chat_model),
+                        **reasoning_models.native_tool_params("groq", settings.groq_chat_model, prompt_body),
                         "messages": [{"role": "user", "content": prompt_body}],
                         "temperature": 0.7,
                         "max_tokens": settings.llm_max_tokens,
                     },
                 )
+                if response.status_code == 400:
+                    # gpt-oss sometimes emits a native function call for Kojo's
+                    # text tool protocol; Groq 400s it. Recover the call.
+                    try:
+                        recovered = reasoning_models.recover_tool_call(response.json())
+                    except ValueError:
+                        recovered = None
+                    if recovered:
+                        return recovered
                 response.raise_for_status()
             payload = response.json()
             record_parsed_usage("groq", settings.groq_chat_model, usage_from_openai(payload))
-            return str(payload["choices"][0]["message"]["content"]).strip()
+            message = payload["choices"][0]["message"]
+            calls = reasoning_models.NativeToolCalls()
+            calls.feed(message.get("tool_calls"))
+            return "".join([str(message.get("content") or "").strip(), *calls.texts()])
         return await self._with_retry(_do, "Groq")
 
     async def _complete_text_anthropic(self, prompt: str) -> str:
@@ -7935,6 +7977,9 @@ Return a JSON OBJECT ONLY with key "results": an array of {{"id": <ID as a numbe
                              reasoning_budget: Optional[int] = None) -> AsyncIterator[str]:
         prompt_body = self._prepare_llm_payload(prompt, "nvidia")
         usage = StreamUsage("nvidia", model, prompt_body)
+        # Thinking arrives in delta.reasoning_content and is never yielded; a model that
+        # inlines it as <think> tags in the content is filtered here (reasoning harness).
+        tags = reasoning_models.ThinkTagFilter() if reasoning_models.profile_for("nvidia", model).think_tags else None
         try:
             async with httpx.AsyncClient(timeout=timeout) as client:
                 async with client.stream(
@@ -7964,7 +8009,12 @@ Return a JSON OBJECT ONLY with key "results": an array of {{"id": <ID as a numbe
                         text = delta.get("content")
                         if text:
                             usage.add_text(text)
-                            yield str(text)
+                            visible = tags.feed(str(text)) if tags else str(text)
+                            if visible:
+                                yield visible
+                    tail = tags.flush() if tags else ""
+                    if tail:
+                        yield tail
         except Exception:
             usage.finish(success=False)
             raise

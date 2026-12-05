@@ -338,6 +338,7 @@ async def test_hidden_reasoning_mode_sends_no_reasoning_events() -> None:
 
     class FakeLLM:
         async def stream_kojo(self, prompt, provider=None):
+            prompt = prompt(provider) if callable(prompt) else prompt
             assert "INTENT:" in prompt  # tutor label instructions present
             for i in range(0, len(_LABELLED), 7):
                 yield _LABELLED[i:i + 7]

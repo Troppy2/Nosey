@@ -28,7 +28,7 @@ from src.schemas.kojo_schema import (
     TestBlueprintResponse,
     GeneralChatRequest,
 )
-from src.services import kojo_context_cache, kojo_tools, kojo_tutor
+from src.services import kojo_context_cache, kojo_tools, kojo_tutor, reasoning_models
 from src.services.file_service import FileService
 from src.services.llm_service import LLMService
 from src.services.rag_service import HybridRAGService
@@ -184,9 +184,13 @@ class _ReasoningSplitter:
     markers fail closed; private text is never promoted to an answer.
     """
 
-    def __init__(self, expect_labels: bool = False) -> None:
+    def __init__(self, expect_labels: bool = False, native: bool = False) -> None:
         self.raw = ""
         self.in_answer = False
+        # A native reasoner thinks out of band, so its content holds no private
+        # plan: after the labels it may go straight to the reply (gpt-oss drops
+        # the ANSWER line, Nemotron keeps it).
+        self.native = native
         self._reasoning_emitted = 0
         self._answer_emitted = 0
         self._answer_start = 0
@@ -229,6 +233,14 @@ class _ReasoningSplitter:
                                 + r"[^\S\r\n]*" + ending, tail):
                         self.raw = _REASONING_START + "\n" + self.raw
                         return self._drain(final)
+                    if self.native and not re.match(r"^\s*" + re.escape(_REASONING_ANSWER), tail):
+                        rest = tail.lstrip()
+                        if not final and (not rest or _REASONING_ANSWER.startswith(rest)):
+                            return []  # the reply, or an ANSWER line, has not started yet
+                        if rest:
+                            self.raw = (_REASONING_START + "\n" + self.raw[:offset]
+                                        + _REASONING_ANSWER + "\n" + tail)
+                            return self._drain(final)
                 if not final and len(self.raw) <= 256 and re.match(r"^\s*INTENT:", self.raw, re.I):
                     return []
             # A START split across chunks is not part of the preamble.
@@ -286,12 +298,75 @@ class _ReasoningSplitter:
         return self._drain(final=True)
 
 
-def _split_full_response(text: str, expect_labels: bool) -> tuple[str, dict[str, str]]:
+def _split_full_response(text: str, expect_labels: bool, native: bool = False) -> tuple[str, dict[str, str]]:
     """Non-streamed counterpart of the splitter: (answer, labels) of a full reply."""
-    splitter = _ReasoningSplitter(expect_labels=expect_labels)
+    splitter = _ReasoningSplitter(expect_labels=expect_labels, native=native)
     events = splitter.feed(text) + splitter.flush()
     answer = "".join(t for channel, t in events if channel == "answer")
     return answer, splitter.labels
+
+
+def _kojo_prompts(prompt: str, tutor_labels: bool, show_reasoning: bool):
+    """The reasoning-pass prompt for whichever provider ends up answering.
+
+    Most providers get the marker format: a reasoning section, then the answer.
+    Native reasoning models (reasoning_models.is_native_reasoner) think in their
+    own channel and drop those markers, so they get only what Kojo needs from
+    the text: the tutor labels when this turn has a tutor, otherwise the plain
+    prompt. Their thinking is never shown (it may hold the answer a tutor ladder
+    is holding back, and it is not written for the student).
+    """
+    marker = _wrap_reasoning_prompt(prompt, tutor_labels=tutor_labels, private=not show_reasoning)
+    native = _wrap_reasoning_prompt(prompt, tutor_labels=True, private=True) if tutor_labels else prompt
+    return lambda provider: native if reasoning_models.is_native_reasoner(provider) else marker
+
+
+class _ProviderSplit:
+    """Splits a reasoning-pass stream according to the provider that answered.
+
+    The provider is known once the first chunk arrives (llm.last_kojo_provider is
+    set before it is yielded), so the splitter is chosen then: a native reasoner
+    without tutor labels streams its answer straight through; with labels it goes
+    through the label splitter with any reasoning text dropped.
+    """
+
+    def __init__(self, llm, tutor_labels: bool) -> None:
+        self._llm = llm
+        self._tutor_labels = tutor_labels
+        self._chosen = False
+        self._passthrough = False
+        self._hide_reasoning = False
+        self._splitter: Optional[_ReasoningSplitter] = None
+
+    @property
+    def labels(self) -> dict[str, str]:
+        return self._splitter.labels if self._splitter else {}
+
+    def _choose(self) -> None:
+        self._chosen = True
+        native = reasoning_models.is_native_reasoner(getattr(self._llm, "last_kojo_provider", None))
+        self._passthrough = native and not self._tutor_labels
+        self._hide_reasoning = native
+        if not self._passthrough:
+            self._splitter = _ReasoningSplitter(expect_labels=self._tutor_labels, native=native)
+
+    def _visible(self, events):
+        return [(c, t) for c, t in events if not (self._hide_reasoning and c == "reasoning")]
+
+    def feed(self, chunk: str) -> list[tuple[str, str]]:
+        if not self._chosen:
+            self._choose()
+        if self._passthrough:
+            return [("answer", chunk)]
+        return self._visible(self._splitter.feed(chunk))
+
+    def flush(self) -> list[tuple[str, str]]:
+        if not self._chosen:
+            # Nothing streamed: let the marker splitter fail closed as before.
+            self._choose()
+        if self._passthrough:
+            return []
+        return self._visible(self._splitter.flush())
 
 
 async def _stream_answer(
@@ -314,8 +389,8 @@ async def _stream_answer(
     reasoning off. Parsed tutor labels are written into ``labels``.
     """
     if reasoning:
-        wrapped = _wrap_reasoning_prompt(prompt, tutor_labels=tutor_labels, private=not show_reasoning)
-        splitter = _ReasoningSplitter(expect_labels=tutor_labels)
+        wrapped = _kojo_prompts(prompt, tutor_labels, show_reasoning)
+        splitter = _ProviderSplit(llm, tutor_labels)
 
         def _route(events):
             for channel, text in events:
@@ -351,8 +426,8 @@ async def _stream_round(llm, prompt: str, provider, reasoning: bool, show_reason
     """One streamed round. Answer text goes through the tool-tag filter, so a
     tool round never streams; a normal answer streams live."""
     if reasoning:
-        wrapped = _wrap_reasoning_prompt(prompt, tutor_labels=tutor_labels, private=not show_reasoning)
-        splitter = _ReasoningSplitter(expect_labels=tutor_labels)
+        wrapped = _kojo_prompts(prompt, tutor_labels, show_reasoning)
+        splitter = _ProviderSplit(llm, tutor_labels)
         first_reasoning = True
 
         def _route(events):
@@ -384,6 +459,15 @@ async def _stream_round(llm, prompt: str, provider, reasoning: bool, show_reason
     tail = filt.flush()
     if tail:
         yield {"type": "delta", "text": tail}
+
+
+def _already_read(results: list, call) -> bool:
+    """True when this turn already ran the same read (same name and args) without error."""
+    key = json.dumps(call.args, sort_keys=True)
+    return any(
+        r["name"] == call.name and not r.get("error") and json.dumps(r["args"], sort_keys=True) == key
+        for r in results
+    )
 
 
 def _tool_prompt(base_prompt: str, tools_on: bool, results: list) -> str:
@@ -419,8 +503,9 @@ async def _stream_tool_turn(llm, base_prompt: str, provider, reasoning: bool, sh
     state = kojo_tools.LoopState()
     round_provider = provider
     step_id = 0
+    force_answer = False
     for rnd in range(kojo_tools.MAX_ROUNDS):
-        tools_on = rnd < kojo_tools.MAX_ROUNDS - 1
+        tools_on = rnd < kojo_tools.MAX_ROUNDS - 1 and not force_answer
         filt = kojo_tools.ToolTagFilter()
         round_answer: list[str] = []
         try:
@@ -481,8 +566,14 @@ async def _stream_tool_turn(llm, base_prompt: str, provider, reasoning: bool, sh
             answer_chunks.append(preface + "\n\n")
             yield {"type": "delta", "text": "\n\n"}
         ran_reads = False
+        repeated = False
         for call in calls:
             kind = kojo_tools.kind_of(call.name) if not call.error else None
+            if kind == "read" and _already_read(state.results, call):
+                # Its result is already in the prompt. Nemotron re-called the same
+                # read every round (2026-12-04), using up the turn: answer instead.
+                repeated = True
+                continue
             step_id += 1
             if call.error or kind is None:
                 state.results.append({"name": call.name, "args": call.args,
@@ -543,6 +634,10 @@ async def _stream_tool_turn(llm, base_prompt: str, provider, reasoning: bool, sh
                 yield {"type": "delta", "text": text}
                 answer_chunks.append(text)
             break
+        if not ran_reads and repeated and rnd < kojo_tools.MAX_ROUNDS - 1:
+            # Only repeats of reads already made: one more round, tools off.
+            force_answer = True
+            continue
         if not ran_reads:
             # Only buttons, or nothing usable: whatever followed is the answer.
             text = filt.trailing.strip() or ("" if preface else "Here you go.")
@@ -621,7 +716,8 @@ async def _call_kojo_tutored(llm, prompt: str, provider, turn: Optional[kojo_tut
     if turn is not None and turn.force_wrapper:
         wrapped = _wrap_reasoning_prompt(prompt, tutor_labels=True, private=True)
         raw = await (llm.call_kojo(wrapped, provider=provider) if provider else llm.call_kojo(wrapped))
-        answer, labels = _split_full_response(raw, expect_labels=True)
+        native = reasoning_models.is_native_reasoner(getattr(llm, "last_kojo_provider", None))
+        answer, labels = _split_full_response(raw, expect_labels=True, native=native)
         return answer.strip(), labels
     text = await (llm.call_kojo(prompt, provider=provider) if provider else llm.call_kojo(prompt))
     return text, {}
