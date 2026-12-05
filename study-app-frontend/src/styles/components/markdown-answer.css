@@ -126,7 +126,16 @@
   padding: 0;
 }
 
+/* The placeholder floats over the empty line: as an inline-block it wraps onto a
+   second line and the caret grows to both lines (GH #244). */
+.md-live .cm-content .cm-line:has(> .cm-placeholder) {
+  position: relative;
+}
+
 .md-live .cm-placeholder {
+  position: absolute;
+  inset: 0 0 auto 0;
+  pointer-events: none;
   color: var(--green-mid);
 }
 

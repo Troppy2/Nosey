@@ -47,6 +47,7 @@
 }
 .lc-dock {
   --lc-strip-height: 38px;
+  --lc-rail-width: 44px;
   /* Panel contents (the Kojo chat, Monaco widgets) carry their own z-index; keep
      them inside the dock and inside their panel so menus always sit on top. */
   isolation: isolate;
@@ -460,4 +461,65 @@
 .lc-trail-chip.is-late {
   background: var(--accent-caution-tint);
   color: var(--accent-caution-strong);
+}
+
+/* A folded or very narrow pane: its tabs stack in a rail with vertical labels (GH #245). */
+.lc-dock-slot--rail {
+  min-width: var(--lc-rail-width);
+}
+.lc-dock-panel--rail {
+  align-items: stretch;
+  overflow: hidden;
+}
+.lc-dock-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 0;
+  padding: var(--space-2) 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.lc-dock-rail-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  flex: none;
+  width: 32px;
+  padding: var(--space-2) 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--muted);
+  font: 500 var(--text-xs) var(--font-sans);
+  cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+.lc-dock-rail-tab > svg {
+  flex: none;
+}
+.lc-dock-rail-tab > span {
+  writing-mode: vertical-rl;
+  white-space: nowrap;
+}
+.lc-dock-rail.is-compact .lc-dock-rail-tab > span {
+  display: none;
+}
+.lc-dock-rail-tab:hover {
+  background: color-mix(in srgb, var(--green-lightest) 70%, var(--white));
+  color: var(--ink);
+}
+.lc-dock-rail-tab:active {
+  background: var(--green-light);
+}
+.lc-dock-rail-tab[aria-selected="true"] {
+  background: var(--green-lightest);
+  color: var(--ink);
+  font-weight: 600;
+}
+.lc-dock-rail-tab[aria-selected="true"] > svg {
+  color: var(--green-dark);
 }

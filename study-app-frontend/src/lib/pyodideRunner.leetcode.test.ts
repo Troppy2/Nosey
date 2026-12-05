@@ -147,4 +147,30 @@ describe.skipIf(!ENABLED)("runPythonLeetCode with a real Python runtime", () => 
     );
     expect(result.ok).toBe(true);
   });
+
+  it("points a runtime error at the user's line and case, with what it printed", async () => {
+    const result = await run(
+      `class Solution:
+    def f(self, nums: List[int]) -> int:
+        print("len", len(nums))
+        return nums[len(nums)]`,
+      [["nums = [1]", "1"], ["nums = [2]", "2"]],
+    );
+    expect(result.error_info).toMatchObject({ kind: "runtime", type: "IndexError", line: 4, source: "return nums[len(nums)]", case: "Official 1", stdout: "len 1\n" });
+  });
+
+  it("reports a syntax error's line without a case", async () => {
+    const result = await run("class Solution:\n    def f(self, x):\n        return (x\n", [["x = 1", "1"]]);
+    expect(result.error_info).toMatchObject({ kind: "syntax", line: 3, case: null });
+  });
+
+  it("keeps each passing case's prints with that case", async () => {
+    const result = await run(
+      `def f(x: int) -> int:
+    print("x is", x)
+    return x`,
+      [["x = 1", "1"], ["x = 2", "2"]],
+    );
+    expect(result.cases?.map((c) => c.stdout)).toEqual(["x is 1\n", "x is 2\n"]);
+  });
 });

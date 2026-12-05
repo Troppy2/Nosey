@@ -93,4 +93,27 @@ describe("editor layout", () => {
     const unfolded = reduceLayout(both, { type: "collapse", id: "bottom" });
     expect(panels(unfolded.root).map((p) => p.collapsed)).toEqual([false, false, false]);
   });
+  it("folds a whole side of a row, never both sides, and reopens it with room (GH #245)", () => {
+    const folded = reduceLayout(initialLayout(), { type: "fold", id: "columns", side: "b", folded: true });
+    expect(panels(folded.root).map((p) => p.collapsed)).toEqual([false, true, true]);
+    // The other side cannot fold while this one is folded.
+    expect(reduceLayout(folded, { type: "fold", id: "columns", side: "a", folded: true })).toBe(folded);
+    // A column split is not a row: nothing to fold.
+    expect(reduceLayout(initialLayout(), { type: "fold", id: "rows", side: "a", folded: true }).root).toEqual(initialLayout().root);
+    const squeezed = reduceLayout(folded, { type: "resize", id: "columns", ratio: 0.88 });
+    const opened = reduceLayout(squeezed, { type: "open", id: "bottom" });
+    expect(panels(opened.root).map((p) => p.collapsed)).toEqual([false, false, false]);
+    expect(opened.root.kind === "split" && opened.root.ratio).toBeCloseTo(0.7);
+    // Opening a side that already has room keeps its size.
+    expect(reduceLayout(folded, { type: "open", id: "code" }).root.kind === "split" && reduceLayout(folded, { type: "open", id: "code" }).root).toMatchObject({ ratio: 0.42 });
+  });
+  it("tucks a too-narrow pane's side and keeps folds across reloads", () => {
+    const tucked = reduceLayout(initialLayout(), { type: "tuck", id: "left" });
+    expect(panels(tucked.root)[0].collapsed).toBe(true);
+    expect(panels(readFixedLayout(JSON.stringify(tucked)).root)[0].collapsed).toBe(true);
+    // A saved layout with both sides folded opens one of them.
+    const both = { ...tucked, root: { ...tucked.root, b: { ...(tucked.root as never as { b: object }).b } } };
+    const all = JSON.parse(JSON.stringify(both).replace(/"collapsed":false/g, '"collapsed":true'));
+    expect(panels(readFixedLayout(JSON.stringify(all)).root).map((p) => p.collapsed)).toEqual([true, false, false]);
+  });
 });

@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { EditorDock } from "./EditorDock";
-import { tabs, type Tab } from "../lib/editorLayout";
+import { initialLayout, reduceLayout, tabs, type Tab } from "../lib/editorLayout";
 
 vi.mock("../lib/useMobileShell", () => ({ useMobileShell: () => false }));
 vi.mock("../lib/api", () => ({ scopeKey: (key: string) => key }));
@@ -15,7 +15,7 @@ it("keeps the visible tab prefix stable when selecting an overflow tab", () => {
   vi.stubGlobal("localStorage", {getItem: () => null, setItem: vi.fn()});
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-    const width = this.classList.contains("lc-dock-strip") ? 270 : this.classList.contains("lc-dock-more") ? 70 : 90;
+    const width = this.classList.contains("lc-dock-panel") ? 600 : this.classList.contains("lc-dock-strip") ? 270 : this.classList.contains("lc-dock-more") ? 70 : 90;
     return {width, height:44, x:0, y:0, top:0, left:0, right:width, bottom:44, toJSON:()=>({})};
   });
   const contents = Object.fromEntries(tabs.map((t) => [t, t + " contents"])) as Record<Tab, string>;
@@ -66,4 +66,18 @@ it("keeps answer tabs in place and presents the unlock reason instead of their c
     expect(screen.getByText(reason)).toBeTruthy();
     expect(screen.queryByText(tab + " contents")).toBeNull();
   }
+});
+
+it("shows a folded pane as a rail and reopens it on the clicked tab (GH #245)", () => {
+  const folded = reduceLayout(initialLayout(), {type:"fold", id:"columns", side:"a", folded:true});
+  vi.stubGlobal("localStorage", {getItem: () => JSON.stringify(folded), setItem: vi.fn()});
+  vi.stubGlobal("ResizeObserver", class {observe() {} disconnect() {}});
+  const contents = Object.fromEntries(tabs.map((tab) => [tab, tab + " contents"])) as Record<Tab,string>;
+  render(<EditorDock toolbar={() => null} contents={contents} locks={{}} />);
+  const rail = screen.getByRole("tablist", {name:"Description panel tabs, folded"});
+  expect(rail.getAttribute("aria-orientation")).toBe("vertical");
+  expect(document.querySelector(".lc-dock-slot--rail")).toBeTruthy();
+  fireEvent.click(screen.getByRole("tab", {name:/Kojo/}));
+  expect(screen.queryByRole("tablist", {name:/folded/})).toBeNull();
+  expect(screen.getByRole("tabpanel", {name:"Kojo"})).toBeTruthy();
 });
