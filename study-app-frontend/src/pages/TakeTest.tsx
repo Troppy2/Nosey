@@ -19,6 +19,7 @@ import {
   exportScratchPadPng,
   isScratchPadEmpty,
   parseScratchPadJson,
+  serializeScratchPad,
   ScratchPadTrigger,
   type PaperStyle,
   type ScratchPadData,
@@ -312,7 +313,7 @@ export default function TakeTest() {
       return {
         question_id: qid,
         user_answer: answers[qid] ?? "",
-        work_strokes: strokes && !isScratchPadEmpty(strokes) ? JSON.stringify(strokes) : undefined,
+        work_strokes: strokes && !isScratchPadEmpty(strokes) ? serializeScratchPad(strokes) : undefined,
       };
     });
   }

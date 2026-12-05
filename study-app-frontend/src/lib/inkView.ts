@@ -1,12 +1,13 @@
-// Pen smoothing and the scratch pad's page geometry, kept free of the DOM so
+// Pen smoothing and the scratch pad's camera geometry, kept free of the DOM so
 // the math that decides where ink lands and how it is drawn can be tested.
 //
 // Three coordinate spaces are in play:
-//   logical: where strokes are stored (fixed paper units, see ScratchPad.tsx)
-//   page:    CSS pixels on the page element, logical * scale
-//   view:    CSS pixels in the scrolling container, page - scroll offset
-// Strokes never change when the view zooms or resizes; only `scale` and the
-// scroll offset do.
+//   world: where strokes are stored (paper units, see ScratchPad.tsx). The
+//          pad is infinite: any value, negative included.
+//   page:  world * scale, the CSS px the canvases draw in
+//   view:  CSS px in the pad's box, (world - camera) * scale
+// Strokes never change when the view pans, zooms or resizes; only the camera
+// does.
 
 // ── Pen smoothing ───────────────────────────────────────────────────────────
 
@@ -74,109 +75,85 @@ export function filterInkBatch(f: InkFilter, samples: Sample[]): [number, number
   );
 }
 
-// ── Page layout ─────────────────────────────────────────────────────────────
+// ── Camera ──────────────────────────────────────────────────────────────────
 
-export type PageLimits = {
-  baseWidth: number; // logical width always on the page
-  inkScale: number; // most CSS px per logical unit at 100%
-  maxWidth: number; // logical width cap
-};
+// The world point at the view's top-left and the CSS px per world unit.
+export type Camera = { x: number; y: number; scale: number };
 
-export type PageLayout = {
-  scale: number; // CSS px per logical unit
-  w: number; // page size, logical units
-  h: number;
-  cssW: number; // page size, CSS px
-  cssH: number;
-};
+export type Box = { minX: number; minY: number; maxX: number; maxY: number };
 
-// The page for a zoom and a view size. At 100% a wide view draws ink at a
-// FIXED inkScale and simply shows more page, so resizing a wide pad never
-// changes the size or place of anything on it. A view narrower than the base
-// page fits the base page to its width instead (phones, the Comfortable pad):
-// there the ink scales with the width, smoothly, like a zoom. The scale is
-// exactly fit * zoom, with no rounding: a rounded page width made the ink
-// size saw up and down a few percent as the pad was resized, and made a
-// committed zoom land at a slightly different size than its preview.
-export function pageLayout(
-  p: { zoom: number; viewW: number; viewH: number; inkRight: number; minHeight: number },
-  limits: PageLimits,
-): PageLayout {
-  const fit = Math.min(limits.inkScale, p.viewW / limits.baseWidth);
-  const scale = fit * p.zoom;
-  // Zoomed in, the page keeps its 100% width and scrolls; zoomed out, it
-  // still fills the view and holds more of the sheet. Ink past the edge (a
-  // drawing from a wider screen) widens the page, it never shrinks the ink.
-  const w = Math.min(limits.maxWidth, Math.max(limits.baseWidth, p.viewW / (fit * Math.min(1, p.zoom)), p.inkRight));
-  // Never shorter than the view, so there is no dead strip under the paper.
-  const h = Math.max(p.minHeight, p.viewH / scale);
-  return { scale, w, h, cssW: w * scale, cssH: h * scale };
+// CSS px per world unit at 100%. A wide pad draws ink at a FIXED inkScale and
+// simply shows more of the world, so resizing it never changes the size of
+// anything; a pad narrower than the base width fits that width instead
+// (phones), so a page written on a laptop still reads at 100% there.
+export function baseScale(viewW: number, baseWidth: number, inkScale: number): number {
+  return Math.max(0.01, Math.min(inkScale, viewW / baseWidth));
 }
 
-// The scroll offset that keeps logical point (lx, ly) at view point (ax, ay),
-// clamped to what the page can actually scroll to. Computing the clamp here,
-// rather than leaving it to the browser, is what lets a zoom preview show
-// exactly where the committed zoom will land.
-export function scrollForAnchor(
-  layout: PageLayout,
+// A view point (CSS px inside the pad's box) as a world point.
+export function toWorld(cam: Camera, vx: number, vy: number): [number, number] {
+  return [cam.x + vx / cam.scale, cam.y + vy / cam.scale];
+}
+
+// The camera at `scale` that shows world point (wx, wy) at view point (ax, ay).
+// Zooming keeps the point under the pointer, the fingers or the view centre.
+export function anchorCamera(scale: number, wx: number, wy: number, ax: number, ay: number): Camera {
+  return { x: wx - ax / scale, y: wy - ay / scale, scale };
+}
+
+// Moved so the page offset (x * scale) is a whole CSS pixel: the canvases sit
+// on whole pixels, and a fractional offset would resample the ink soft.
+export function snapCamera(cam: Camera): Camera {
+  return { ...cam, x: Math.round(cam.x * cam.scale) / cam.scale, y: Math.round(cam.y * cam.scale) / cam.scale };
+}
+
+// The zoom and camera that show all of `bounds`, centred, with `padPx` of
+// room on every side, zoomed no further in than `maxZoom`.
+export function fitCamera(
+  bounds: Box,
   viewW: number,
   viewH: number,
-  lx: number,
-  ly: number,
-  ax: number,
-  ay: number,
-): { left: number; top: number } {
-  return {
-    left: Math.min(Math.max(0, layout.cssW - viewW), Math.max(0, lx * layout.scale - ax)),
-    top: Math.min(Math.max(0, layout.cssH - viewH), Math.max(0, ly * layout.scale - ay)),
-  };
+  base: number,
+  limits: { minZoom: number; maxZoom: number; padPx: number },
+): { zoom: number; cam: Camera } {
+  const bw = Math.max(1, bounds.maxX - bounds.minX);
+  const bh = Math.max(1, bounds.maxY - bounds.minY);
+  const roomW = Math.max(1, viewW - 2 * limits.padPx);
+  const roomH = Math.max(1, viewH - 2 * limits.padPx);
+  const zoom = Math.min(limits.maxZoom, Math.max(limits.minZoom, Math.min(roomW / bw, roomH / bh) / base));
+  const scale = base * zoom;
+  const cx = (bounds.minX + bounds.maxX) / 2;
+  const cy = (bounds.minY + bounds.maxY) / 2;
+  return { zoom, cam: anchorCamera(scale, cx, cy, viewW / 2, viewH / 2) };
 }
 
 // ── Canvas window ───────────────────────────────────────────────────────────
 
 // The part of the page the canvases cover, in page CSS px, and their backing
-// pixels per CSS px. A page that fits the pixel budget at full density gets
-// canvases covering all of it, which scroll with the page for free. A bigger
-// one (zoomed in, or a long page) gets canvases covering the view plus a
-// margin, moved as the view scrolls, so the ink stays sharp at every zoom
-// instead of the whole page dropping to a blurry density.
-export type CanvasWindow = {
-  ox: number;
-  oy: number;
-  w: number;
-  h: number;
-  density: number;
-  windowed: boolean;
-  pageW: number; // page size rounded up to whole CSS px
-  pageH: number;
-};
+// pixels per CSS px: the view plus a margin, so a pan has room to run before
+// the canvases are moved and repainted. Kept under the pixel budget (iOS
+// Safari refuses a canvas over 16.7M) by lowering the density, never by
+// covering less than the view.
+export type CanvasWindow = { ox: number; oy: number; w: number; h: number; density: number };
 
-export function canvasWindow(
-  layout: PageLayout,
+export function viewWindow(
+  cam: Camera,
   viewW: number,
   viewH: number,
-  left: number,
-  top: number,
   dpr: number,
   maxPixels: number,
   margin: number,
 ): CanvasWindow {
-  const pageW = Math.max(1, Math.ceil(layout.cssW));
-  const pageH = Math.max(1, Math.ceil(layout.cssH));
-  if (pageW * pageH * dpr * dpr <= maxPixels) {
-    return { ox: 0, oy: 0, w: pageW, h: pageH, density: dpr, windowed: false, pageW, pageH };
-  }
-  const w = Math.min(pageW, Math.ceil(viewW) + 2 * margin);
-  const h = Math.min(pageH, Math.ceil(viewH) + 2 * margin);
+  const w = Math.max(1, Math.ceil(viewW) + 2 * margin);
+  const h = Math.max(1, Math.ceil(viewH) + 2 * margin);
   // Whole CSS pixels, so the canvas sits on the pixel grid and is not resampled.
-  const ox = Math.round(Math.min(pageW - w, Math.max(0, left - (w - viewW) / 2)));
-  const oy = Math.round(Math.min(pageH - h, Math.max(0, top - (h - viewH) / 2)));
-  return { ox, oy, w, h, density: Math.min(dpr, Math.sqrt(maxPixels / (w * h))), windowed: true, pageW, pageH };
+  const ox = Math.round(cam.x * cam.scale) - margin;
+  const oy = Math.round(cam.y * cam.scale) - margin;
+  return { ox, oy, w, h, density: Math.min(dpr, Math.sqrt(maxPixels / (w * h))) };
 }
 
-// True when the view has scrolled within `slack` CSS px of a window edge that
-// is not also the page edge, so the window should be moved before the view
-// runs off it.
+// True when the view (page px at the window's scale) has come within `slack`
+// CSS px of a window edge, or past it, so the window should be moved first.
 export function windowNeedsMove(
   win: CanvasWindow,
   viewW: number,
@@ -185,11 +162,52 @@ export function windowNeedsMove(
   top: number,
   slack: number,
 ): boolean {
-  if (!win.windowed) return false;
   return (
-    (win.ox > 0 && left - win.ox < slack) ||
-    (win.ox + win.w < win.pageW && win.ox + win.w - (left + viewW) < slack) ||
-    (win.oy > 0 && top - win.oy < slack) ||
-    (win.oy + win.h < win.pageH && win.oy + win.h - (top + viewH) < slack)
+    left - win.ox < slack ||
+    win.ox + win.w - (left + viewW) < slack ||
+    top - win.oy < slack ||
+    win.oy + win.h - (top + viewH) < slack
   );
+}
+
+// ── Culling ─────────────────────────────────────────────────────────────────
+
+// Each stroke's box, computed once: strokes are never mutated (every edit
+// makes a new object), so the object is a safe key. At the pad's stroke cap
+// (1500) a linear test of cached boxes takes microseconds; the cost worth
+// cutting is drawing strokes nobody can see.
+const boxCache = new WeakMap<object, Box>();
+
+export function strokeBox(stroke: { points: number[] }): Box | null {
+  const cached = boxCache.get(stroke);
+  if (cached) return cached;
+  const p = stroke.points;
+  if (p.length < 2) return null;
+  let minX = p[0];
+  let minY = p[1];
+  let maxX = p[0];
+  let maxY = p[1];
+  for (let i = 2; i < p.length; i += 2) {
+    if (p[i] < minX) minX = p[i];
+    else if (p[i] > maxX) maxX = p[i];
+    if (p[i + 1] < minY) minY = p[i + 1];
+    else if (p[i + 1] > maxY) maxY = p[i + 1];
+  }
+  const box = { minX, minY, maxX, maxY };
+  boxCache.set(stroke, box);
+  return box;
+}
+
+// The strokes whose box meets `rect` (world units), in their original order
+// so highlights still go under ink. With `minPx`, a stroke smaller than that
+// on screen at `scale` is skipped too: zoomed far out, a dot is invisible.
+export function visibleStrokes<T extends { points: number[] }>(list: T[], rect: Box, scale = 1, minPx = 0): T[] {
+  const out: T[] = [];
+  for (const stroke of list) {
+    const b = strokeBox(stroke);
+    if (!b || b.maxX < rect.minX || b.minX > rect.maxX || b.maxY < rect.minY || b.minY > rect.maxY) continue;
+    if (minPx > 0 && (b.maxX - b.minX) * scale < minPx && (b.maxY - b.minY) * scale < minPx) continue;
+    out.push(stroke);
+  }
+  return out;
 }

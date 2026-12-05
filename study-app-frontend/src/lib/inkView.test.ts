@@ -1,16 +1,18 @@
 import { describe, expect, it } from "vitest";
 import {
-  canvasWindow,
+  anchorCamera,
+  baseScale,
   createInkFilter,
   filterInk,
   filterInkBatch,
-  pageLayout,
-  scrollForAnchor,
+  fitCamera,
+  snapCamera,
+  strokeBox,
+  toWorld,
+  viewWindow,
+  visibleStrokes,
   windowNeedsMove,
-  type PageLimits,
 } from "./inkView";
-
-const LIMITS: PageLimits = { baseWidth: 1000, inkScale: 0.75, maxWidth: 5000 };
 
 // Deterministic noise, so a failure reproduces.
 function rng(seed: number) {
@@ -81,97 +83,88 @@ describe("pen smoothing", () => {
   });
 });
 
-describe("page layout", () => {
-  const at = (zoom: number, viewW: number, extra: { inkRight?: number; viewH?: number } = {}) =>
-    pageLayout({ zoom, viewW, viewH: extra.viewH ?? 500, inkRight: extra.inkRight ?? 0, minHeight: 700 }, LIMITS);
-
-  it("keeps the ink scale fixed while a wide pad is resized", () => {
-    for (const viewW of [760, 801, 937.5, 1200, 1999]) expect(at(1, viewW).scale).toBe(0.75);
+describe("camera", () => {
+  it("keeps the ink scale fixed on a wide pad and fits a narrow one", () => {
+    for (const viewW of [760, 937.5, 1999]) expect(baseScale(viewW, 1000, 0.75)).toBe(0.75);
+    expect(baseScale(600, 1000, 0.75)).toBeCloseTo(0.6);
   });
 
-  it("fits the base page to a narrow pad", () => {
-    const layout = at(1, 600);
-    expect(layout.scale).toBeCloseTo(0.6);
-    expect(layout.w).toBe(1000);
-    expect(layout.cssW).toBeCloseTo(600);
+  it("maps a view point to the world, negative coordinates included", () => {
+    const cam = { x: -500, y: -200, scale: 2 };
+    expect(toWorld(cam, 0, 0)).toEqual([-500, -200]);
+    expect(toWorld(cam, 100, 50)).toEqual([-450, -175]);
   });
 
-  it("scales by exactly the zoom, with no rounding", () => {
-    expect(at(2, 900).scale).toBeCloseTo(1.5, 10);
-    expect(at(1.25 * 1.25, 900).scale).toBeCloseTo(0.75 * 1.5625, 10);
-    expect(at(0.8, 600).scale).toBeCloseTo(0.6 * 0.8, 10);
+  it("keeps the anchored world point under the anchor at any zoom", () => {
+    for (const scale of [0.075, 0.75, 6]) {
+      const cam = anchorCamera(scale, 400, -300, 450, 250);
+      const [wx, wy] = toWorld(cam, 450, 250);
+      expect(wx).toBeCloseTo(400, 8);
+      expect(wy).toBeCloseTo(-300, 8);
+    }
   });
 
-  it("zoomed out, still fills the view and holds more of the sheet", () => {
-    const layout = at(0.5, 900);
-    expect(layout.cssW).toBeCloseTo(900);
-    expect(layout.w).toBeCloseTo(2400);
+  it("snaps the page offset to whole pixels", () => {
+    const cam = snapCamera({ x: 10.37, y: -3.71, scale: 0.75 });
+    expect(Number.isInteger(Math.round(cam.x * 0.75 * 1e9) / 1e9)).toBe(true);
+    expect(Number.isInteger(Math.round(cam.y * 0.75 * 1e9) / 1e9)).toBe(true);
   });
 
-  it("zoomed in, keeps the 100% page width and scrolls", () => {
-    expect(at(2, 900).w).toBeCloseTo(at(1, 900).w);
-  });
-
-  it("widens the page for ink past the edge instead of shrinking the ink", () => {
-    const layout = at(1, 900, { inkRight: 2000 });
-    expect(layout.scale).toBe(0.75);
-    expect(layout.w).toBe(2000);
-  });
-
-  it("is never shorter than the view", () => {
-    expect(at(0.5, 900, { viewH: 800 }).cssH).toBeGreaterThanOrEqual(800);
-  });
-});
-
-describe("zoom anchoring", () => {
-  it("keeps the anchored page point under the anchor", () => {
-    const layout = pageLayout({ zoom: 2, viewW: 900, viewH: 500, inkRight: 0, minHeight: 700 }, LIMITS);
-    const { left, top } = scrollForAnchor(layout, 900, 500, 400, 300, 450, 250);
-    expect(400 * layout.scale - left).toBeCloseTo(450);
-    expect(300 * layout.scale - top).toBeCloseTo(250);
-  });
-
-  it("clamps to what the page can scroll to", () => {
-    const layout = pageLayout({ zoom: 1, viewW: 900, viewH: 500, inkRight: 0, minHeight: 700 }, LIMITS);
-    expect(scrollForAnchor(layout, 900, 500, 10, 10, 450, 250)).toEqual({ left: 0, top: 0 });
-    const far = scrollForAnchor(layout, 900, 500, 1e6, 1e6, 0, 0);
-    expect(far.left).toBeCloseTo(layout.cssW - 900);
-    expect(far.top).toBeCloseTo(layout.cssH - 500);
+  it("fits ink centred, capped at 100%", () => {
+    const limits = { minZoom: 0.1, maxZoom: 1, padPx: 40 };
+    const small = fitCamera({ minX: 0, minY: 0, maxX: 100, maxY: 50 }, 1000, 700, 0.75, limits);
+    expect(small.zoom).toBe(1);
+    const far = fitCamera({ minX: -4000, minY: 0, maxX: 4000, maxY: 2000 }, 1000, 700, 0.75, limits);
+    expect(far.zoom).toBeCloseTo(920 / 8000 / 0.75, 8);
+    const [cx, cy] = toWorld(far.cam, 500, 350);
+    expect(cx).toBeCloseTo(0, 6);
+    expect(cy).toBeCloseTo(1000, 6);
   });
 });
 
 describe("canvas window", () => {
   const MAX = 16_000_000;
 
-  it("covers the whole page at full density when it fits", () => {
-    const layout = pageLayout({ zoom: 1, viewW: 1000, viewH: 700, inkRight: 0, minHeight: 700 }, LIMITS);
-    const win = canvasWindow(layout, 1000, 700, 0, 0, 2, MAX, 256);
-    expect(win.windowed).toBe(false);
+  it("covers the view and a margin, anywhere in the world", () => {
+    const cam = { x: -2000, y: 900, scale: 0.75 };
+    const win = viewWindow(cam, 1000, 700, 2, MAX, 256);
+    const left = cam.x * cam.scale;
+    const top = cam.y * cam.scale;
     expect(win.density).toBe(2);
-    expect(win.w).toBe(Math.ceil(layout.cssW));
-  });
-
-  it("covers the view at full density on a page too big for that", () => {
-    const layout = pageLayout({ zoom: 3, viewW: 1000, viewH: 700, inkRight: 0, minHeight: 4200 }, LIMITS);
-    const left = 1200;
-    const top = 3000;
-    const win = canvasWindow(layout, 1000, 700, left, top, 2, MAX, 256);
-    expect(win.windowed).toBe(true);
-    expect(win.density).toBe(2);
-    expect(win.w * win.h * win.density ** 2).toBeLessThanOrEqual(MAX);
+    expect(win.w * win.h * win.density ** 2).toBeLessThanOrEqual(MAX * 1.0001);
     expect(win.ox).toBeLessThanOrEqual(left);
     expect(win.ox + win.w).toBeGreaterThanOrEqual(left + 1000);
     expect(win.oy).toBeLessThanOrEqual(top);
     expect(win.oy + win.h).toBeGreaterThanOrEqual(top + 700);
     expect(windowNeedsMove(win, 1000, 700, left, top, 128)).toBe(false);
     expect(windowNeedsMove(win, 1000, 700, left, top + 200, 128)).toBe(true);
+    expect(windowNeedsMove(win, 1000, 700, left - 200, top, 128)).toBe(true);
   });
 
-  it("never moves a window that already reaches the page edge", () => {
-    const layout = pageLayout({ zoom: 3, viewW: 1000, viewH: 700, inkRight: 0, minHeight: 4200 }, LIMITS);
-    const win = canvasWindow(layout, 1000, 700, 0, 0, 2, MAX, 256);
-    expect(win.ox).toBe(0);
-    expect(win.oy).toBe(0);
-    expect(windowNeedsMove(win, 1000, 700, 0, 0, 128)).toBe(false);
+  it("lowers the density rather than covering less than the view", () => {
+    const win = viewWindow({ x: 0, y: 0, scale: 1 }, 3000, 2000, 3, MAX, 256);
+    expect(win.w).toBe(3512);
+    expect(win.w * win.h * win.density ** 2).toBeLessThanOrEqual(MAX * 1.0001);
+  });
+});
+
+describe("culling", () => {
+  const a = { points: [0, 0, 10, 10] };
+  const b = { points: [500, 500, 520, 530] };
+  const dot = { points: [100, 100, 100.1, 100] };
+
+  it("keeps only strokes that meet the view, in order", () => {
+    expect(visibleStrokes([a, b, dot], { minX: -5, minY: -5, maxX: 200, maxY: 200 })).toEqual([a, dot]);
+    expect(visibleStrokes([b, a], { minX: 0, minY: 0, maxX: 600, maxY: 600 })).toEqual([b, a]);
+  });
+
+  it("drops strokes too small to see when zoomed far out", () => {
+    expect(visibleStrokes([a, dot], { minX: -5, minY: -5, maxX: 200, maxY: 200 }, 0.04, 0.5)).toEqual([]);
+    expect(visibleStrokes([a, dot], { minX: -5, minY: -5, maxX: 200, maxY: 200 }, 0.1, 0.5)).toEqual([a]);
+  });
+
+  it("caches a stroke's box", () => {
+    expect(strokeBox(b)).toBe(strokeBox(b));
+    expect(strokeBox(b)).toEqual({ minX: 500, minY: 500, maxX: 520, maxY: 530 });
   });
 });
