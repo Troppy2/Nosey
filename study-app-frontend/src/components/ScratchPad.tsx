@@ -36,6 +36,7 @@ import {
 } from "../lib/textToInk";
 import { MarkdownContent } from "./MarkdownContent";
 import { PracticeTypePanel } from "./PracticeTypePanel";
+import "../styles/components/scratchpad-question.css";
 
 // ── Stroke data model ───────────────────────────────────────────────────────
 // Strokes live in a FIXED LOGICAL PAPER SPACE (not CSS pixels, not device

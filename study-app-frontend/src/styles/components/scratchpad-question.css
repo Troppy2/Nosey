@@ -1,0 +1,16 @@
+/* The question at the top of the scratch pad shows in full. A two-line clamp
+   per paragraph (legacy/19, .scratchpad-question-text .kojo-md-p) cut a long
+   stem off mid-sentence with an ellipsis, hiding the numbers the student
+   needed. The box itself still stops at 40vh and scrolls, so a long question
+   never pushes the drawing area away. Three classes, so this wins over the
+   legacy rule whatever the load order. */
+.scratchpad-header-main .scratchpad-question-text .kojo-md-p {
+  display: block;
+  overflow: visible;
+  -webkit-line-clamp: unset;
+  line-clamp: none;
+}
+
+.scratchpad-header-main .scratchpad-question-text .kojo-md-p + .kojo-md-p {
+  margin-top: var(--space-1);
+}
