@@ -5055,7 +5055,9 @@ export default function LeetCodeMode() {
           : null
         : trail.kind === "step"
           ? scopeKey(`nosey_pt_clock_seen_s${trail.stepId}`)
-          : null;
+          : trail.kind === "redo"
+            ? scopeKey(`nosey_pt_clock_seen_r${trail.ids[trailRedoIndex]}`)
+            : null;
   const trailAway = useAwayGaps(trailClockKey, trailStartedAt, (awayMs) => {
     setTrailStartedAt((started) => (started == null ? started : started + awayMs));
     if (trail?.kind === "fight" && fight) addRoundAway(fight.id, fight.round_index, awayMs);

@@ -3234,6 +3234,13 @@ export async function pickTrailGate(
   });
 }
 
+/** The server refuses solve times over a day (422). A clock that ran on while the user was
+ *  away must never block the submit, so every reported time is kept in range. */
+const MAX_SOLVE_SECONDS = 24 * 60 * 60;
+export function solveSeconds(seconds: number): number {
+  return Number.isFinite(seconds) ? Math.min(MAX_SOLVE_SECONDS, Math.max(0, Math.round(seconds))) : 0;
+}
+
 /** The editor (gate context) reports the solve; stored only, never blocks the gate. */
 export async function postTrailGateSolve(
   attemptId: number,
@@ -3241,7 +3248,7 @@ export async function postTrailGateSolve(
 ): Promise<import("./types").PTGateSolveResponse> {
   return request<import("./types").PTGateSolveResponse>(`/pattern-trails/gates/attempts/${attemptId}/solve`, {
     method: "POST",
-    body: JSON.stringify(body),
+    body: JSON.stringify({ ...body, seconds: solveSeconds(body.seconds) }),
   });
 }
 
@@ -3252,7 +3259,7 @@ export async function postTrailStepResult(
 ): Promise<import("./types").PTStepResult> {
   return request<import("./types").PTStepResult>(`/pattern-trails/steps/${stepId}/result`, {
     method: "POST",
-    body: JSON.stringify({ ...body, tz_offset_minutes: new Date().getTimezoneOffset() }),
+    body: JSON.stringify({ ...body, seconds: solveSeconds(body.seconds), tz_offset_minutes: new Date().getTimezoneOffset() }),
   });
 }
 
@@ -3271,7 +3278,10 @@ export async function postTrailRedoResult(
   redoId: number,
   body: { accepted: boolean; seconds: number },
 ): Promise<{ passed: boolean; retired: boolean; redo: import("./types").PTRedo | null }> {
-  return request(`/pattern-trails/redos/${redoId}/result`, { method: "POST", body: JSON.stringify(body) });
+  return request(`/pattern-trails/redos/${redoId}/result`, {
+    method: "POST",
+    body: JSON.stringify({ ...body, seconds: solveSeconds(body.seconds) }),
+  });
 }
 
 // ── Pattern Trails fights (RPG). One call per action; the server owns the rules. ──
@@ -3292,7 +3302,7 @@ export async function submitTrailFight(
 ): Promise<import("./types").PTFightSubmitResult> {
   return request<import("./types").PTFightSubmitResult>(`/pattern-trails/fights/${fightId}/submit`, {
     method: "POST",
-    body: JSON.stringify({ ...body, tz_offset_minutes: new Date().getTimezoneOffset() }),
+    body: JSON.stringify({ ...body, seconds: solveSeconds(body.seconds), tz_offset_minutes: new Date().getTimezoneOffset() }),
   });
 }
 
