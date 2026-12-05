@@ -35,6 +35,7 @@ from src.models.test import Test
 from src.models.folder import Folder
 from src.services.mcp_tool_base import McpContext, McpTool, ToolArgs, ToolInputError, owned_folder
 from src.services.mcp_tools import TOOLS as MCP_TOOLS
+from src.services.reasoning_models import TEXT_TOOL_PROTOCOL, strip_tool_namespace
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -349,7 +350,7 @@ def build_tools_block() -> str:
             lines.append(f"- {name}: {_first_sentence(tool.description)} args={_schema_text(tool)}")
     return (
         "TOOLS: you can read and act on the student's Nosey account.\n"
-        "To call a tool, start your answer with ONLY this, nothing before it:\n"
+        f"{TEXT_TOOL_PROTOCOL}\n"
         '<tool>{"name": "tool_name", "args": {...}}</tool>\n'
         f"You may put up to {MAX_CALLS_PER_ROUND} <tool> blocks in a row. After READ tools you get a "
         "TOOL RESULTS section and answer again. Use list_folders first when you need ids; never guess ids.\n"
@@ -402,6 +403,8 @@ def parse_call(raw: str) -> ToolCall:
         data = None
     if not isinstance(data, dict) or not isinstance(data.get("name"), str):
         return ToolCall("?", {}, "Invalid tool call: send JSON like {\"name\": ..., \"args\": {...}}.")
+    # Native-tool models (gpt-oss) prefix names with a namespace: "tool.list_folders".
+    data["name"] = strip_tool_namespace(data["name"])
     args = data.get("args") or {}
     if not isinstance(args, dict):
         return ToolCall(data["name"], {}, "args must be a JSON object.")

@@ -96,7 +96,11 @@ def patched(monkeypatch):
         return 'Delete test "Mid"?', []
 
     import src.database as db
+    from src.config import settings
 
+    # The fake answers as "groq"; pin a marker-format chat model so these tests
+    # exercise the <<<REASONING>>> protocol, not the native-reasoner passthrough.
+    monkeypatch.setattr(settings, "groq_chat_model", "llama-3.3-70b-versatile")
     monkeypatch.setattr(kt, "run_isolated", fake_run)
     monkeypatch.setattr(kt, "describe", fake_describe)
     monkeypatch.setattr(db, "async_session_maker", lambda: _NullSession())
@@ -127,6 +131,18 @@ async def test_read_then_answer_pins_provider(patched):
     assert [e for e in events if e["type"] == "actions"][0]["buttons"][0]["to"] == "/folders/1"
 
 
+async def test_a_repeated_read_is_not_rerun_and_the_next_round_answers(patched):
+    # Nemotron re-called list_folders every round with the result already in the prompt.
+    events, answer, llm = await _run([
+        '<tool>{"name":"list_folders","args":{}}</tool>',
+        '<tool>{"name":"list_folders","args":{}}</tool>',
+        "You have Bio.",
+    ])
+    assert answer == "You have Bio."
+    assert len([e for e in events if e["type"] == "tool" and e["status"] == "done"]) == 1
+    assert "Tools are not available" in llm.prompts[2]
+
+
 async def test_delete_becomes_card_not_run(patched):
     events, answer, _ = await _run(['<tool>{"name":"delete_test","args":{"test_id":3}}</tool> Deleting it.'])
     card = [e for e in events if e["type"] == "card"][0]["card"]
@@ -142,7 +158,10 @@ async def test_later_round_failure_answers_with_results(patched):
 
 
 async def test_round_cap(patched):
-    _, answer, llm = await _run(['<tool>{"name":"list_folders","args":{}}</tool>'] * kt.MAX_ROUNDS)
+    # Different reads each round (a repeated read ends the loop early on its own).
+    _, answer, llm = await _run([
+        f'<tool>{{"name":"list_tests","args":{{"folder_id":{i}}}}}</tool>' for i in range(kt.MAX_ROUNDS)
+    ])
     assert len(llm.prompts) == kt.MAX_ROUNDS
     assert answer
 

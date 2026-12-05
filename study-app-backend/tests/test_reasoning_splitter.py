@@ -223,8 +223,9 @@ async def test_rejected_stream_closes_provider_before_returning_error(monkeypatc
             closed.append(True)
 
     svc = LLMService()
-    monkeypatch.setattr(svc, '_stream_text_kojo_nvidia', leaf)
+    # A marker-format provider: native reasoners (NVIDIA) stream straight through.
+    monkeypatch.setattr(svc, '_stream_text_kojo_anthropic', leaf)
     with pytest.raises(LLMException, match='Kojo got tangled up'):
-        async for _ in _stream_answer(svc, 'P', 'nvidia', True, [], show_reasoning=False):
+        async for _ in _stream_answer(svc, 'P', 'claude', True, [], show_reasoning=False):
             pytest.fail('Malformed preamble must not be sent')
     assert closed == [True]
