@@ -60,7 +60,8 @@
 .lc-docked .lc-dock-more.is-active { color: var(--ink); background: var(--green-lightest); font-weight: 600; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--green-dark) 18%, transparent); }
 .lc-docked .lc-dock-tab[aria-selected="true"] > svg,
 .lc-docked .lc-dock-more.is-active > svg { color: var(--green-dark); }
-.lc-docked .lc-dock-more { width: 80px; flex: 0 0 80px; }
+/* Sized like its longest possible label (EditorDock measures that), so the selected tab never shows cut off. */
+.lc-docked .lc-dock-more { width: auto; flex: none; }
 .lc-docked .lc-dock-more > span { min-width: 0; }
 .lc-docked .lc-dock-more > svg { flex: none; }
 .lc-docked .lc-dock-head .button { min-width: 36px; min-height: 40px; height: 40px; }
@@ -106,11 +107,11 @@
 .lc-editor-notes { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 /* Notes: a formatting bar like LeetCode's, in Nosey's sage. Glyph buttons on the
    left, save status and a Write / Preview switch on the right. */
-.lc-notes-toolbar { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; padding: var(--space-1) var(--space-2); border-bottom: 1px solid var(--gray-200); background: var(--white); }
+.lc-notes-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); min-height: 44px; padding: var(--space-1) var(--space-2); border-bottom: 1px solid var(--gray-200); background: var(--white); }
 .lc-notes-format { display: flex; flex-wrap: wrap; align-items: center; min-width: 0; }
 .lc-notes-format-group { display: flex; align-items: center; gap: 2px; }
 .lc-notes-format-group + .lc-notes-format-group { margin-left: var(--space-1); padding-left: var(--space-1); border-left: 1px solid var(--gray-200); }
-.lc-notes-fmt { display: grid; place-items: center; min-width: 30px; height: 30px; padding: 0 var(--space-1); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--muted); font: 600 var(--text-sm) / 1 var(--font-sans); cursor: pointer; transition: background var(--transition-fast), color var(--transition-fast); }
+.lc-notes-fmt { display: grid; place-items: center; white-space: nowrap; min-width: 30px; height: 30px; padding: 0 var(--space-1); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--muted); font: 600 var(--text-sm) / 1 var(--font-sans); cursor: pointer; transition: background var(--transition-fast), color var(--transition-fast); }
 .lc-notes-fmt:hover:enabled { background: var(--green-lightest); color: var(--ink); }
 .lc-notes-fmt:active:enabled { background: var(--green-light); }
 .lc-notes-fmt:disabled { opacity: 0.4; cursor: default; }
@@ -250,7 +251,7 @@
 .lc-case-fields textarea:read-only { resize: none; }
 /* Keep visible focus inside clipped strips without sacrificing the whole ring. */
 .lc-docked :is(button, a, input, textarea, [tabindex]):focus-visible { outline: 2px solid var(--accent-positive-strong); outline-offset: -3px; }
-.lc-docked .lc-dock-strip { gap: 0; padding: 0 var(--space-1); }
+.lc-docked .lc-dock-strip { gap: var(--space-1); padding: 0 var(--space-2); }
 .lc-docked .lc-dock-tab:active { background: var(--green-light); }
 .lc-docked .lc-kojo-close { min-width: 44px; min-height: 44px; }
 body:has(.lc-docked) .toast-host { top: auto; bottom: max(16px, env(safe-area-inset-bottom)); right: 16px; max-height: 35dvh; overflow-y: auto; }
@@ -499,4 +500,23 @@ body:has(.lc-docked) .toast-close { min-width: 44px; min-height: 44px; }
 /* Narrow desktop: the rule moves to the tooltip so the pill stays on one line. */
 @media (max-width: 1280px) {
   .lc-docked .lc-dock-tools > .lc-pass-banner .lc-pass-banner-rule { display: none; }
+}
+
+/* Run errors, LeetCode style: the error, the user's line (jumps to it), the case that
+   was running and what it printed. */
+.lc-run-error { display: grid; gap: var(--space-3); margin-top: var(--space-3); }
+.lc-run-error-box { display: grid; gap: var(--space-2); padding: var(--space-3); border-radius: var(--radius-md); background: var(--accent-danger-tint); color: var(--accent-danger-strong); }
+.lc-docked .lc-runner-result pre.lc-run-error-message { margin: 0; padding: 0; background: transparent; color: inherit; font: 600 var(--text-sm)/1.5 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.lc-run-error-where { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; font-size: var(--text-sm); }
+.lc-run-error-where > code { min-width: 0; color: var(--ink); font: var(--text-sm)/1.5 var(--font-mono); overflow-wrap: anywhere; }
+.lc-docked .lc-run-error-line { min-height: 28px; padding: 0 var(--space-2); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--accent-danger) 14%, var(--white)); color: var(--accent-danger-strong); font: 600 var(--text-xs) var(--font-sans); }
+.lc-docked button.lc-run-error-line:hover { background: color-mix(in srgb, var(--accent-danger) 22%, var(--white)); color: var(--accent-danger-strong); }
+span.lc-run-error-line { display: inline-flex; align-items: center; }
+.lc-run-error-hint { margin: 0; color: var(--ink); font-size: var(--text-sm); line-height: 1.5; }
+:is(.lc-run-error, .lc-result-detail) > :is(.lc-result-input, .lc-result-stdout) > span { display: block; margin-bottom: var(--space-1); color: var(--muted); font-size: var(--text-xs); font-weight: 600; }
+.lc-docked .lc-run-error pre,
+.lc-docked .lc-result-detail .lc-result-stdout pre { margin: 0; padding: var(--space-2) var(--space-3); border: 0; border-radius: var(--radius-md); background: color-mix(in srgb, var(--green-dark) 8%, var(--white)); color: var(--ink); font: var(--text-sm)/1.5 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.lc-docked .lc-result-stdout pre { max-height: 220px; overflow: auto; }
+@media (max-width: 760px), (hover: none) and (pointer: coarse) and (max-device-width: 1100px) {
+  .lc-docked .lc-run-error-line { min-height: 44px; }
 }

@@ -4,12 +4,14 @@ import { CodingLock } from "./Tab";
 import { DescriptionIcon, SolutionsIcon, ChatIcon, NotebookIcon, HistoryIcon, CodeIcon, TestcaseIcon, TerminalIcon, ComplexityIcon, ChevronDownIcon } from "../icons";
 import { scopeKey } from "../lib/api";
 import { useMobileShell } from "../lib/useMobileShell";
-import { initialLayout, panels, readFixedLayout, reduceLayout, tabs, type Action, type Tab, type Panel, type Node } from "../lib/editorLayout";
+import { initialLayout, isFolded, panels, readFixedLayout, reduceLayout, tabs, type Action, type Tab, type Panel, type Node } from "../lib/editorLayout";
 import "../styles/components/editor-dock.css";
 const icons = { Description: DescriptionIcon, Solutions: SolutionsIcon, Kojo: ChatIcon, Notes: NotebookIcon, Submissions: HistoryIcon, Code: CodeIcon, Testcase: TestcaseIcon, "Test result": TerminalIcon, Complexity: ComplexityIcon };
 const phoneTabs: Tab[] = ["Description", "Code", "Testcase", "Test result", "Solutions", "Kojo", "Notes", "Submissions", "Complexity"];
 function panelName(panel: Panel) { return panel.tabs[0] + " panel"; }
 const tabName = (tab: Tab) => (tab === "Testcase" ? "Test cases" : tab);
+/** More shows the selected tab's name when it is hidden, so reserve room for the longest. */
+const longestLabel = (items: Tab[]) => ["More", ...items.map(tabName)].reduce((a, b) => (b.length > a.length ? b : a));
 type MenuItem = {
   key: string;
   label: ReactNode;
@@ -113,14 +115,85 @@ function useOutsideClose(open: boolean, box: React.RefObject<HTMLElement>, close
 }
 type Contents = Record<Tab, ReactNode>;
 type Locks = Partial<Record<Tab, string>>;
-function DockPanel({ panel, locks, select, attach, reorder, mobile }: {
+/** Below this width a pane's tabs and content stop being readable, so it shows a rail. */
+const RAIL_AT = 200;
+/** Dragging a divider this close to the edge folds that side to its rail, so a pane
+    never sits squeezed between readable and folded. */
+const FOLD_SNAP = RAIL_AT;
+/** A folded side unfolds only past this, so the reopened pane is clearly wider than RAIL_AT. */
+const UNFOLD_AT = RAIL_AT + 48;
+/** A rail of stacked tab buttons with vertical labels, LeetCode style. A click opens the
+    pane again on that tab. */
+function DockRail({ panel, locks, onOpen }: { panel: Pick<Panel, "tabs" | "active">; locks: Locks; onOpen: (tab: Tab) => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [compact, setCompact] = useState(false);
+  // Too short for the vertical labels (a stacked pane): icons only, names stay as tooltips.
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    const check = () => {
+      const full = element.dataset.full ? Number(element.dataset.full) : element.scrollHeight;
+      if (!element.classList.contains("is-compact")) element.dataset.full = String(element.scrollHeight);
+      setCompact(full > element.clientHeight + 1);
+    };
+    const observer = new ResizeObserver(check);
+    observer.observe(element);
+    check();
+    return () => observer.disconnect();
+  }, [panel.tabs]);
+  return <div ref={ref} className={"lc-dock-rail" + (compact ? " is-compact" : "")} role="tablist" aria-orientation="vertical" aria-label={panel.tabs[0] + " panel tabs, folded"}>
+    {panel.tabs.map((tab, index) => {
+      const Icon = icons[tab];
+      return <button key={tab} type="button" role="tab" id={"lc-tab-" + tab.replace(/ /g, "-")} aria-selected={tab === panel.active} tabIndex={tab === panel.active ? 0 : -1}
+        className="lc-dock-rail-tab" title={locks[tab] ?? "Open " + tabName(tab)} onClick={() => onOpen(tab)}
+        onKeyDown={(event) => {
+          const offsets: Record<string, number> = {ArrowDown:index + 1, ArrowUp:index - 1, Home:0, End:panel.tabs.length - 1};
+          if (!(event.key in offsets)) return;
+          event.preventDefault();
+          const next = panel.tabs[(offsets[event.key] + panel.tabs.length) % panel.tabs.length];
+          (event.currentTarget.parentElement?.children[panel.tabs.indexOf(next)] as HTMLElement | undefined)?.focus();
+        }}>
+        <Icon size={16} /><span>{tabName(tab)}</span>
+        {locks[tab] ? <CodingLock size={12} aria-label="Locked" /> : null}
+      </button>;
+    })}
+  </div>;
+}
+function DockPanel({ panel, locks, select, attach, reorder, mobile, onOpen, onNarrow }: {
   panel: Panel;
   locks: Locks;
   select: (tab: Tab) => void;
   attach: (tab: Tab, element: HTMLDivElement | null) => void;
   reorder: (tab: Tab, before?: Tab) => void;
   mobile: boolean;
+  /** Unfold the pane (and give it room) on this tab. */
+  onOpen: (tab: Tab) => void;
+  /** The pane is too narrow to read: fold its side of the row. */
+  onNarrow: () => void;
 }) {
+  const section = useRef<HTMLElement>(null);
+  const [paneWidth, setPaneWidth] = useState(Infinity);
+  // The pane's own width decides, not the window's: a narrow pane next to a wide one rails too.
+  useLayoutEffect(() => {
+    const element = section.current;
+    if (!element || mobile) return;
+    const observer = new ResizeObserver(() => setPaneWidth(element.getBoundingClientRect().width));
+    observer.observe(element);
+    setPaneWidth(element.getBoundingClientRect().width);
+    return () => observer.disconnect();
+  }, [mobile]);
+  // 0 means not measured (hidden, or no layout engine), never "narrow".
+  const narrow = paneWidth > 0 && paneWidth < RAIL_AT;
+  const rail = !mobile && (panel.collapsed || narrow);
+  // A rail in a wide box wastes the room: a pane left too narrow (a saved size, a smaller
+  // window, arrow keys) folds, so its slot shrinks to the rail.
+  useEffect(() => {
+    if (mobile || panel.collapsed || !narrow) return;
+    // Measure again: just after unfolding, paneWidth still holds the rail's width.
+    const now = section.current?.getBoundingClientRect().width ?? paneWidth;
+    if (now > 0 && now < RAIL_AT) onNarrow();
+    else setPaneWidth(now);
+  }, [mobile, panel.collapsed, paneWidth]); // eslint-disable-line react-hooks/exhaustive-deps
   const header = useRef<HTMLElement>(null);
   const strip = useRef<HTMLDivElement>(null);
   const measure = useRef<HTMLDivElement>(null);
@@ -130,10 +203,12 @@ function DockPanel({ panel, locks, select, attach, reorder, mobile }: {
   const [open, setOpen] = useState(false);
   const [width, setWidth] = useState(0);
   const [sizes, setSizes] = useState<number[]>([]);
+  const [gap, setGap] = useState(0);
   useOutsideClose(open, header, () => setOpen(false));
   useLayoutEffect(() => {
     const update = () => {
       setWidth(strip.current?.getBoundingClientRect().width ?? 0);
+      setGap(strip.current ? parseFloat(getComputedStyle(strip.current).columnGap) || 0 : 0);
       setSizes(Array.from(measure.current?.children ?? []).map((element) => element.getBoundingClientRect().width));
     };
     const observer = new ResizeObserver(update);
@@ -143,14 +218,16 @@ function DockPanel({ panel, locks, select, attach, reorder, mobile }: {
     for (const tab of Array.from(measure.current?.children ?? [])) observer.observe(tab);
     update();
     return () => observer.disconnect();
-  }, [panel.tabs, locks]);
-  const total = sizes.slice(0, panel.tabs.length).reduce((sum, size) => sum + size, 0);
+  }, [panel.tabs, locks, rail]);
+  // Each tab after the first also takes the strip's gap.
+  const total = sizes.slice(0, panel.tabs.length).reduce((sum, size, index) => sum + size + (index ? gap : 0), 0);
   let room = width - (total > width - 4 ? sizes[panel.tabs.length] ?? 80 : 0) - 4;
   const visible: Tab[] = [];
   for (const [index, tab] of panel.tabs.entries()) {
-    if (width && (sizes[index] ?? 0) > room) break;
+    const need = (sizes[index] ?? 0) + (index ? gap : 0);
+    if (width && need > room) break;
     visible.push(tab);
-    room -= sizes[index] ?? 0;
+    room -= need;
   }
   const hidden = panel.tabs.filter((tab) => !visible.includes(tab));
   function choose(tab: Tab, focus = false) {
@@ -171,11 +248,14 @@ function DockPanel({ panel, locks, select, attach, reorder, mobile }: {
     requestAnimationFrame(() => (document.getElementById("lc-tab-" + tab.replace(/ /g, "-")) ?? more.current)?.focus());
     return true;
   }
-  return <section className="lc-dock-panel" aria-label={panelName(panel)}>
+  if (rail) return <section ref={section} className="lc-dock-panel lc-dock-panel--rail" aria-label={panelName(panel)}>
+    <DockRail panel={panel} locks={locks} onOpen={onOpen} />
+  </section>;
+  return <section ref={section} className="lc-dock-panel" aria-label={panelName(panel)}>
     <header className="lc-dock-head" ref={header}>
       <div className="lc-dock-measure" ref={measure} aria-hidden="true">
         {panel.tabs.map((tab) => <span key={tab} className="lc-dock-tab">{label(tab)}</span>)}
-        <span className="lc-dock-tab lc-dock-more">More<ChevronDownIcon size={14} /></span>
+        <span className="lc-dock-tab lc-dock-more"><span>{longestLabel(panel.tabs)}</span><ChevronDownIcon size={14} /></span>
       </div>
       <div className="lc-dock-strip" ref={strip} role="tablist" aria-label={panelName(panel) + " tabs"}
         onDragOver={(event) => {if(dragging.current) event.preventDefault();}}
@@ -268,22 +348,59 @@ export function EditorDock({
       }} />;
   }
   function render(node: Node, parent?: Node): ReactNode {
-    if (node.kind === "panel") return <DockPanel key={node.id} panel={node} locks={locks} mobile={mobile} reorder={(tab,before) => send({type:"reorder",id:node.id,tab,before})} select={(tab) => send({type:"select", tab})} attach={attach} />;
+    if (node.kind === "panel") return <DockPanel key={node.id} panel={node} locks={locks} mobile={mobile} reorder={(tab,before) => send({type:"reorder",id:node.id,tab,before})} select={(tab) => send({type:"select", tab})} attach={attach}
+      onOpen={(tab) => { send({type:"open", id:node.id}); send({type:"select", tab}); }} onNarrow={() => send({type:"tuck", id:node.id})} />;
+    // A folded pane in a row keeps only its rail's width; its neighbour takes the rest.
+    const folded = (child: Node) => !mobile && node.axis === "row" && isFolded(child);
+    const slotFlex = (child: Node, share: number) => (folded(child) ? "0 0 var(--lc-rail-width)" : folded(child === node.a ? node.b : node.a) ? "1 1 0%" : share + " 1 0%");
+    // A folded column (code over tests) is one rail listing every tab in it.
+    const side = (child: Node): ReactNode => {
+      if (child.kind === "panel" || !folded(child)) return render(child, node);
+      const group = panels(child);
+      const owner = (tab: Tab) => group.find((p) => p.tabs.includes(tab))!;
+      return <section key={child.id} className="lc-dock-panel lc-dock-panel--rail" aria-label={group[0].tabs[0] + " panels"}>
+        <DockRail panel={{tabs: group.flatMap((p) => p.tabs), active: group[0].active}} locks={locks}
+          onOpen={(tab) => { send({type:"open", id:owner(tab).id}); send({type:"select", tab}); }} />
+      </section>;
+    };
     return <div className={"lc-dock-split lc-dock-" + node.axis} key={node.id}>
-      <div className="lc-dock-slot" style={{flex:node.ratio + " 1 0%"}}>{render(node.a, node)}</div>
+      <div className={"lc-dock-slot" + (folded(node.a) ? " lc-dock-slot--rail" : "")} style={{flex:slotFlex(node.a, node.ratio)}}>{side(node.a)}</div>
       <div className="lc-dock-divider" role="separator" tabIndex={0} aria-label="Resize panels" aria-orientation={node.axis === "row" ? "vertical" : "horizontal"} aria-valuemin={12} aria-valuemax={88} aria-valuenow={Math.round(node.ratio * 100)}
         onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); event.preventDefault(); }}
         onPointerUp={(event) => { if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); }}
         onPointerMove={(event) => {
           if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
           const rect=event.currentTarget.parentElement!.getBoundingClientRect();
+          if (node.axis === "row" && !mobile) {
+            // Near an edge the pane beside it folds to its rail; dragging back out opens it.
+            const x = event.clientX - rect.left;
+            const fromEdge = { a: x, b: rect.width - x };
+            const edge = fromEdge.a < FOLD_SNAP ? "a" : fromEdge.b < FOLD_SNAP ? "b" : null;
+            for (const side of ["a", "b"] as const) {
+              const folded = isFolded(node[side]);
+              if (side === edge && !folded) send({type:"fold", id:node.id, side, folded:true});
+              // Unfold only well clear of the edge, so the pane opens readable and never flickers.
+              if (side !== edge && folded && fromEdge[side] >= UNFOLD_AT) send({type:"fold", id:node.id, side, folded:false});
+            }
+            if (edge || (["a", "b"] as const).some((side) => isFolded(node[side]) && fromEdge[side] < UNFOLD_AT)) return;
+          }
           send({type:"resize",id:node.id,ratio:node.axis === "row" ? (event.clientX-rect.left)/rect.width : (event.clientY-rect.top)/rect.height});
         }}
         onKeyDown={(event) => {
           const directions=node.axis === "row" ? ["ArrowLeft","ArrowRight"] : ["ArrowUp","ArrowDown"];
-          if (directions.includes(event.key)) { event.preventDefault(); send({type:"resize",id:node.id,ratio:node.ratio+(event.key === directions[0] ? -0.05 : 0.05)}); }
+          if (!directions.includes(event.key)) return;
+          event.preventDefault();
+          const shrinkA = event.key === directions[0];
+          if (node.axis === "row" && !mobile) {
+            // At the smallest size one more step folds that pane; the other way unfolds it.
+            const [toward, away] = shrinkA ? ["a", "b"] as const : ["b", "a"] as const;
+            if (isFolded(node[away])) { send({type:"fold", id:node.id, side:away, folded:false}); return; }
+            const atMin = shrinkA ? node.ratio <= 0.12 : node.ratio >= 0.88;
+            if (!isFolded(node[toward]) && atMin) { send({type:"fold", id:node.id, side:toward, folded:true}); return; }
+          }
+          send({type:"resize",id:node.id,ratio:node.ratio+(shrinkA ? -0.05 : 0.05)});
         }}>{parent && parent.kind === "split" ? junction(node, parent, parent.b === node ? "start" : "end") : null}</div>
-      <div className="lc-dock-slot" style={{flex:(1-node.ratio) + " 1 0%"}}>{render(node.b, node)}</div>
+      <div className={"lc-dock-slot" + (folded(node.b) ? " lc-dock-slot--rail" : "")} style={{flex:slotFlex(node.b, 1 - node.ratio)}}>{side(node.b)}</div>
     </div>;
   }
 

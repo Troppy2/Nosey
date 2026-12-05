@@ -51,7 +51,26 @@ export type RunnerResult = {
     expected: string;
     /** The case's input, filled in by the editor for display. */
     input?: string;
+    /** What the code printed while this case ran. */
+    stdout?: string;
   }>;
+  /** Where and why the code stopped, when it raised. */
+  error_info?: RunnerErrorInfo;
+};
+
+export type RunnerErrorInfo = {
+  /** syntax: did not compile. runtime: raised in the user's code. timeout: ran too long. setup: the harness could not call it. */
+  kind: "syntax" | "runtime" | "timeout" | "setup";
+  type: string;
+  message: string;
+  /** 1-based line in the user's code. */
+  line: number | null;
+  source: string | null;
+  /** Label of the case that was running. */
+  case: string | null;
+  stdout: string;
+  /** That case's input, filled in by the editor for display. */
+  input?: string;
 };
 
 declare global {
@@ -130,12 +149,16 @@ async function runPythonLeetCodeNow(code: string, testCases: TestCase[], options
   const runner = `
 from typing import *
 import ast
+import contextlib
 import inspect
+import io
 import json
 import sys as _sys
 import time as _time
 import traceback
 from collections import deque
+
+USER_FILE = "solution.py"
 
 class ListNode:
     def __init__(self, val=0, next=None):
@@ -510,10 +533,25 @@ def select_callable(namespace, new_keys, first_case):
             return fn
     return func_candidates[-1]
 
+# What the user's code printed while the current case ran, shown under that case.
+_CASE_OUT = io.StringIO()
+_CURRENT_CASE = None
+_STDOUT_LIMIT = 4000
+
+def _start_case(case):
+    global _CASE_OUT, _CURRENT_CASE
+    _CASE_OUT = io.StringIO()
+    _CURRENT_CASE = case
+
+def _case_stdout():
+    text = _CASE_OUT.getvalue()
+    return text if len(text) <= _STDOUT_LIMIT else text[:_STDOUT_LIMIT] + "\\n... (output cut off)"
+
 def _timed(fn, *args):
     _sys.settrace(_make_timeout_tracer(_time.time() + _EXEC_TIMEOUT))
     try:
-        return fn(*args)
+        with contextlib.redirect_stdout(_CASE_OUT):
+            return fn(*args)
     finally:
         _sys.settrace(None)
 
@@ -523,7 +561,34 @@ def _record(case, passed, actual, expected):
         "passed": bool(passed),
         "actual": repr(actual),
         "expected": repr(expected),
+        "stdout": _case_stdout(),
     })
+
+def _describe_error(exc):
+    # Point at the user's own line (their code runs as solution.py), never the harness.
+    info = {"type": type(exc).__name__, "message": str(exc), "line": None, "source": None,
+            "case": _CURRENT_CASE["label"] if _CURRENT_CASE else None, "stdout": _case_stdout()}
+    if isinstance(exc, SyntaxError):
+        info["kind"] = "syntax"
+        info["message"] = exc.msg or str(exc)
+        info["case"] = None
+        if exc.filename == USER_FILE:
+            info["line"] = exc.lineno
+    else:
+        frames = [f for f in traceback.extract_tb(exc.__traceback__) if f.filename == USER_FILE]
+        if frames:
+            info["line"] = frames[-1].lineno
+        if isinstance(exc, TimeoutError):
+            info["kind"] = "timeout"
+        elif isinstance(exc, RecursionError) or frames:
+            info["kind"] = "runtime"
+        else:
+            info["kind"] = "setup"
+    if info["line"]:
+        lines = user_code.splitlines()
+        if 0 < info["line"] <= len(lines):
+            info["source"] = lines[info["line"] - 1].strip()[:200]
+    return info
 
 def run_design_case(namespace, case, design):
     # LeetCode runs the constructor, then each method in order; constructors return null.
@@ -571,7 +636,7 @@ try:
     elif random_input:
         namespace["Node"] = RandomNode
     _before_keys = set(namespace.keys())
-    exec(user_code, namespace)
+    exec(compile(user_code, USER_FILE, "exec"), namespace)
     _new_keys = [k for k in namespace.keys() if k not in _before_keys]
     # If the user pasted their own node classes, build inputs with those.
     ListNode = namespace.get("ListNode", ListNode)
@@ -582,6 +647,7 @@ try:
     is_codec = isinstance(_codec, type) and hasattr(_codec, "serialize") and not isinstance(namespace.get("Solution"), type)
     if design_first or is_codec:
         for case in test_cases:
+            _start_case(case)
             design = parse_design_input(case["inputText"])
             if design:
                 run_design_case(namespace, case, design)
@@ -600,6 +666,7 @@ try:
         returns_nothing = _ret is None or _ret is inspect._empty or str(_ret) == "None"
 
         for case in test_cases:
+            _start_case(case)
             try:
                 raw_args = parse_named_args(case["inputText"])
             except Exception:
@@ -668,10 +735,14 @@ try:
     RESULT["runtime_ms"] = round((_time.perf_counter() - _run_started) * 1000, 1)
     RESULT["ok"] = bool(RESULT["cases"]) and all(case["passed"] for case in RESULT["cases"])
     RESULT["output"] = "All tests passed." if RESULT["ok"] else "Some tests failed."
-except Exception:
+except Exception as _exc:
     RESULT["ok"] = False
     RESULT["output"] = "Execution failed."
     RESULT["error"] = traceback.format_exc()
+    try:
+        RESULT["error_info"] = _describe_error(_exc)
+    except Exception:
+        pass
 
 json.dumps(RESULT)
 `;

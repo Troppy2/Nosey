@@ -20,7 +20,7 @@ import { EditorRunResult } from "../components/EditorRunResult";
 import { EditorTestCases } from "../components/EditorTestCases";
 import { EditorDock } from "../components/EditorDock";
 import { EditorDialog } from "../components/EditorDialog";
-import { editorRunError } from "../lib/editorFeedback";
+import { editorRunError, errorMessage } from "../lib/editorFeedback";
 import { EmptyState } from "../components/EmptyState";
 import { EditorNotes, EditorSolutions } from "../components/EditorStudyTabs";
 import { EditorSubmissions } from "../components/EditorSubmissions";
@@ -100,7 +100,7 @@ import {
   deleteLCDrill,
   bulkDeleteLCDrills,
 } from "../lib/api";
-import { runPythonLeetCode, statementAllowsAnyOrder, traceLeetCodeExecution, type RunnerResult, type TraceResult } from "../lib/pyodideRunner";
+import { runPythonLeetCode, statementAllowsAnyOrder, traceLeetCodeExecution, type RunnerErrorInfo, type RunnerResult, type TraceResult } from "../lib/pyodideRunner";
 import { verifyGeneratedProblem } from "../lib/verifyGeneratedProblem";
 import { sanitizeLeetCodeHtml } from "../lib/leetcodeHtml";
 import { PROBLEM_ROWS as TAXONOMY_PROBLEM_ROWS, SUBTOPICS_BY_TOPIC } from "../data/leetcodeTaxonomy";
@@ -2293,6 +2293,7 @@ export default function LeetCodeMode() {
   const [visualizerLoading, setVisualizerLoading] = useState<string | null>(null);
   const [customSlashCommands, setCustomSlashCommands] = useState<SlashCommand[]>([]);
   const editorRef = useRef<any>(null);
+  const monacoRef = useRef<Monaco | null>(null);
   const currentCodeRef = useRef("");
   const currentProblemDataRef = useRef<LeetCodeProblemData | undefined>(undefined);
   const currentCustomCasesRef = useRef<CustomCase[]>([]);
@@ -4500,17 +4501,24 @@ export default function LeetCodeMode() {
       // Drop the verdict but keep the user's typed claims so they don't have to retype.
       setComplexityResult(null);
     }
+    const runModel = editorRef.current?.getModel();
+    markRunError(runModel);
     try {
       const allCases = [...officialCases, ...validCustomCases];
       const result = await runPythonLeetCode(codeToRun, allCases, { anyOrder: statementAllowsAnyOrder(problemDataAtRun.content_html) });
       // The result view shows each case's input beside its output, as LeetCode does.
       const inputs = new Map(allCases.map((item) => [item.label, item.inputText]));
+      const errorInfo = result.error_info
+        ? { ...result.error_info, input: result.error_info.case ? inputs.get(result.error_info.case) : undefined }
+        : undefined;
       const shown = {
         ...result,
         error: editorRunError(result.error),
+        error_info: errorInfo,
         cases: result.cases?.map((item) => ({ ...item, input: inputs.get(item.label) })),
       };
       setRunnerResult(shown);
+      markRunError(runModel, errorInfo);
       // A submit keeps its own record (result, runtime, time spent, later Kojo's feedback)
       // so the Submissions tab can show it after later runs replace Test result.
       let submittedAt: string | null = null;
@@ -4837,12 +4845,40 @@ export default function LeetCodeMode() {
     setCodeWorkspaces((prev) => ({ ...prev, [slug]: nextWorkspace }));
   }
 
+  /** Underlines the line a run stopped on, like LeetCode; an empty call clears it. */
+  function markRunError(model: any, info?: RunnerErrorInfo) {
+    const monaco = monacoRef.current;
+    if (!monaco || !model || model.isDisposed?.()) return;
+    const line = info?.line;
+    if (!info || !line || line > model.getLineCount()) {
+      monaco.editor.setModelMarkers(model, "kojocode-run", []);
+      return;
+    }
+    monaco.editor.setModelMarkers(model, "kojocode-run", [{
+      startLineNumber: line,
+      endLineNumber: line,
+      startColumn: model.getLineFirstNonWhitespaceColumn(line) || 1,
+      endColumn: model.getLineMaxColumn(line),
+      message: errorMessage(info),
+      severity: monaco.MarkerSeverity.Error,
+    }]);
+  }
+
+  function showCodeLine(line: number) {
+    const editor = editorRef.current;
+    if (!editor) return;
+    editor.revealLineInCenter(line);
+    editor.setPosition({ lineNumber: line, column: editor.getModel()?.getLineFirstNonWhitespaceColumn(line) || 1 });
+    editor.focus();
+  }
+
   function handleFormat() {
     editorRef.current?.getAction("editor.action.formatDocument")?.run();
   }
 
   function handleMonacoMount(editor: any, monaco: Monaco) {
     editorRef.current = editor;
+    monacoRef.current = monaco;
     setCursorSource(editor);
     // LeetCode's shortcuts. Monaco would otherwise insert a line on Ctrl+Enter.
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => shortcutsRef.current.submit?.());
@@ -8784,7 +8820,7 @@ export default function LeetCodeMode() {
               ) : !runnerResult ? (
                 <EmptyState icon={<CodeIcon size={22} />} title="Ready when you are" body="Run your code to check the test cases. Submit when you are ready for feedback." />
               ) : null}{" "}
-              {runnerResult ? <EditorRunResult result={runnerResult} kind={runKind} /> : null}
+              {runnerResult ? <EditorRunResult result={runnerResult} kind={runKind} onShowLine={showCodeLine} /> : null}
             </div>
           ),
           // A solved problem keeps Complexity open after a reload, when no run is on screen.

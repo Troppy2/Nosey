@@ -66,7 +66,7 @@ export function readFixedLayout(raw: string | null): Layout {
       const old = panels(saved.root).find((item) => item.id === node.id);
       const compatible = old && old.tabs.length === node.tabs.length && old.tabs.every((tab) => node.tabs.includes(tab));
       const items = compatible ? old.tabs : node.tabs;
-      return { ...node, tabs: items, active: old && items.includes(old.active) ? old.active : node.active };
+      return { ...node, tabs: items, active: old && items.includes(old.active) ? old.active : node.active, collapsed: Boolean(old?.collapsed) };
     }
     const axis = node.axis;
     function ratio(old: Node): number | undefined {
@@ -75,7 +75,38 @@ export function readFixedLayout(raw: string | null): Layout {
     }
     return { ...node, ratio: ratio(saved.root) ?? node.ratio, a: restore(node.a), b: restore(node.b) };
   }
-  return { root: restore(fixed.root), max: null };
+  return unfoldPairs({ root: restore(fixed.root), max: null });
+}
+/** A pane opened from its rail gets at least this share of the row it sits in. */
+export const OPEN_SHARE = 0.3;
+/** The nearest side-by-side split holding this panel, and which side it is on. */
+export function rowSide(node: Node, id: string): { split: Split; side: "a" | "b" } | null {
+  if (node.kind === "panel") return null;
+  const deeper = rowSide(node.a, id) ?? rowSide(node.b, id);
+  if (deeper) return deeper;
+  if (node.axis !== "row") return null;
+  if (panels(node.a).some((p) => p.id === id)) return { split: node, side: "a" };
+  if (panels(node.b).some((p) => p.id === id)) return { split: node, side: "b" };
+  return null;
+}
+/** A side of a row is folded when every pane on it is: a column folds as one rail stack. */
+export function isFolded(node: Node): boolean {
+  return panels(node).every((p) => p.collapsed);
+}
+function unfoldAll(node: Node): Node {
+  if (node.kind === "panel") return node.collapsed ? { ...node, collapsed: false } : node;
+  return { ...node, a: unfoldAll(node.a), b: unfoldAll(node.b) };
+}
+/** Both sides of a row folded would leave nothing open: unfold the second. */
+function unfoldPairs(layout: Layout): Layout {
+  const fix = (node: Node): Node => {
+    if (node.kind === "panel") return node;
+    const a = fix(node.a);
+    let b = fix(node.b);
+    if (node.axis === "row" && isFolded(a) && isFolded(b)) b = unfoldAll(b);
+    return { ...node, a, b };
+  };
+  return { ...layout, root: fix(layout.root) };
 }
 function transform(node: Node, fn: (node: Node) => Node | null): Node | null {
   if (node.kind === "panel") return fn(node);
@@ -89,9 +120,41 @@ export type Action =
   | { type: "select"; tab: Tab }
   | { type: "max" | "collapse"; id: string }
   | { type: "resize"; id: string; ratio: number }
+  /** Fold one side of a row split (every pane on it) to rails, or unfold it. */
+  | { type: "fold"; id: string; side: "a" | "b"; folded: boolean }
+  /** Unfold a pane and give it room again (its rail was clicked). */
+  | { type: "open"; id: string }
+  /** Fold the side of the row this pane sits on (it got too narrow to read). */
+  | { type: "tuck"; id: string }
   | { type: "move"; tab: Tab; to: string; edge: Edge; before?: Tab };
 export function reduceLayout(state: Layout, action: Action): Layout {
   if (action.type === "reset") return initialLayout();
+  if (action.type === "fold" || action.type === "open" || action.type === "tuck") {
+    let place: { split: Split; side: "a" | "b" } | null = null;
+    if (action.type !== "fold") place = rowSide(state.root, action.id);
+    else {
+      const find = (node: Node): Split | null => node.kind === "panel" ? null : node.id === action.id ? node : find(node.a) ?? find(node.b);
+      const split = find(state.root);
+      if (split && split.axis === "row") place = { split, side: action.side };
+    }
+    if (!place) return state;
+    const { split, side } = place;
+    const folding = action.type === "tuck" || (action.type === "fold" && action.folded);
+    // Never fold both sides of one row.
+    if (folding && isFolded(side === "a" ? split.b : split.a)) return state;
+    const swap = (node: Node): Node => folding
+      ? (function fold(n: Node): Node { return n.kind === "panel" ? (n.collapsed ? n : { ...n, collapsed: true }) : { ...n, a: fold(n.a), b: fold(n.b) }; })(node)
+      : unfoldAll(node);
+    const root = transform(state.root, (n) => {
+      if (n.kind !== "split" || n.id !== split.id) return n;
+      const next = { ...n, [side]: swap(n[side]) } as Split;
+      // Opened from its rail: give that side room again.
+      const share = side === "a" ? next.ratio : 1 - next.ratio;
+      if (action.type === "open" && share < OPEN_SHARE) next.ratio = side === "a" ? OPEN_SHARE : 1 - OPEN_SHARE;
+      return next;
+    });
+    return root ? { ...state, root } : state;
+  }
   if (action.type === "reorder") {
     const root = transform(state.root, (node) => {
       if (node.kind !== "panel" || node.id !== action.id || !node.tabs.includes(action.tab) || action.before === action.tab || (action.before && !node.tabs.includes(action.before))) return node;

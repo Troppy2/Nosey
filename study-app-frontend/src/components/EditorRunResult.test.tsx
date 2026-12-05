@@ -25,3 +25,17 @@ it("keeps a run as a preview and a pre-run check out of the error style", () => 
   render(<EditorRunResult result={{ok:true,output:"All tests passed.",cases:[{label:"Official 1",passed:true,actual:"1",expected:"1"}]}} />);
   expect(screen.getByText("All cases passed")).toBeTruthy();
 });
+it("shows where a run stopped: line, the case's input and what it printed", () => {
+  const lines: number[] = [];
+  render(<EditorRunResult onShowLine={(line) => lines.push(line)} result={{ok:false,output:"Execution failed.",error:"IndexError: list index out of range",cases:[{label:"Official 1",passed:true,actual:"1",expected:"1"}],
+    error_info:{kind:"runtime",type:"IndexError",message:"list index out of range",line:8,source:"if nums[right] == 0:",case:"Official 2",stdout:"right 4",input:"nums = [1,0]"}}} />);
+  expect(screen.getByText("Runtime error")).toBeTruthy();
+  expect(screen.getByText("IndexError: list index out of range")).toBeTruthy();
+  expect(screen.getByText("if nums[right] == 0:")).toBeTruthy();
+  expect(screen.getByText("nums = [1,0]")).toBeTruthy();
+  expect(screen.getByText("right 4")).toBeTruthy();
+  // The cases before the error are hidden: the run stopped.
+  expect(screen.queryByRole("tab")).toBeNull();
+  fireEvent.click(screen.getByRole("button",{name:"Line 8"}));
+  expect(lines).toEqual([8]);
+});
