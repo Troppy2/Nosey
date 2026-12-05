@@ -84,3 +84,5 @@ export { GripIcon } from "./GripIcon";
 export { LayoutIcon } from "./LayoutIcon";
 export { TrailIcon } from "./TrailIcon";
 export { YarnIcon } from "./YarnIcon";
+// Scratch pad fit button (option A, approved 2026-12-04).
+export { FitIcon } from "./FitIcon";

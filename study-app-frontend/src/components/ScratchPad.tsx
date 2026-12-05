@@ -1,6 +1,6 @@
 import { BoxSelect, Clipboard, ClipboardPaste, Delete, Eraser, Hand, Highlighter, ImageDown, LassoSelect, Maximize2, Minimize2, PanelTopClose, PanelTopOpen, ZoomIn, ZoomOut } from "lucide-react";
 import { UndoIcon } from "../icons";
-import { ChevronDownIcon, CloseIcon, CopyIcon, PencilIcon, PlusIcon, TrashIcon } from "../icons";
+import { ChevronDownIcon, CloseIcon, CopyIcon, FitIcon, PencilIcon, TrashIcon } from "../icons";
 import { createPortal } from "react-dom";
 import {
   useCallback,
@@ -14,17 +14,20 @@ import {
   type ReactNode,
 } from "react";
 import { scopeKey } from "../lib/api";
+import { decodeInk, encodeInk } from "../lib/inkCodec";
 import { traceInk } from "../lib/inkTrace";
 import {
-  canvasWindow,
+  anchorCamera,
+  baseScale,
   createInkFilter,
   filterInkBatch,
-  pageLayout,
-  scrollForAnchor,
+  fitCamera,
+  viewWindow,
+  visibleStrokes,
   windowNeedsMove,
+  type Camera,
   type CanvasWindow,
   type InkFilter,
-  type PageLimits,
 } from "../lib/inkView";
 import { recognizeShape, type ShapeKind } from "../lib/shapeRecognize";
 import {
@@ -37,6 +40,7 @@ import {
 import { MarkdownContent } from "./MarkdownContent";
 import { PracticeTypePanel } from "./PracticeTypePanel";
 import "../styles/components/scratchpad-question.css";
+import "../styles/components/scratchpad-camera.css";
 
 // ── Stroke data model ───────────────────────────────────────────────────────
 // Strokes live in a FIXED LOGICAL PAPER SPACE (not CSS pixels, not device
@@ -90,17 +94,16 @@ export const EMPTY_SCRATCH_PAD: ScratchPadData = Object.freeze({
   strokes: Object.freeze([]) as unknown as Stroke[],
 }) as ScratchPadData;
 
+// Reads a saved drawing in either format (lib/inkCodec). Corrupt or
+// pre-format data loads as empty rather than throwing.
 export function parseScratchPadJson(raw: string | null | undefined): ScratchPadData {
-  if (!raw) return emptyScratchPad();
-  try {
-    const parsed = JSON.parse(raw) as Partial<ScratchPadData>;
-    if (parsed.version === 1 && Array.isArray(parsed.strokes)) {
-      return { version: 1, strokes: parsed.strokes };
-    }
-  } catch {
-    /* corrupt or pre-format data: treat as empty rather than throwing */
-  }
-  return emptyScratchPad();
+  const strokes = decodeInk(raw);
+  return strokes ? { version: 1, strokes } : emptyScratchPad();
+}
+
+// The drawing as it is saved: the compact version 2 string (lib/inkCodec).
+export function serializeScratchPad(data: ScratchPadData): string {
+  return encodeInk(data.strokes);
 }
 
 // Ramer-Douglas-Peucker simplification, run on a stroke at pointerup. Cuts
@@ -268,21 +271,13 @@ type CanvasSurfaceProps = {
   onLookChange?: (look: StrokeLook) => void;
 };
 
-// The paper starts about one screen tall and grows downward on request, so a
-// long derivation is not capped by the modal's height. Stroke coordinates are
-// absolute logical units, so a taller page needs no format change: a drawing
-// saved on an extended page reopens on a page auto-sized to fit it.
-const MIN_LOGICAL_HEIGHT = 700;
-const LOGICAL_HEIGHT_STEP = 500;
-const MAX_LOGICAL_HEIGHT = 4200;
-// A window wider than the base page shows MORE page instead of a bigger one:
-// ink is drawn at no more than this many CSS pixels per logical unit, and the
-// page's logical width grows to fill the rest. The pad at full screen is a
-// roomier sheet, not a zoomed one.
+// The pad is an infinite sheet seen through a camera (lib/inkView): it pans
+// and zooms in every direction and coordinates may be negative. A window wider
+// than the base page shows MORE of the sheet instead of a bigger view: at 100%
+// ink is drawn at no more than this many CSS pixels per logical unit.
 const INK_SCALE = 0.75;
-const MAX_LOGICAL_WIDTH = 5000;
-const PAGE_LIMITS: PageLimits = { baseWidth: SCRATCH_PAD_LOGICAL_WIDTH, inkScale: INK_SCALE, maxWidth: MAX_LOGICAL_WIDTH };
-// The draft column holds the strokes as JSON (work_strokes max_length 200_000).
+// The draft column holds the saved strokes (work_strokes max_length 200_000),
+// measured as serializeScratchPad writes them.
 const MAX_STROKES_JSON_CHARS = 180_000;
 // Coordinates are kept to a tenth of a logical unit: indistinguishable on
 // screen, and about a third the JSON of raw floats.
@@ -328,15 +323,14 @@ const PEN_WIDTHS = [1.6, DEFAULT_WIDTH, 4];
 const HIGHLIGHT_COLORS = ["#ffe14d", "#7fe38a", "#ff9ecb", "#7cc7ff"];
 const HIGHLIGHT_WIDTH = 16;
 const HIGHLIGHT_ALPHA = 0.38;
-const MIN_ZOOM = 0.5;
-const MAX_ZOOM = 3;
+const MIN_ZOOM = 0.1;
+const MAX_ZOOM = 8;
 const ZOOM_STEP = 1.25;
 // The most backing pixels one canvas may have (iOS Safari refuses a canvas
-// over 16.7M). A page bigger than this at full density is drawn through a
-// canvas window around the view instead (see canvasWindow in lib/inkView).
+// over 16.7M). Past it the canvases drop density (see viewWindow).
 const MAX_CANVAS_PIXELS = 16_000_000;
-// Extra CSS px a canvas window covers beyond each side of the view, so a
-// scroll has room to run before the window has to move.
+// Extra CSS px the canvases cover beyond each side of the view, so a pan has
+// room to run before they have to be moved and repainted.
 const CANVAS_WINDOW_MARGIN_PX = 256;
 // A continuous zoom (pinch, Ctrl+wheel) is shown as a GPU scale of the page and
 // the canvases are rebuilt once, this long after the last zoom event.
@@ -346,6 +340,19 @@ const ZOOM_SETTLE_MS = 140;
 // resize has stopped.
 const HEAVY_REBUILD_MS = 12;
 const RESIZE_SETTLE_MS = 150;
+// Below this zoom, strokes under LOD_MIN_PX on screen are not drawn at all.
+const LOD_ZOOM = 0.3;
+const LOD_MIN_PX = 0.75;
+// The ruling in logical units: 32px lines and a 24px grid at 100% on a wide pad.
+const PAPER_LINE_STEP = 32 / INK_SCALE;
+const PAPER_GRID_STEP = 24 / INK_SCALE;
+// --green-lightest in base.css; canvas cannot read CSS variables.
+const PAPER_COLOR = "#e9f5db";
+// The ruling fades out between these zooms, before it turns into a grey wash.
+const PAPER_FADE_START = 0.4;
+const PAPER_FADE_END = 0.25;
+// Room left around the ink when the pad fits it to the view, CSS px.
+const FIT_PAD_PX = 32;
 const ERASER_MIN_PX = 6;
 const ERASER_MAX_PX = 64;
 const ERASER_DEFAULT_PX = 16;
@@ -587,15 +594,12 @@ const ROTATE_HANDLE_GAP_PX = 26;
 // A rotation within this of a right angle (or level) snaps to it.
 const ROTATE_SNAP_RAD = (4 * Math.PI) / 180;
 
-// Where a selection's rotate handle sits, in logical units: above the box,
-// or below it when the box touches the top of the page and the handle would
-// be off the canvas, out of reach.
+// Where a selection's rotate handle sits, in logical units: above the box.
+// The sheet has no top edge any more, so it never has to move below.
 function rotateHandleAt(b: { minX: number; minY: number; maxX: number; maxY: number }, scale: number): [number, number] {
   const pad = SELECT_PAD_PX / scale;
   const gap = ROTATE_HANDLE_GAP_PX / scale;
-  const above = b.minY - pad - gap;
-  const x = (b.minX + b.maxX) / 2;
-  return above * scale >= HANDLE_HIT_PX ? [x, above] : [x, b.maxY + pad + gap];
+  return [(b.minX + b.maxX) / 2, b.minY - pad - gap];
 }
 
 type TransformGesture =
@@ -677,7 +681,7 @@ type Gesture =
       shape?: { kind: ShapeKind; base: number[]; cx: number; cy: number; ax: number; ay: number };
     }
   | { kind: "erase"; pointerId: number; snapshot: Stroke[]; remaining: Stroke[]; last?: [number, number] }
-  | { kind: "scroll"; pointerId: number; startX: number; startY: number; startLeft: number; startTop: number }
+  | { kind: "pan"; pointerId: number; startX: number; startY: number; camX: number; camY: number }
   | { kind: "select"; pointerId: number; mode: SelectMode; points: number[] }
   | { kind: "move"; pointerId: number; startX: number; startY: number; base: Stroke[]; rest: Stroke[]; dx: number; dy: number }
   | { kind: "scale"; pointerId: number; ax: number; ay: number; startDist: number; base: Stroke[]; rest: Stroke[]; factor: number }
@@ -701,28 +705,29 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
   const overlayCanvasRef = useRef<HTMLCanvasElement>(null);
   const liveCanvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
-  // The page only sizes the scroll area. The sheet inside it carries the
-  // paper and the canvases, and is what a zoom preview scales: scaling the
-  // page itself shrank the scroll area mid-pinch, the browser clamped the
-  // scroll position, and the page jumped.
-  const pageRef = useRef<HTMLDivElement>(null);
+  // The ruling, under the ink, painted from the camera like the ink is.
+  const paperCanvasRef = useRef<HTMLCanvasElement>(null);
+  // Carries the canvases. A pan slides it and a zoom in progress scales it,
+  // both as a transform, so neither repaints anything.
   const sheetRef = useRef<HTMLDivElement>(null);
   const gesturesRef = useRef<Map<number, Gesture>>(new Map());
   const rafPendingRef = useRef(false);
-  // The page's layout (logical size, CSS px per logical unit), the view size
-  // it was laid out for and where the canvases sit, set by applySize.
-  // Everything that maps pointer to page reads this, so a window resize never
-  // has to re-render React.
-  const dimsRef = useRef<ReturnType<typeof pageLayout> & { viewW: number; viewH: number; win: CanvasWindow }>({
-    scale: 1,
-    w: SCRATCH_PAD_LOGICAL_WIDTH,
-    h: MIN_LOGICAL_HEIGHT,
-    cssW: SCRATCH_PAD_LOGICAL_WIDTH,
-    cssH: MIN_LOGICAL_HEIGHT,
+  // The canvases' scale (CSS px per logical unit) and window, the view size
+  // and the 100% scale, set when the canvases are placed.
+  const dimsRef = useRef<{ scale: number; base: number; viewW: number; viewH: number; win: CanvasWindow }>({
+    scale: INK_SCALE,
+    base: INK_SCALE,
     viewW: 0,
     viewH: 0,
-    win: { ox: 0, oy: 0, w: 1, h: 1, density: 1, windowed: false, pageW: 1, pageH: 1 },
+    win: { ox: 0, oy: 0, w: 1, h: 1, density: 1 },
   });
+  // The camera as shown: the logical point at the view's top-left and its
+  // scale. Everything that maps a pointer to the sheet reads this, so a pan or
+  // a resize never re-renders React. Mid-zoom its scale runs ahead of the
+  // canvases' until they are rebuilt.
+  const camRef = useRef<Camera>({ x: 0, y: 0, scale: INK_SCALE });
+  // Set the first time the view has a size, when the pad opens on the ink.
+  const cameraReadyRef = useRef(false);
   // How long the last canvas rebuild took, to decide how eagerly to rebuild.
   const rebuildMsRef = useRef(0);
   // What the static canvas currently shows, so a single added stroke is drawn
@@ -758,6 +763,11 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
   toolRef.current = tool;
   const [zoom, setZoom] = useState(1);
   const zoomRef = useRef(1);
+  // Space held: a mouse drag moves the view instead of drawing. pointerOver:
+  // the mouse is over the drawing area, where space always means pan, even
+  // with a toolbar button still focused from the last click.
+  const spaceHeldRef = useRef(false);
+  const pointerOverRef = useRef(false);
   const touchesRef = useRef<Map<number, { x: number; y: number }>>(new Map());
   const pinchRef = useRef<{ startDist: number; startZoom: number } | null>(null);
   const penDownRef = useRef<Set<number>>(new Set());
@@ -794,20 +804,14 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
     setLocalStrokes(strokes);
     selectedRef.current = [];
     setSelected([]);
+    // A draft that loads after the pad opened: show it, like a fresh open.
+    if (cameraReadyRef.current) {
+      openCamera();
+      rebuild();
+    }
+    // openCamera and rebuild read only refs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [strokes]);
-
-  // Sized on open to fit whatever was drawn before, so reopening a drawing
-  // made on an extended page does not clip the work below the default height.
-  const [pageHeight, setPageHeight] = useState(() => {
-    const bounds = strokeBounds(strokes);
-    if (!bounds) return MIN_LOGICAL_HEIGHT;
-    return Math.min(
-      MAX_LOGICAL_HEIGHT,
-      Math.max(MIN_LOGICAL_HEIGHT, Math.ceil((bounds.maxY + 120) / LOGICAL_HEIGHT_STEP) * LOGICAL_HEIGHT_STEP),
-    );
-  });
-  const pageHeightRef = useRef(pageHeight);
-  pageHeightRef.current = pageHeight;
 
   const flushNotify = useCallback(() => {
     if (notifyTimerRef.current != null) {
@@ -858,32 +862,43 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
     setSelected(next);
   }, []);
 
-  const ensureHeight = useCallback((maxY: number) => {
-    setPageHeight((h) =>
-      Math.min(MAX_LOGICAL_HEIGHT, Math.max(h, Math.ceil((maxY + 120) / LOGICAL_HEIGHT_STEP) * LOGICAL_HEIGHT_STEP)),
-    );
-  }, []);
-
   useEffect(() => {
     if (!notice) return undefined;
     const timer = window.setTimeout(() => setNotice(null), 6000);
     return () => window.clearTimeout(timer);
   }, [notice]);
 
-  function toLogicalIn(rect: DOMRect, clientX: number, clientY: number): [number, number] {
-    const { w, h } = dimsRef.current;
-    return [(clientX - rect.left) * (w / rect.width), (clientY - rect.top) * (h / rect.height)];
+  // Where the sheet is shown: page px (logical * shown scale) at the view's
+  // top-left. Whole pixels at rest, so the canvases are never resampled;
+  // exact while a zoom preview is scaling them anyway.
+  function shownOffset(): { ox: number; oy: number; s: number } {
+    const cam = camRef.current;
+    const ox = cam.x * cam.scale;
+    const oy = cam.y * cam.scale;
+    return cam.scale === dimsRef.current.scale
+      ? { ox: Math.round(ox), oy: Math.round(oy), s: cam.scale }
+      : { ox, oy, s: cam.scale };
   }
 
-  const toLogical = useCallback((clientX: number, clientY: number): [number, number] => {
-    const sheet = sheetRef.current;
-    if (!sheet) return [0, 0];
-    // The sheet's own rect, not the container's or a canvas's: the sheet is
-    // the whole page (a canvas may cover only a window of it), and its rect
-    // includes any zoom preview in progress, so a pen down mid-zoom still
-    // lands where it touched.
-    return toLogicalIn(sheet.getBoundingClientRect(), clientX, clientY);
-  }, []);
+  // A view point (CSS px inside the pad's border) as a logical point.
+  function viewToWorld(vx: number, vy: number): [number, number] {
+    const { ox, oy, s } = shownOffset();
+    return [(vx + ox) / s, (vy + oy) / s];
+  }
+
+  // Client px to logical units through the camera as shown, so a pen that
+  // lands mid-zoom still marks where it touched. One rect read per event.
+  function worldMapper(): (clientX: number, clientY: number) => [number, number] {
+    const container = containerRef.current;
+    if (!container) return () => [0, 0];
+    const rect = container.getBoundingClientRect();
+    const left = rect.left + container.clientLeft;
+    const top = rect.top + container.clientTop;
+    const { ox, oy, s } = shownOffset();
+    return (clientX, clientY) => [(clientX - left + ox) / s, (clientY - top + oy) / s];
+  }
+
+  const toLogical = useCallback((clientX: number, clientY: number): [number, number] => worldMapper()(clientX, clientY), []);
 
   // Paints committed strokes. With no override and exactly one new stroke
   // since the last paint, only that stroke is drawn. `override` lets an erase
@@ -908,7 +923,17 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
     } else {
       // A new highlight repaints everything: it has to go under the ink.
       clearCanvas(canvas);
-      drawAllStrokes(ctx, list, scale, widthScaleFor(scale));
+      // Only what the window shows, padded by the widest stroke. Far zoomed
+      // out, marks too small to see are skipped as well.
+      const pad = HIGHLIGHT_WIDTH / INK_SCALE + 4 / scale;
+      const rect = {
+        minX: win.ox / scale - pad,
+        minY: win.oy / scale - pad,
+        maxX: (win.ox + win.w) / scale + pad,
+        maxY: (win.oy + win.h) / scale + pad,
+      };
+      const lod = scale / dimsRef.current.base < LOD_ZOOM ? LOD_MIN_PX : 0;
+      drawAllStrokes(ctx, visibleStrokes(list, rect, scale, lod), scale, widthScaleFor(scale));
     }
     paintedRef.current = override ? null : { strokes: list, key };
   }, []);
@@ -1074,13 +1099,13 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
     });
   }
 
-  // Puts the three canvases over `win` and repaints them. Any assignment to
+  // Puts the canvases over `win` and repaints them. Any assignment to
   // canvas.width/height clears the canvas, so a backing store is only
   // reallocated when its size really changes; either way every layer is
   // repainted in the same task, so nothing blinks.
   const placeCanvases = useCallback(
     (win: CanvasWindow) => {
-      const canvases = [staticCanvasRef.current, overlayCanvasRef.current, liveCanvasRef.current];
+      const canvases = [paperCanvasRef.current, staticCanvasRef.current, overlayCanvasRef.current, liveCanvasRef.current];
       for (const canvas of canvases) {
         if (!canvas) continue;
         const bw = Math.max(1, Math.round(win.w * win.density));
@@ -1099,6 +1124,7 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
       }
       dimsRef.current = { ...dimsRef.current, win };
       paintedRef.current = null;
+      paintPaper();
       // The window may have moved without a reallocation: a dirty box in page
       // px no longer covers what is on these, so they are cleared whole.
       clearLive();
@@ -1108,55 +1134,140 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
       renderLive();
       drawOverlay();
     },
-    // renderLive and drawOverlay read only refs.
+    // paintPaper, renderLive and drawOverlay read only refs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [paintStatic],
   );
 
-  // Lays the page out for the current view, zoom and page length (see
-  // pageLayout), then places the canvases. `scrollTo` is where a zoom wants
-  // the view to land. Otherwise the view stays put, or, when a narrow pad's
-  // resize changed the scale, keeps the same page point at its top-left.
-  const applySize = useCallback(
-    (scrollTo?: { left: number; top: number }) => {
-      const container = containerRef.current;
-      const page = pageRef.current;
-      const sheet = sheetRef.current;
-      if (!container || !page || !sheet) return;
-      const viewW = container.clientWidth;
-      const viewH = container.clientHeight;
-      if (viewW <= 0) return;
-      const started = performance.now();
-      const prev = dimsRef.current;
-      const layout = pageLayout(
-        { zoom: zoomRef.current, viewW, viewH, inkRight: inkRightRef.current, minHeight: pageHeightRef.current },
-        PAGE_LIMITS,
-      );
-      const dpr = window.devicePixelRatio || 1;
-      // Skip the rebuild when nothing that sizes the canvases has changed: a
-      // mode switch or a scrollbar fires several resize callbacks in a row.
-      const sizeKey = [viewW, viewH, layout.w, layout.h, layout.scale, dpr].join("x");
-      if (sizeKey === lastSizeKeyRef.current && !scrollTo) return;
-      lastSizeKeyRef.current = sizeKey;
-      const rescaled = layout.scale !== prev.scale;
-      const ratio = layout.scale / prev.scale;
-      const left = scrollTo ? scrollTo.left : rescaled ? container.scrollLeft * ratio : container.scrollLeft;
-      const top = scrollTo ? scrollTo.top : rescaled ? container.scrollTop * ratio : container.scrollTop;
-      page.style.width = `${layout.cssW}px`;
-      page.style.height = `${layout.cssH}px`;
-      // The ruling scales with the ink, so lines stay where the writing is.
-      sheet.style.setProperty("--paper-scale", String(widthScaleFor(layout.scale)));
-      dimsRef.current = { ...layout, viewW, viewH, win: prev.win };
-      placeCanvases(canvasWindow(layout, viewW, viewH, left, top, dpr, MAX_CANVAS_PIXELS, CANVAS_WINDOW_MARGIN_PX));
-      // After the page is resized, so the offset is in range.
-      if (scrollTo || rescaled) {
-        container.scrollLeft = left;
-        container.scrollTop = top;
+  // The ruling over the canvas window, from logical coordinates, so the lines
+  // stay under the writing at any pan or zoom. Fades out zoomed far out.
+  const paperStyleRef = useRef(paperStyle);
+  paperStyleRef.current = paperStyle;
+  function paintPaper() {
+    const canvas = paperCanvasRef.current;
+    const ctx = ctxOf(canvas);
+    if (!canvas || !ctx) return;
+    clearCanvas(canvas);
+    const { scale, base, win } = dimsRef.current;
+    const fade = Math.min(1, Math.max(0, (scale / base - PAPER_FADE_END) / (PAPER_FADE_START - PAPER_FADE_END)));
+    canvas.style.opacity = String(fade);
+    const style = paperStyleRef.current;
+    if (style === "blank" || fade === 0) return;
+    const step = (style === "lined" ? PAPER_LINE_STEP : PAPER_GRID_STEP) * scale;
+    // On whole device pixels, so a 1px line is one crisp line, not two faint ones.
+    const snap = (v: number) => Math.round(v * win.density) / win.density;
+    ctx.fillStyle = PAPER_COLOR;
+    // Lined paper rules the bottom of each line; graph paper starts each cell.
+    const shift = style === "lined" ? -1 : 0;
+    for (let k = Math.floor(win.oy / step); k * step <= win.oy + win.h + 1; k++) {
+      ctx.fillRect(win.ox, snap(k * step) + shift, win.w, 1);
+    }
+    if (style === "graph") {
+      for (let k = Math.floor(win.ox / step); k * step <= win.ox + win.w + 1; k++) {
+        ctx.fillRect(snap(k * step), win.oy, 1, win.h);
       }
-      rebuildMsRef.current = performance.now() - started;
-    },
-    [placeCanvases],
-  );
+    }
+  }
+
+  useEffect(() => {
+    paintPaper();
+    // paintPaper reads only refs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paperStyle]);
+
+  // Shows the sheet where the camera is. At rest a plain translate; during a
+  // zoom preview the painted canvases are scaled to the camera's scale too.
+  function applyTransform() {
+    const sheet = sheetRef.current;
+    if (!sheet) return;
+    const { ox, oy, s } = shownOffset();
+    const ratio = s / dimsRef.current.scale;
+    sheet.style.transform = ratio === 1 ? `translate(${-ox}px, ${-oy}px)` : `translate(${-ox}px, ${-oy}px) scale(${ratio})`;
+  }
+
+  // Puts the canvases around the view at the camera's scale and repaints them.
+  const rebuild = useCallback(() => {
+    const started = performance.now();
+    const cam = camRef.current;
+    const { viewW, viewH } = dimsRef.current;
+    dimsRef.current = { ...dimsRef.current, scale: cam.scale };
+    applyTransform();
+    placeCanvases(viewWindow(cam, viewW, viewH, window.devicePixelRatio || 1, MAX_CANVAS_PIXELS, CANVAS_WINDOW_MARGIN_PX));
+    rebuildMsRef.current = performance.now() - started;
+    // applyTransform reads only refs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [placeCanvases]);
+
+  // True while the canvases still cover the view, with room to spare at rest.
+  function viewCovered(): boolean {
+    const { win, viewW, viewH, scale } = dimsRef.current;
+    const cam = camRef.current;
+    const k = scale / cam.scale;
+    const slack = previewRef.current ? 0 : CANVAS_WINDOW_MARGIN_PX / 2;
+    return !windowNeedsMove(win, viewW * k, viewH * k, cam.x * scale, cam.y * scale, slack);
+  }
+
+  // Moves the camera. The sheet only slides; the canvases are moved and
+  // repainted when the view nears the edge of what they cover.
+  function panTo(x: number, y: number) {
+    camRef.current = { ...camRef.current, x, y };
+    applyTransform();
+    if (viewCovered()) return;
+    if (previewRef.current) commitZoomPreview();
+    else rebuild();
+  }
+
+  function panBy(dx: number, dy: number) {
+    const cam = camRef.current;
+    panTo(cam.x + dx / cam.scale, cam.y + dy / cam.scale);
+  }
+
+  // Where the pad opens. A page whose ink sits where the old fixed page had
+  // it (from the top-left, within its width) opens at 100% from the top, as
+  // it always did; anything else opens fitted to the ink, no closer than 100%.
+  function openCamera() {
+    const { viewW, viewH, base } = dimsRef.current;
+    const b = strokeBounds(localStrokesRef.current);
+    if (!b || (b.minX >= 0 && b.minY >= 0 && b.maxX * base <= viewW)) {
+      zoomRef.current = 1;
+      camRef.current = { x: 0, y: 0, scale: base };
+    } else {
+      const fit = fitCamera(b, viewW, viewH, base, { minZoom: MIN_ZOOM, maxZoom: 1, padPx: FIT_PAD_PX });
+      zoomRef.current = fit.zoom;
+      camRef.current = fit.cam;
+    }
+    setZoom(zoomRef.current);
+  }
+
+  // Sizes the canvases to the view. The first time, places the camera on the
+  // ink; after that the point at the view's top-left stays put, and only a
+  // narrow pad's scale follows its width.
+  const applySize = useCallback(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    const viewW = container.clientWidth;
+    const viewH = container.clientHeight;
+    if (viewW <= 0 || viewH <= 0) return;
+    const dpr = window.devicePixelRatio || 1;
+    const base = baseScale(viewW, SCRATCH_PAD_LOGICAL_WIDTH, INK_SCALE);
+    // A mode switch fires several resize callbacks in a row with nothing changed.
+    const sizeKey = [viewW, viewH, base, dpr].join("x");
+    if (sizeKey === lastSizeKeyRef.current) return;
+    lastSizeKeyRef.current = sizeKey;
+    if (settleTimerRef.current != null) window.clearTimeout(settleTimerRef.current);
+    settleTimerRef.current = null;
+    previewRef.current = null;
+    dimsRef.current = { ...dimsRef.current, viewW, viewH, base };
+    if (!cameraReadyRef.current) {
+      cameraReadyRef.current = true;
+      openCamera();
+    } else {
+      camRef.current = { ...camRef.current, scale: base * zoomRef.current };
+    }
+    rebuild();
+    // openCamera reads only refs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rebuild]);
 
   const applySizeRef = useRef(applySize);
   useEffect(() => {
@@ -1167,11 +1278,9 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
     const container = containerRef.current;
     if (!container) return undefined;
     let timer: number | null = null;
-    // Rebuilt in step with the resize, so the paper and the ink follow the
-    // pad's edge. At a fixed ink scale (any pad wider than the base page) a
-    // rebuild changes nothing on screen; the old 180ms wait existed to hide a
-    // page width rounded to 50 units, which nudged the ink size on every
-    // rebuild.
+    // Rebuilt in step with the resize, so the ink follows the pad's edge,
+    // unless the last rebuild was slow (a very full view): then once the
+    // resize stops.
     const observer = new ResizeObserver(() => {
       if (timer != null) window.clearTimeout(timer);
       timer = null;
@@ -1197,48 +1306,12 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
       densityQuery.addEventListener("change", onDensity);
     }
     watchDensity();
-
-    // A canvas window moves before the view runs off it. Done in the scroll
-    // event, which lands in the same frame as the scroll it reports.
-    const onScroll = () => {
-      const d = dimsRef.current;
-      if (!d.win.windowed || previewRef.current) return;
-      const left = container.scrollLeft;
-      const top = container.scrollTop;
-      if (!windowNeedsMove(d.win, d.viewW, d.viewH, left, top, CANVAS_WINDOW_MARGIN_PX / 2)) return;
-      placeCanvasesRef.current(
-        canvasWindow(d, d.viewW, d.viewH, left, top, window.devicePixelRatio || 1, MAX_CANVAS_PIXELS, CANVAS_WINDOW_MARGIN_PX),
-      );
-    };
-    container.addEventListener("scroll", onScroll, { passive: true });
     return () => {
       observer.disconnect();
       densityQuery?.removeEventListener("change", onDensity);
-      container.removeEventListener("scroll", onScroll);
       if (timer != null) window.clearTimeout(timer);
     };
   }, []);
-
-  const placeCanvasesRef = useRef(placeCanvases);
-  placeCanvasesRef.current = placeCanvases;
-
-  // Growing the page changes the backing stores, same treatment as a resize.
-  useEffect(() => {
-    applySizeRef.current();
-  }, [pageHeight]);
-
-  // Ink that reaches past the page's right edge (a drawing from a wider
-  // window, or a stroke run off the edge) widens the page. It scrolls; the
-  // ink is never shrunk to fit, which rescaled the whole page mid-writing
-  // whenever a stroke came near the right edge.
-  const rightEdge = useMemo(() => strokeBounds(localStrokes)?.maxX ?? 0, [localStrokes]);
-  const inkRightRef = useRef(0);
-  // Only ink actually past the edge widens it: a margin here gave a phone a
-  // sideways scroll as soon as writing came near the right edge.
-  inkRightRef.current = Math.ceil(rightEdge);
-  useEffect(() => {
-    if (inkRightRef.current > dimsRef.current.w) applySizeRef.current();
-  }, [rightEdge]);
 
   // useLayoutEffect, not useEffect: a finished stroke is cleared from the live
   // layer synchronously, so the static layer has to pick it up before the
@@ -1357,8 +1430,6 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
     pasteCountRef.current += 1;
     const shift = DUPLICATE_OFFSET * pasteCountRef.current;
     const copies = source.map((st) => translateStroke(st, shift, shift));
-    const b = strokeBounds(copies);
-    if (b) ensureHeight(b.maxY);
     pushHistory(prev);
     commitStrokes([...prev, ...copies]);
     setTool("select");
@@ -1430,8 +1501,6 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
       return;
     }
     const copies = sel.map((s) => translateStroke(s, DUPLICATE_OFFSET, DUPLICATE_OFFSET));
-    const b = strokeBounds(copies);
-    if (b) ensureHeight(b.maxY);
     pushHistory(prev);
     commitStrokes([...prev, ...copies]);
     setSelection(copies);
@@ -1445,9 +1514,9 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
     if (!gesture) return;
     gesturesRef.current.delete(pointerId);
     const prev = localStrokesRef.current;
-    const { w, scale } = dimsRef.current;
+    const { scale } = dimsRef.current;
 
-    if (gesture.kind === "scroll") return;
+    if (gesture.kind === "pan") return;
 
     if (gesture.kind === "erase") {
       // By identity, not count: a precise erase that trims a stroke's end
@@ -1472,18 +1541,8 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
         drawOverlay();
         return;
       }
-      // Kept on the page by shifting the whole selection, never by clamping
-      // points one by one: that flattened whatever a rotation or resize
-      // pushed past an edge, changing the drawing's shape.
-      let transformed = transformSelection(gesture);
-      const tb = strokeBounds(transformed);
-      if (tb) {
-        const sx = tb.minX < 0 ? -tb.minX : tb.maxX > w ? Math.max(-tb.minX, w - tb.maxX) : 0;
-        const sy = tb.minY < 0 ? -tb.minY : 0;
-        if (sx || sy) transformed = transformed.map((t) => translateStroke(t, sx, sy));
-      }
-      const b = strokeBounds(transformed);
-      if (b) ensureHeight(b.maxY);
+      // The sheet has no edges, so nothing is clamped or shifted back.
+      const transformed = transformSelection(gesture);
       pushHistory(prev);
       commitStrokes(prev.map((s) => {
         const i = gesture.base.indexOf(s);
@@ -1543,7 +1602,21 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
     commitStrokes(next);
   }
 
-  function handlePointerDown(e: React.PointerEvent<HTMLCanvasElement>) {
+  // A drag that moves the view: finger scrolling, space or the middle button.
+  function startPan(e: React.PointerEvent<HTMLDivElement>) {
+    containerRef.current?.setPointerCapture(e.pointerId);
+    const cam = camRef.current;
+    gesturesRef.current.set(e.pointerId, {
+      kind: "pan",
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      camX: cam.x,
+      camY: cam.y,
+    });
+  }
+
+  function handlePointerDown(e: React.PointerEvent<HTMLDivElement>) {
     // Only ever recovers THIS pointer id. A different pointer going down is
     // not evidence that this one ended: a stylus drawing while a palm rests on
     // the glass is exactly that case, and treating it as an ended gesture is
@@ -1551,6 +1624,13 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
     if (gesturesRef.current.has(e.pointerId)) finalizeGesture(e.pointerId);
 
     if (e.pointerType === "pen") penDownRef.current.add(e.pointerId);
+    // A mouse moves the view with the middle button, or any button while
+    // space is held, as in other canvas apps.
+    if (e.pointerType === "mouse" && (e.button === 1 || spaceHeldRef.current)) {
+      e.preventDefault();
+      startPan(e);
+      return;
+    }
     if (e.pointerType === "touch") {
       touchesRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
       // Two fingers anywhere zoom the page, whether a finger draws or scrolls.
@@ -1562,7 +1642,7 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
         // drop it, the student meant a pinch.
         for (const id of Array.from(touchesRef.current.keys())) abortGesture(id);
         pinchRef.current = { startDist: Math.hypot(a.x - b.x, a.y - b.y) || 1, startZoom: zoomRef.current };
-        liveCanvasRef.current?.setPointerCapture(e.pointerId);
+        containerRef.current?.setPointerCapture(e.pointerId);
         return;
       }
       if (pinchRef.current) return; // a third finger during a pinch does nothing
@@ -1570,22 +1650,11 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
 
     if (e.pointerType === "touch" && !allowFingerDraw) {
       // Finger still drives the page, it just does not mark it: drag to
-      // scroll, handled here rather than by the browser. touch-action stays
-      // "none" so the browser never runs its own multi-touch gesture
+      // move the view, handled here rather than by the browser. touch-action
+      // stays "none" so the browser never runs its own multi-touch gesture
       // arbitration, which is what fired pointercancel at an in-progress
       // stylus stroke the moment a second finger landed, discarding it.
-      const canvas = liveCanvasRef.current;
-      const container = containerRef.current;
-      if (!canvas || !container) return;
-      canvas.setPointerCapture(e.pointerId);
-      gesturesRef.current.set(e.pointerId, {
-        kind: "scroll",
-        pointerId: e.pointerId,
-        startX: e.clientX,
-        startY: e.clientY,
-        startLeft: container.scrollLeft,
-        startTop: container.scrollTop,
-      });
+      startPan(e);
       return;
     }
 
@@ -1600,9 +1669,9 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
     const stylusEraser = e.pointerType === "pen" && e.button === 5;
     const erasing = tool === "erase" || stylusEraser;
 
-    const canvas = liveCanvasRef.current;
-    if (!canvas) return;
-    canvas.setPointerCapture(e.pointerId);
+    const container = containerRef.current;
+    if (!container) return;
+    container.setPointerCapture(e.pointerId);
     const list = localStrokesRef.current;
 
     if (erasing) {
@@ -1733,7 +1802,7 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
     gesture.points = out;
   }
 
-  function handlePointerMove(e: React.PointerEvent<HTMLCanvasElement>) {
+  function handlePointerMove(e: React.PointerEvent<HTMLDivElement>) {
     if (touchesRef.current.has(e.pointerId)) {
       touchesRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
       const pinch = pinchRef.current;
@@ -1761,12 +1830,9 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
       return;
     }
 
-    if (gesture.kind === "scroll") {
-      const container = containerRef.current;
-      if (container) {
-        container.scrollTop = gesture.startTop + (gesture.startY - e.clientY);
-        container.scrollLeft = gesture.startLeft + (gesture.startX - e.clientX);
-      }
+    if (gesture.kind === "pan") {
+      const s = camRef.current.scale;
+      panTo(gesture.camX - (e.clientX - gesture.startX) / s, gesture.camY - (e.clientY - gesture.startY) / s);
       return;
     }
 
@@ -1775,28 +1841,18 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
       return;
     }
 
-    const sheet = sheetRef.current;
-    if (!sheet) return;
-    const rect = sheet.getBoundingClientRect();
+    const at = worldMapper();
 
     if (gesture.kind === "move") {
-      const [x, y] = toLogicalIn(rect, e.clientX, e.clientY);
-      const b = strokeBounds(gesture.base);
-      const { w } = dimsRef.current;
-      let dx = x - gesture.startX;
-      let dy = y - gesture.startY;
-      if (b) {
-        dx = Math.max(-b.minX, Math.min(w - b.maxX, dx));
-        dy = Math.max(-b.minY, dy);
-      }
-      gesture.dx = dx;
-      gesture.dy = dy;
+      const [x, y] = at(e.clientX, e.clientY);
+      gesture.dx = x - gesture.startX;
+      gesture.dy = y - gesture.startY;
       scheduleFrame();
       return;
     }
 
     if (gesture.kind === "rotate") {
-      const [x, y] = toLogicalIn(rect, e.clientX, e.clientY);
+      const [x, y] = at(e.clientX, e.clientY);
       let angle = Math.atan2(y - gesture.cy, x - gesture.cx) - gesture.startAngle;
       const quarter = Math.PI / 2;
       const snapped = Math.round(angle / quarter) * quarter;
@@ -1807,7 +1863,7 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
     }
 
     if (gesture.kind === "scale") {
-      const [x, y] = toLogicalIn(rect, e.clientX, e.clientY);
+      const [x, y] = at(e.clientX, e.clientY);
       gesture.factor = Math.max(0.1, Math.min(10, Math.hypot(x - gesture.ax, y - gesture.ay) / gesture.startDist));
       scheduleFrame();
       return;
@@ -1820,12 +1876,12 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
     const events = typeof native.getCoalescedEvents === "function" ? native.getCoalescedEvents() : [];
 
     if (gesture.kind === "select") {
-      const [x, y] = toLogicalIn(rect, e.clientX, e.clientY);
+      const [x, y] = at(e.clientX, e.clientY);
       if (gesture.mode === "box") {
         gesture.points = [gesture.points[0], gesture.points[1], x, y];
       } else {
         for (const evt of events.length ? events : [native]) {
-          const [lx, ly] = toLogicalIn(rect, evt.clientX, evt.clientY);
+          const [lx, ly] = at(evt.clientX, evt.clientY);
           gesture.points.push(lx, ly);
         }
       }
@@ -1834,7 +1890,7 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
     }
 
     if (gesture.shape) {
-      adjustShape(gesture, ...toLogicalIn(rect, e.clientX, e.clientY));
+      adjustShape(gesture, ...at(e.clientX, e.clientY));
       scheduleFrame();
       return;
     }
@@ -1845,12 +1901,12 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
     // samples under MIN_SAMPLE_STEP_PX from the last kept one are dropped. A
     // stroke that reaches the point cap is committed and continued as a new
     // stroke from the same spot, with the same filter, so there is no seam.
-    const perPx = dimsRef.current.w / Math.max(1, rect.width);
+    const perPx = 1 / camRef.current.scale;
     const minStep = MIN_SAMPLE_STEP_PX * perPx;
     const samples = events.length ? events : [native];
     let draw: Extract<Gesture, { kind: "draw" }> = gesture;
     for (const [fx, fy] of filterInkBatch(draw.filter, samples)) {
-      const [x, y] = toLogicalIn(rect, fx, fy);
+      const [x, y] = at(fx, fy);
       const p: number[] = draw.points;
       if (Math.hypot(x - p[p.length - 2], y - p[p.length - 1]) < minStep) continue;
       if (p.length >= MAX_POINTS_PER_STROKE * 2) {
@@ -1865,7 +1921,7 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
       draw.points.push(x, y);
     }
     const last = samples[samples.length - 1];
-    draw.tip = toLogicalIn(rect, last.clientX, last.clientY);
+    draw.tip = at(last.clientX, last.clientY);
     // Any real movement restarts the hold-to-snap clock.
     const hold = draw.hold;
     if (!hold || Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > SHAPE_HOLD_SLOP_PX) {
@@ -1883,7 +1939,7 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
     const tip = draw.tip;
     const pts = draw.points;
     if (guess && tip && pts.length >= 4) {
-      const [gx, gy] = toLogicalIn(rect, guess.clientX, guess.clientY);
+      const [gx, gy] = at(guess.clientX, guess.clientY);
       const ax = pts[pts.length - 2];
       const ay = pts[pts.length - 1];
       let dirX = tip[0] - ax;
@@ -1912,12 +1968,12 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
     }
   }
 
-  function handlePointerUp(e: React.PointerEvent<HTMLCanvasElement>) {
+  function handlePointerUp(e: React.PointerEvent<HTMLDivElement>) {
     endTouch(e.pointerId);
     finalizeGesture(e.pointerId);
   }
 
-  function handlePointerLeave(e: React.PointerEvent<HTMLCanvasElement>) {
+  function handlePointerLeave(e: React.PointerEvent<HTMLDivElement>) {
     hoverRef.current = null;
     scheduleFrame();
     handlePointerUp(e);
@@ -1938,7 +1994,7 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
     drawOverlay();
   }
 
-  function handlePointerCancel(e: React.PointerEvent<HTMLCanvasElement>) {
+  function handlePointerCancel(e: React.PointerEvent<HTMLDivElement>) {
     endTouch(e.pointerId);
     abortGesture(e.pointerId);
   }
@@ -1958,19 +2014,16 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
     setSelection([]);
   }
 
-  // Zooming keeps one page point under the fingers, the pointer or the view's
-  // centre. The whole result (scale and clamped scroll offset) is worked out
-  // up front by pageLayout + scrollForAnchor, the preview shows exactly that,
-  // and the commit lands exactly there. The old preview scaled around a
-  // point and left the scroll clamp to the browser at commit, so the page
-  // jumped when the gesture ended near an edge or zoomed out, and the
-  // rounded page width made the committed size differ from the preview.
-  // A pinch or Ctrl+wheel in progress: the target zoom, the page point held
-  // in place (logical units) and the view it will commit to.
-  const previewRef = useRef<{ target: number; lx: number; ly: number; scale: number; left: number; top: number } | null>(null);
+  // Zooming keeps one point of the sheet under the fingers, the pointer or
+  // the view's centre (anchorCamera). A pinch or Ctrl+wheel in progress is
+  // shown as a GPU scale of the painted sheet, and the canvases are rebuilt
+  // once it settles, or at once if the view runs past what they cover.
+  // Rebuilding on every wheel tick or pinch frame is what made zoom stiff.
+  // `wx, wy`: the point a pinch holds under the fingers.
+  const previewRef = useRef<{ wx: number; wy: number } | null>(null);
   const settleTimerRef = useRef<number | null>(null);
 
-  // A client point as a point in the scroll view (inside the border).
+  // A client point as a point in the view (inside the border).
   function viewPoint(container: HTMLDivElement, clientX: number, clientY: number): [number, number] {
     const rect = container.getBoundingClientRect();
     const { viewW, viewH } = dimsRef.current;
@@ -1980,47 +2033,25 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
     ];
   }
 
-  // Where the view lands at zoom `z` with page point (lx, ly) at view point (ax, ay).
-  function viewAtZoom(z: number, lx: number, ly: number, ax: number, ay: number) {
-    const { viewW, viewH } = dimsRef.current;
-    const layout = pageLayout(
-      { zoom: z, viewW, viewH, inkRight: inkRightRef.current, minHeight: pageHeightRef.current },
-      PAGE_LIMITS,
-    );
-    return { scale: layout.scale, ...scrollForAnchor(layout, viewW, viewH, lx, ly, ax, ay) };
-  }
-
-  // Shows a zoom instantly as a GPU transform of the already painted sheet;
-  // the canvases are rebuilt once when the gesture settles. Rebuilding three
-  // full-page canvases on every wheel tick or pinch frame is what made zoom
-  // slow and stiff. `pin`: a pinch holds the page point that was under the
-  // fingers when it began, so the page follows the fingers as they move; a
+  // `pin`: a pinch holds the point that was under the fingers when it began,
+  // so the sheet follows the fingers as they move (zoom and pan together); a
   // wheel zooms toward wherever the pointer is now.
   function previewZoom(requested: number, anchor: { clientX: number; clientY: number }, pin = false) {
     const container = containerRef.current;
-    const sheet = sheetRef.current;
-    if (!container || !sheet) return;
+    if (!container) return;
     const next = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, requested));
     const [ax, ay] = viewPoint(container, anchor.clientX, anchor.clientY);
-    const current = previewRef.current;
-    let lx: number;
-    let ly: number;
-    if (current && pin) {
-      lx = current.lx;
-      ly = current.ly;
-    } else {
-      const from = current ?? { scale: dimsRef.current.scale, left: container.scrollLeft, top: container.scrollTop };
-      lx = (from.left + ax) / from.scale;
-      ly = (from.top + ay) / from.scale;
-    }
-    const view = viewAtZoom(next, lx, ly, ax, ay);
-    previewRef.current = { target: next, lx, ly, ...view };
-    // Page point P (at today's scale) shows at P * ratio + shift - scroll;
-    // after the commit it shows at P * ratio - view offset. Same place.
-    const ratio = view.scale / dimsRef.current.scale;
-    sheet.style.transformOrigin = "0 0";
-    sheet.style.transform = `translate(${container.scrollLeft - view.left}px, ${container.scrollTop - view.top}px) scale(${ratio})`;
+    const held = pin ? previewRef.current : null;
+    const [wx, wy] = held ? [held.wx, held.wy] : viewToWorld(ax, ay);
+    camRef.current = anchorCamera(dimsRef.current.base * next, wx, wy, ax, ay);
+    previewRef.current = { wx, wy };
+    zoomRef.current = next;
     setZoom(next);
+    applyTransform();
+    if (!viewCovered()) {
+      commitZoomPreview();
+      return;
+    }
     if (settleTimerRef.current != null) window.clearTimeout(settleTimerRef.current);
     settleTimerRef.current = window.setTimeout(commitZoomPreview, ZOOM_SETTLE_MS);
   }
@@ -2030,29 +2061,39 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
       window.clearTimeout(settleTimerRef.current);
       settleTimerRef.current = null;
     }
-    const preview = previewRef.current;
-    const sheet = sheetRef.current;
+    if (!previewRef.current) return;
     previewRef.current = null;
-    if (!preview || !sheet) return;
-    sheet.style.transform = "";
-    sheet.style.transformOrigin = "";
-    zoomRef.current = preview.target;
-    setZoom(preview.target);
-    applySizeRef.current({ left: preview.left, top: preview.top });
+    rebuild();
   }
 
   function setZoomTo(requested: number, anchor?: { clientX: number; clientY: number }) {
     const container = containerRef.current;
     if (!container) return;
-    if (previewRef.current) commitZoomPreview();
+    commitZoomPreview();
     const next = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, requested));
     if (Math.abs(next - zoomRef.current) < 0.001) return;
-    const { scale, viewW, viewH } = dimsRef.current;
+    const { viewW, viewH, base } = dimsRef.current;
     const [ax, ay] = anchor ? viewPoint(container, anchor.clientX, anchor.clientY) : [viewW / 2, viewH / 2];
-    const view = viewAtZoom(next, (container.scrollLeft + ax) / scale, (container.scrollTop + ay) / scale, ax, ay);
+    const [wx, wy] = viewToWorld(ax, ay);
+    camRef.current = anchorCamera(base * next, wx, wy, ax, ay);
     zoomRef.current = next;
     setZoom(next);
-    applySizeRef.current({ left: view.left, top: view.top });
+    rebuild();
+  }
+
+  // The fit button: all the ink in view, centred, no closer than 100%. An
+  // empty pad goes back to where a fresh one starts.
+  function fitToInk() {
+    commitZoomPreview();
+    const { viewW, viewH, base } = dimsRef.current;
+    const b = strokeBounds(localStrokesRef.current);
+    const fit = b
+      ? fitCamera(b, viewW, viewH, base, { minZoom: MIN_ZOOM, maxZoom: 1, padPx: FIT_PAD_PX })
+      : { zoom: 1, cam: { x: 0, y: 0, scale: base } };
+    zoomRef.current = fit.zoom;
+    camRef.current = fit.cam;
+    setZoom(fit.zoom);
+    rebuild();
   }
 
   // Applies a look to the selected ink: color and width go to pen strokes,
@@ -2115,16 +2156,26 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
     });
   }
 
-  function addSpace() {
-    setPageHeight((h) => Math.min(MAX_LOGICAL_HEIGHT, h + LOGICAL_HEIGHT_STEP));
-    // Two frames: one for React to commit the taller page, one for layout to
-    // settle before scrolling down to the new space.
-    requestAnimationFrame(() =>
-      requestAnimationFrame(() => {
-        const container = containerRef.current;
-        if (container) container.scrollTo({ top: container.scrollHeight, behavior: "smooth" });
-      }),
-    );
+  // Where pasted ink goes: under the ink already there, lined up with its
+  // left edge, or near the view's top-left on an empty pad.
+  function pasteOrigin(): [number, number] {
+    const b = strokeBounds(localStrokesRef.current);
+    if (b) return [b.minX, b.maxY + 40];
+    const [x, y] = viewToWorld(0, 0);
+    const s = camRef.current.scale;
+    return [x + 40 / s, y + 40 / s];
+  }
+
+  // Pans to ink that landed out of view, its top-left near the view's.
+  function reveal(added: Stroke[]) {
+    const b = strokeBounds(added);
+    if (!b) return;
+    const { viewW, viewH } = dimsRef.current;
+    const [x0, y0] = viewToWorld(0, 0);
+    const [x1, y1] = viewToWorld(viewW, viewH);
+    if (b.minX >= x0 && b.minY >= y0 && b.maxX <= x1 && b.maxY <= y1) return;
+    const s = camRef.current.scale;
+    panTo(b.minX - 40 / s, b.minY - 40 / s);
   }
 
   // Pasting a picture of handwriting traces it into pen strokes, below
@@ -2157,22 +2208,16 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
         return true;
       }
       const prev = localStrokesRef.current;
-      const { w: pageW } = dimsRef.current;
-      const startY = (strokeBounds(prev)?.maxY ?? 0) + 40;
-      const fit = Math.min(2, ((pageW - 80) * 0.6) / traced.width, (MAX_LOGICAL_HEIGHT - 120 - startY) / traced.height);
-      if (fit < 0.25) {
-        setNotice("There isn't enough room left on the page for that image.");
-        return true;
-      }
+      const [startX, startY] = pasteOrigin();
+      const fit = Math.min(2, ((SCRATCH_PAD_LOGICAL_WIDTH - 80) * 0.6) / traced.width);
       const imported = traced.strokes.map((points) => ({
-        points: points.map((v, i) => round1(i % 2 === 0 ? 40 + v * fit : startY + v * fit)),
+        points: points.map((v, i) => round1(i % 2 === 0 ? startX + v * fit : startY + v * fit)),
       }));
       const next = [...prev, ...imported];
-      if (next.length > MAX_STROKES_PER_QUESTION || JSON.stringify({ version: 1, strokes: next }).length > MAX_STROKES_JSON_CHARS) {
+      if (next.length > MAX_STROKES_PER_QUESTION || encodeInk(next).length > MAX_STROKES_JSON_CHARS) {
         setNotice("That image is too detailed to add. Crop it to the part you need.");
         return true;
       }
-      ensureHeight(startY + traced.height * fit);
       pushHistory(prev);
       commitStrokes(next);
       // Straight into select mode, so the new ink can be dragged into place or
@@ -2180,12 +2225,7 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
       setTool("select");
       setSelection(imported);
       setNotice("Added your image as ink. Drag it into place or resize it with the corners.");
-      requestAnimationFrame(() =>
-        requestAnimationFrame(() => {
-          const container = containerRef.current;
-          if (container) container.scrollTo({ top: Math.max(0, (startY - 40) * dimsRef.current.scale), behavior: "smooth" });
-        }),
-      );
+      reveal(imported);
       return true;
     } catch {
       if (!quiet) setNotice("Couldn't read that image.");
@@ -2204,27 +2244,21 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
       return;
     }
     const { text, replaced } = normalizeForPen(trimmed);
-    const { w: pageW } = dimsRef.current;
-    const laid = layoutTextAsInk(text, pageW - 80, PASTED_TEXT_SCALE);
+    const laid = layoutTextAsInk(text, SCRATCH_PAD_LOGICAL_WIDTH - 80, PASTED_TEXT_SCALE);
     if (laid.strokes.length === 0) {
       setNotice("There's no text to draw in what you pasted.");
       return;
     }
     const prev = localStrokesRef.current;
-    const startY = (strokeBounds(prev)?.maxY ?? 0) + 40;
-    if (startY + laid.height > MAX_LOGICAL_HEIGHT - 40) {
-      setNotice("There isn't enough room left on the page for that text.");
-      return;
-    }
+    const [startX, startY] = pasteOrigin();
     const imported: Stroke[] = laid.strokes.map((points) => ({
-      points: points.map((v, i) => round1(i % 2 === 0 ? 40 + v : startY + v)),
+      points: points.map((v, i) => round1(i % 2 === 0 ? startX + v : startY + v)),
     }));
     const next = [...prev, ...imported];
-    if (next.length > MAX_STROKES_PER_QUESTION || JSON.stringify({ version: 1, strokes: next }).length > MAX_STROKES_JSON_CHARS) {
+    if (next.length > MAX_STROKES_PER_QUESTION || encodeInk(next).length > MAX_STROKES_JSON_CHARS) {
       setNotice("The page is too full for that much text. Erase something or paste less.");
       return;
     }
-    ensureHeight(startY + laid.height);
     pushHistory(prev);
     commitStrokes(next);
     setTool("select");
@@ -2234,12 +2268,7 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
         ? "Added your text as ink. A few symbols it can't draw show as ?."
         : "Added your text as ink. Drag it into place or resize it with the corners.",
     );
-    requestAnimationFrame(() =>
-      requestAnimationFrame(() => {
-        const container = containerRef.current;
-        if (container) container.scrollTo({ top: Math.max(0, (startY - 40) * dimsRef.current.scale), behavior: "smooth" });
-      }),
-    );
+    reveal(imported);
   }
 
   // Pasted content that is not a plain image item: files with no type, or an
@@ -2265,21 +2294,34 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
   function zoomBy(factor: number) {
     setZoomTo(factor === 0 ? 1 : zoomRef.current * factor);
   }
-  const actionsRef = useRef({ deleteSelection, undo, importImage, importFromClipboard, importText, setSelection, copySelection, cutSelection, pasteInk, setNotice, zoomBy, setZoomTo, previewZoom });
-  actionsRef.current = { deleteSelection, undo, importImage, importFromClipboard, importText, setSelection, copySelection, cutSelection, pasteInk, setNotice, zoomBy, setZoomTo, previewZoom };
+  function setSpacePan(on: boolean) {
+    spaceHeldRef.current = on;
+    containerRef.current?.classList.toggle("is-space-pan", on);
+  }
+  const actionsRef = useRef({ deleteSelection, undo, importImage, importFromClipboard, importText, setSelection, copySelection, cutSelection, pasteInk, setNotice, zoomBy, setZoomTo, previewZoom, panBy, fitToInk, setSpacePan });
+  actionsRef.current = { deleteSelection, undo, importImage, importFromClipboard, importText, setSelection, copySelection, cutSelection, pasteInk, setNotice, zoomBy, setZoomTo, previewZoom, panBy, fitToInk, setSpacePan };
 
   // Ctrl+wheel (and a trackpad pinch, which arrives the same way) zooms toward
-  // the pointer. Attached natively because React's wheel listener is passive
-  // and could not stop the browser zooming the whole page instead.
+  // the pointer; a plain wheel or a two-finger trackpad scroll over the pad
+  // moves the view. Attached natively because React's wheel listener is
+  // passive and could not stop the browser scrolling or zooming the page.
   useEffect(() => {
     // On the window, not the canvas: the pad covers the screen, and a Ctrl+wheel
     // or trackpad pinch anywhere over it must zoom the pad, never the browser.
-    // The handler returns at once for plain scrolling, so it does not slow it.
     function onWheel(e: WheelEvent) {
-      if (!e.ctrlKey) return;
+      if (e.ctrlKey) {
+        e.preventDefault();
+        actionsRef.current.previewZoom(zoomRef.current * Math.exp(-e.deltaY * 0.01), { clientX: e.clientX, clientY: e.clientY });
+        return;
+      }
+      const container = containerRef.current;
+      if (!container || !(e.target instanceof Node) || !container.contains(e.target)) return;
       e.preventDefault();
-      const base = previewRef.current?.target ?? zoomRef.current;
-      actionsRef.current.previewZoom(base * Math.exp(-e.deltaY * 0.01), { clientX: e.clientX, clientY: e.clientY });
+      // Lines and pages (some mice, Firefox) to pixels.
+      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? container.clientHeight : 1;
+      // Shift turns a plain mouse wheel sideways.
+      const sideways = e.shiftKey && e.deltaX === 0;
+      actionsRef.current.panBy((sideways ? e.deltaY : e.deltaX) * unit, (sideways ? 0 : e.deltaY) * unit);
     }
     // Safari's own pinch-zoom gesture.
     const stopGesture = (e: Event) => e.preventDefault();
@@ -2300,6 +2342,16 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
     };
     function onKey(e: KeyboardEvent) {
       if (typingTarget(e.target)) return;
+      // Space held turns a mouse drag into a pan. Over the drawing area always;
+      // elsewhere not on a focused button, where space presses it.
+      if (
+        e.key === " " &&
+        (pointerOverRef.current || !(e.target instanceof Element && e.target.closest("button, a, [role='button']")))
+      ) {
+        e.preventDefault();
+        if (!e.repeat) actionsRef.current.setSpacePan(true);
+        return;
+      }
       const hasSelection = selectedRef.current.length > 0;
       if ((e.key === "Delete" || e.key === "Backspace") && hasSelection) {
         e.preventDefault();
@@ -2326,8 +2378,18 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
       } else if ((e.ctrlKey || e.metaKey) && e.key === "0") {
         e.preventDefault();
         actionsRef.current.zoomBy(0);
+      } else if (e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && e.code === "Digit1") {
+        e.preventDefault();
+        actionsRef.current.fitToInk();
       }
     }
+    function onKeyUp(e: KeyboardEvent) {
+      if (e.key !== " " || !spaceHeldRef.current) return;
+      // A focused button would otherwise click on the space's release.
+      e.preventDefault();
+      actionsRef.current.setSpacePan(false);
+    }
+    const releaseSpace = () => actionsRef.current.setSpacePan(false);
     function onPaste(e: ClipboardEvent) {
       if (typingTarget(e.target)) return;
       const data = e.clipboardData;
@@ -2363,16 +2425,17 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
     }
     // Capture phase, so Escape can be claimed before the modal's own handler.
     window.addEventListener("keydown", onKey, true);
+    window.addEventListener("keyup", onKeyUp, true);
+    window.addEventListener("blur", releaseSpace);
     window.addEventListener("paste", onPaste);
     return () => {
       window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("keyup", onKeyUp, true);
+      window.removeEventListener("blur", releaseSpace);
       window.removeEventListener("paste", onPaste);
     };
   }, []);
 
-  const paperClass =
-    paperStyle === "lined" ? "scratchpad-paper-lined" : paperStyle === "graph" ? "scratchpad-paper-graph" : "scratchpad-paper-blank";
-  const atMaxHeight = pageHeight >= MAX_LOGICAL_HEIGHT;
   const hasSelection = selected.length > 0;
 
   return (
@@ -2482,13 +2545,16 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
           <button type="button" className="scratchpad-tool-btn" onClick={() => zoomBy(ZOOM_STEP)} disabled={zoom >= MAX_ZOOM} aria-label="Zoom in" title="Zoom in (Ctrl++)">
             <ZoomIn size={16} />
           </button>
+          <button type="button" className="scratchpad-tool-btn" onClick={fitToInk} aria-label="Fit to your writing" title="Fit to your writing (Shift+1)">
+            <FitIcon size={16} />
+          </button>
         </div>
         <button
           type="button"
           className={`scratchpad-finger-toggle${allowFingerDraw ? " is-active" : ""}`}
           onClick={toggleFingerDraw}
           aria-pressed={allowFingerDraw}
-          title={allowFingerDraw ? "Finger draws on the page" : "Finger scrolls the page, only a stylus draws"}
+          title={allowFingerDraw ? "Finger draws on the page" : "Finger moves the page, only a stylus draws"}
         >
           <Hand size={14} />
           {allowFingerDraw ? "Draw with finger" : "Finger scrolls"}
@@ -2591,30 +2657,33 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
         </p>
       ) : null}
       {onEdgeDrag ? <EdgeGrip edge="top" onDrag={onEdgeDrag} /> : null}
-      <div ref={containerRef} className="scratchpad-canvas-container">
-        <div ref={pageRef} className="scratchpad-page">
-          <div ref={sheetRef} className={`scratchpad-sheet ${paperClass}`}>
-            <canvas ref={staticCanvasRef} className="scratchpad-canvas scratchpad-canvas--static" aria-hidden="true" />
-            <canvas ref={overlayCanvasRef} className="scratchpad-canvas scratchpad-canvas--overlay" aria-hidden="true" />
-            <canvas
-              ref={liveCanvasRef}
-              className={`scratchpad-canvas scratchpad-canvas--live${tool === "erase" ? " is-erasing" : ""}${
-                tool === "select" ? " is-selecting" : ""
-              }${allowFingerDraw ? "" : " allows-scroll"}`}
-              onPointerDown={handlePointerDown}
-              onPointerMove={handlePointerMove}
-              onPointerUp={handlePointerUp}
-              onPointerCancel={handlePointerCancel}
-              onPointerLeave={handlePointerLeave}
-            />
-          </div>
+      {/* The box takes the input, not a canvas: the canvases cover the view
+          plus a margin, and mid-zoom they may not reach every edge of it. */}
+      <div
+        ref={containerRef}
+        className={`scratchpad-canvas-container scratchpad-camera${tool === "erase" ? " is-erasing" : ""}${
+          tool === "select" ? " is-selecting" : ""
+        }${allowFingerDraw ? "" : " allows-scroll"}`}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerCancel}
+        onPointerLeave={(e) => {
+          if (e.pointerType === "mouse") pointerOverRef.current = false;
+          handlePointerLeave(e);
+        }}
+        onPointerEnter={(e) => {
+          if (e.pointerType === "mouse") pointerOverRef.current = true;
+        }}
+      >
+        <div ref={sheetRef} className="scratchpad-sheet">
+          <canvas ref={paperCanvasRef} className="scratchpad-canvas scratchpad-canvas--paper" aria-hidden="true" />
+          <canvas ref={staticCanvasRef} className="scratchpad-canvas scratchpad-canvas--static" aria-hidden="true" />
+          <canvas ref={overlayCanvasRef} className="scratchpad-canvas scratchpad-canvas--overlay" aria-hidden="true" />
+          <canvas ref={liveCanvasRef} className="scratchpad-canvas scratchpad-canvas--live" aria-hidden="true" />
         </div>
       </div>
       {onEdgeDrag ? <EdgeGrip edge="bottom" onDrag={onEdgeDrag} /> : null}
-      <button type="button" className="scratchpad-extend-btn" onClick={addSpace} disabled={atMaxHeight}>
-        <PlusIcon size={13} />
-        {atMaxHeight ? "Page is at its full length" : "Add more space"}
-      </button>
     </div>
   );
 }

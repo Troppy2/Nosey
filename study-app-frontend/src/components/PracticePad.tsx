@@ -12,6 +12,7 @@ import {
   exportScratchPadPng,
   isScratchPadEmpty,
   parseScratchPadJson,
+  serializeScratchPad,
   ScratchPadModal,
   type PaperStyle,
   type ScratchPadData,
@@ -219,7 +220,7 @@ export function PracticePad({
   // student was still drawing. It only hears about done / gave up.
   function handleInk(next: ScratchPadData) {
     setData(next);
-    const strokes = JSON.stringify(next);
+    const strokes = serializeScratchPad(next);
     producedJsonRef.current = strokes;
     queueSave({ strokes });
   }

@@ -1,0 +1,44 @@
+/* The scratch pad as an infinite sheet seen through a camera (ScratchPad.tsx,
+   lib/inkView.ts). The box no longer scrolls: panning and zooming move the
+   sheet by a transform, and the box takes all pointer input. Two classes, so
+   these win over the old page-model rules in legacy/ whatever the load order. */
+.scratchpad-canvas-container.scratchpad-camera {
+  overflow: hidden;
+  scrollbar-gutter: auto;
+  /* Every touch is handled in the pointer handlers (see the legacy note on
+     .scratchpad-canvas--live): the browser must never claim a gesture. */
+  touch-action: none;
+  cursor: crosshair;
+  overscroll-behavior: contain;
+}
+
+.scratchpad-camera.is-erasing {
+  cursor: cell;
+}
+
+.scratchpad-camera.allows-scroll,
+.scratchpad-camera.is-space-pan {
+  cursor: grab;
+}
+
+.scratchpad-camera.is-space-pan:active {
+  cursor: grabbing;
+}
+
+/* A point at the sheet's origin, not a box: the canvases inside sit at any
+   page offset, negative included, and must never be clipped to it. */
+.scratchpad-camera .scratchpad-sheet {
+  inset: auto;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  overflow: visible;
+  transform-origin: 0 0;
+}
+
+/* Input goes to the box, so the cursor is the box's everywhere. */
+.scratchpad-camera .scratchpad-canvas {
+  pointer-events: none;
+  cursor: inherit;
+}
