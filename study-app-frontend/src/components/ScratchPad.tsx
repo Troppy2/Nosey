@@ -1,5 +1,5 @@
 import { BoxSelect, Clipboard, ClipboardPaste, Delete, Eraser, Hand, Highlighter, ImageDown, LassoSelect, Maximize2, Minimize2, PanelTopClose, PanelTopOpen, ZoomIn, ZoomOut } from "lucide-react";
-import { UndoIcon } from "../icons";
+import { MathIcon, UndoIcon } from "../icons";
 import { ChevronDownIcon, CloseIcon, CopyIcon, FitIcon, PencilIcon, TrashIcon } from "../icons";
 import { createPortal } from "react-dom";
 import {
@@ -13,7 +13,9 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
-import { scopeKey } from "../lib/api";
+import { evaluatePadMath, scopeKey } from "../lib/api";
+import type { PadCalcResult } from "../lib/types";
+import { PadCalcBar } from "./PadCalcBar";
 import { decodeInk, encodeInk } from "../lib/inkCodec";
 import { traceInk } from "../lib/inkTrace";
 import {
@@ -876,9 +878,18 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
     setHistory((h) => [...h, snapshot].slice(-HISTORY_LIMIT));
   }, []);
 
+  // Circle-to-calculate (spec-pad-calculator.md): what Kojo read from the
+  // selection and its value, shown in PadCalcBar until pasted or closed.
+  const [calc, setCalc] = useState<{ busy: boolean; result: PadCalcResult | null } | null>(null);
+  const calcRunRef = useRef(0);
+
   const setSelection = useCallback((next: Stroke[]) => {
     selectedRef.current = next;
     setSelected(next);
+    if (next.length === 0) {
+      calcRunRef.current += 1;
+      setCalc(null);
+    }
   }, []);
 
   useEffect(() => {
@@ -1472,6 +1483,58 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
     } catch {
       setNotice("Couldn't copy a picture here. Your browser blocked the clipboard.");
     }
+  }
+
+  // Sends the circled ink (or a corrected typed expression) to be worked out.
+  // Kojo only reads the writing; the server computes the value.
+  async function calculateSelection(expression?: string) {
+    let input: { image_b64: string } | { expression: string };
+    if (expression !== undefined) {
+      input = { expression };
+    } else {
+      const sel = selectedRef.current.filter((st) => !st.h);
+      const png = sel.length ? exportScratchPadPng({ version: 1, strokes: sel }) : null;
+      if (!png) {
+        setNotice("Circle some numbers first.");
+        return;
+      }
+      input = { image_b64: png };
+    }
+    const run = ++calcRunRef.current;
+    setCalc((prev) => ({ busy: true, result: prev?.result ?? null }));
+    try {
+      const result = await evaluatePadMath(input);
+      if (run === calcRunRef.current) setCalc({ busy: false, result });
+    } catch (err) {
+      if (run !== calcRunRef.current) return;
+      setCalc(null);
+      setNotice(err instanceof Error && err.message ? err.message : "Kojo couldn't work that out. Try again.");
+    }
+  }
+
+  // Writes "= value" in pen strokes just right of the selection, sized to it.
+  function pasteCalcAnswer(value: string) {
+    const b = strokeBounds(selectedRef.current);
+    const { text } = normalizeForPen(`= ${value}`);
+    const probe = layoutTextAsInk(text, 100000, 1);
+    if (!b || probe.strokes.length === 0 || probe.height <= 0) return;
+    const scale = Math.min(2.5, Math.max(0.6, ((b.maxY - b.minY) * 0.8) / probe.height));
+    const laid = layoutTextAsInk(text, 100000, scale);
+    const startX = b.maxX + 16;
+    const startY = (b.minY + b.maxY) / 2 - laid.height / 2;
+    const prev = localStrokesRef.current;
+    const added: Stroke[] = laid.strokes.map((points) => ({
+      points: points.map((v, i) => round1(i % 2 === 0 ? startX + v : startY + v)),
+    }));
+    const next = [...prev, ...added];
+    if (next.length > MAX_STROKES_PER_QUESTION || encodeInk(next).length > MAX_STROKES_JSON_CHARS) {
+      setNotice("The page is too full to add the answer. Erase something first.");
+      return;
+    }
+    pushHistory(prev);
+    commitStrokes(next);
+    setSelection([]);
+    reveal(added);
   }
 
   // The toolbar Paste: a picture on the clipboard becomes ink, otherwise ink
@@ -2536,6 +2599,16 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
             >
               <ImageDown size={16} />
             </button>
+            <button
+              type="button"
+              className={`scratchpad-tool-btn${calc ? " is-active" : ""}`}
+              onClick={() => void calculateSelection()}
+              disabled={calc?.busy}
+              aria-label="Work out the circled math"
+              title="Work out the circled math"
+            >
+              <MathIcon size={16} />
+            </button>
             <button type="button" className="scratchpad-tool-btn" onClick={duplicateSelection} aria-label="Duplicate selection" title="Duplicate">
               <CopyIcon size={16} />
             </button>
@@ -2669,6 +2742,18 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
             </>
           )}
         </div>
+      ) : null}
+      {calc && hasSelection ? (
+        <PadCalcBar
+          busy={calc.busy}
+          result={calc.result}
+          onPaste={(value) => pasteCalcAnswer(value)}
+          onRecalculate={(expression) => void calculateSelection(expression)}
+          onClose={() => {
+            calcRunRef.current += 1;
+            setCalc(null);
+          }}
+        />
       ) : null}
       {notice ? (
         <p className="scratchpad-notice" role="status">

@@ -29,7 +29,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from src.config import settings
 from src.limiter import limiter
-from src.routes import admin, attempts, auth, flashcards, folder_files, folders, health, job_descriptions, kojo, learning_modules, leetcode, leetcode_repair, lectures, mcp, mcp_oauth, mock_interview, pattern_trails, practice_problems, saved_resume, slash_commands, speech, study_plans, surveys, system_design, tests, tower_defense, usage
+from src.routes import admin, attempts, auth, flashcards, folder_files, folders, health, job_descriptions, kojo, learning_modules, leetcode, leetcode_repair, lectures, mcp, mcp_oauth, mock_interview, pad_calc, pattern_trails, practice_problems, saved_resume, slash_commands, speech, study_plans, surveys, system_design, tests, tower_defense, usage
 from src.services import upload_recovery
 from src.utils.safety_notice import SAFETY_HEADER, SafetyNoticeMiddleware
 from src.utils.validators import MAX_UPLOAD_TOTAL_SIZE_BYTES
@@ -137,3 +137,4 @@ app.include_router(system_design.router)
 app.include_router(usage.router)
 app.include_router(mcp_oauth.router)
 app.include_router(mcp.router)
+app.include_router(pad_calc.router)

@@ -3431,3 +3431,12 @@ export async function updateTDCharacter(id: number, body: import("./types").TDCh
 export async function deleteTDCharacter(id: number): Promise<void> {
   await request<void>(`/tower-defense/characters/${id}`, { method: "DELETE" });
 }
+
+// Scratch pad calculator: send the circled ink as a PNG (Kojo reads it, counts toward
+// the Kojo budget) or a typed expression (the Edit path, no read, not counted).
+export function evaluatePadMath(input: { image_b64: string } | { expression: string }) {
+  return request<import("./types").PadCalcResult>("/scratchpad/evaluate", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}

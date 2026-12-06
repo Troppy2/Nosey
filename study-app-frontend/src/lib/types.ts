@@ -1950,3 +1950,13 @@ export type TDRunSaved = {
   new_cosmetics: string[];
 };
 export type TDFolderSummary = { best_wave: Partial<Record<TDBoardKey, number>>; best_score: number; runs: TDRun[] };
+
+// Scratch pad calculator (POST /scratchpad/evaluate). ok=false carries a plain reason.
+export interface PadCalcResult {
+  ok: boolean;
+  expression: string | null;
+  value: string | null;
+  exact: string | null;
+  error: string | null;
+  error_kind: "unreadable" | "variable" | "syntax" | "math" | "too_big" | null;
+}
