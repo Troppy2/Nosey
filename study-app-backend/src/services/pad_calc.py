@@ -20,6 +20,7 @@ MAX_EXPR_CHARS = 200
 MAX_FACTORIAL = 170
 MAX_POW_EXPONENT = 1000
 MAX_ABS_VALUE = 1e300
+MAX_EXACT_BITS = 4096
 
 Num = Union[Fraction, float]
 
@@ -347,6 +348,10 @@ def _pow(base: Num, exp: Num) -> Num:
     if isinstance(base, Fraction) and isinstance(exp, Fraction) and exp.denominator == 1:
         if abs(base) > 1 and abs(int(exp)) * math.log10(float(abs(base))) > 300:
             raise CalcError("That number is too big to work out.", "too_big")
+        bits = max(base.numerator.bit_length(), base.denominator.bit_length())
+        if abs(int(exp)) * bits > MAX_EXACT_BITS:
+            # Small in value but huge in digits, e.g. (1/7)^1000: go inexact.
+            return _check(_f(base) ** int(exp))
         return _check(base ** int(exp))
     if base < 0:
         raise CalcError("Can't raise a negative number to a fractional power.")
@@ -357,6 +362,14 @@ def _pow(base: Num, exp: Num) -> Num:
 
 
 def _check(v: Num) -> Num:
+    # Exact fractions keep their digits through every step; past a few
+    # thousand bits they are converted to float so no chain of steps can
+    # build a number too long to work with.
+    if isinstance(v, Fraction) and max(v.numerator.bit_length(), v.denominator.bit_length()) > MAX_EXACT_BITS:
+        try:
+            v = float(v)
+        except OverflowError as exc:
+            raise CalcError("That number is too big to work out.", "too_big") from exc
     if isinstance(v, complex) or (isinstance(v, float) and not math.isfinite(v)):
         raise CalcError("That doesn't have a real answer.")
     if abs(_f(v)) > MAX_ABS_VALUE:

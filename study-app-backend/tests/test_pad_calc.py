@@ -79,6 +79,17 @@ def test_z_probability_keeps_what_was_written():
     assert evaluate("P(Z<-1.2)+P(Z>1.4)").expression == "P(Z<-1.2)+P(Z>1.4)"
 
 
+def test_huge_exact_fractions_stay_fast():
+    import time
+
+    start = time.perf_counter()
+    assert evaluate("((1/7)^1000)^1000").value == "0"
+    assert evaluate("(0.123456789^999)*(0.987654321^999)*(1/2^900)").value == "0"
+    with pytest.raises(CalcError):
+        evaluate("nCr(10000,5000)")
+    assert time.perf_counter() - start < 1
+
+
 def test_clean_reader_reply():
     assert _clean("```\n3*4\n```") == "3*4"
     assert _clean("NONE") is None
