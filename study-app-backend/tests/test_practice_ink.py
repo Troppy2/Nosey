@@ -43,3 +43,7 @@ def test_has_ink_reads_v2():
 
 def test_has_ink_still_reads_v1():
     assert has_ink(json.dumps({"version": 1, "strokes": [{"points": [10, 10, 200, 150]}]}))
+
+
+def test_decode_rejects_overlong_varints():
+    assert _decode_points("g" * 200_000 + "A") is None
