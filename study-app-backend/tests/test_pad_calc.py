@@ -42,6 +42,14 @@ from src.services.pad_calc_reader import _clean
         ("P(z < -1.2) + P(Z > 1.4)", "0.1958", None),
         ("P(-1<Z<2)", "0.8186", None),
         ("P(Z<=1.96)", "0.975", None),
+        ("z = (209 - 215) / 5", "-1.2", None),
+        ("z_1 = (222 - 215) / 5 =", "1.4", None),
+        ("2 = (209 - 215) / 5", "-1.2", None),
+        ("z1 = (222-215)/5 = 1.4", "1.4", None),
+        ("μ = 4(0.2) + 5(0.4)", "2.8", None),
+        ("12 * x * 7", "84", None),
+        ("12 x 7", "84", None),
+        ("(6 - 2) * x * 5", "20", None),
     ],
 )
 def test_evaluates_numbers(expr, value, exact):
@@ -55,6 +63,7 @@ def test_evaluates_numbers(expr, value, exact):
         ("x+1", "variable"),
         ("P(Z<x)", "variable"),
         ("2x=4", "variable"),
+        ("3+4 = 2+5", "variable"),
         ("solve(x)", "variable"),
         ("d/dx(3)", "variable"),
         ("1/0", "math"),
