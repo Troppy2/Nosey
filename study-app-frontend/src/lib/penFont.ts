@@ -1,7 +1,8 @@
 // Single-stroke glyphs for drawing pasted text as ink in the scratch pad.
 // Hershey "Sans 1-stroke" (futural): Dr. A. V. Hershey's public-domain
 // engraving fonts, as ported to JSON by the hersheytext package (MIT,
-// (c) 2014 James T). Generated; do not edit by hand.
+// (c) 2014 James T). Generated; do not edit by hand. One change since: the
+// dots of . , : ; moved down 3 units to sit on the baseline (they floated).
 //
 // Each glyph: [half advance, polylines]. Polylines are separated by "|",
 // points by spaces, each point "x,y" in font units: cap height runs from
@@ -22,9 +23,9 @@ export const PEN_GLYPHS: Readonly<Record<string, readonly [number, string]>> = {
   ")": [7, "3,-3 5,-1 7,2 9,6 10,11 10,15 9,20 7,24 5,27 3,29"],
   "*": [8, "8,7 8,19|3,10 13,16|13,10 3,16"],
   "+": [13, "13,4 13,22|4,13 22,13"],
-  ",": [4, "5,18 4,19 3,18 4,17 5,18 5,20 3,22"],
+  ",": [4, "5,21 4,22 3,21 4,20 5,21 5,23 3,25"],
   "-": [13, "4,13 22,13"],
-  ".": [4, "4,17 3,18 4,19 5,18 4,17"],
+  ".": [4, "4,20 3,21 4,22 5,21 4,20"],
   "/": [11, "20,-3 2,29"],
   "0": [10, "9,1 6,2 4,5 3,10 3,13 4,18 6,21 9,22 11,22 14,21 16,18 17,13 17,10 16,5 14,2 11,1 9,1"],
   "1": [10, "6,5 8,4 11,1 11,22"],
@@ -36,8 +37,8 @@ export const PEN_GLYPHS: Readonly<Record<string, readonly [number, string]>> = {
   "7": [10, "17,1 7,22|3,1 17,1"],
   "8": [10, "8,1 5,2 4,4 4,6 5,8 7,9 11,10 14,11 16,13 17,15 17,18 16,20 15,21 12,22 8,22 5,21 4,20 3,18 3,15 4,13 6,11 9,10 13,9 15,8 16,6 16,4 15,2 12,1 8,1"],
   "9": [10, "16,8 15,11 13,13 10,14 9,14 6,13 4,11 3,8 3,7 4,4 6,2 9,1 10,1 13,2 15,4 16,8 16,13 15,18 13,21 10,22 8,22 5,21 4,19"],
-  ":": [4, "4,10 3,11 4,12 5,11 4,10|4,17 3,18 4,19 5,18 4,17"],
-  ";": [4, "4,10 3,11 4,12 5,11 4,10|5,18 4,19 3,18 4,17 5,18 5,20 3,22"],
+  ":": [4, "4,10 3,11 4,12 5,11 4,10|4,20 3,21 4,22 5,21 4,20"],
+  ";": [4, "4,10 3,11 4,12 5,11 4,10|5,21 4,22 3,21 4,20 5,21 5,23 3,25"],
   "<": [12, "20,4 4,13 20,22"],
   "=": [13, "4,10 22,10|4,16 22,16"],
   ">": [12, "4,4 20,13 4,22"],
