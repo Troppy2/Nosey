@@ -168,8 +168,32 @@ def normalize(expr: str) -> str:
     s = expr.strip()
     for a, b in _REPLACE.items():
         s = s.replace(a, b)
-    s = s.rstrip("= ").strip()
-    return s
+    s = _strip_labels(s.strip())
+    s = _TIMES_X.sub("*", s)
+    return s.strip()
+
+
+# A label before the work: "z =", "z_1 =", "mu =", or a lone character (a
+# handwritten z is often read as 2). Starts with a letter, at most 4 chars,
+# or a single digit; "2x" is not a label.
+_LABEL = re.compile(r"^(?:[A-Za-z\u0370-\u03ff][A-Za-z0-9_\u0370-\u03ff{}]{0,4}|\d)$")
+_PLAIN_NUMBER = re.compile(r"^-?\d*\.?\d+$")
+_EQUALS = re.compile(r"(?<![<>])=")
+# "12 x 7" or "12 * x * 7": a cross read as the letter x, between two numbers.
+_TIMES_X = re.compile(r"(?<=[\d).])\s*\*?\s*[xX]\s*\*?\s*(?=[\d(.])")
+
+
+def _strip_labels(s: str) -> str:
+    """z_1 = (222-215)/5 = 1.4  ->  (222-215)/5. Keeps the = when what is
+    left is a real equation, so the tokenizer still refuses it."""
+    parts = [part.strip() for part in _EQUALS.split(s)]
+    parts = [part for part in parts if part]
+    while len(parts) > 1 and _LABEL.match(parts[0]):
+        parts.pop(0)
+    # A written answer after the work ("= 1.4") is dropped.
+    while len(parts) > 1 and _PLAIN_NUMBER.match(parts[-1]):
+        parts.pop()
+    return " = ".join(parts)
 
 
 # Standard normal probabilities as written by hand: P(Z<a), P(Z>a), P(a<Z<b),
