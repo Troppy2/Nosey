@@ -64,6 +64,7 @@ def summary(progress: list[dict[str, Any]]) -> dict[str, int]:
 # first point absolute and the rest as deltas.
 _INK_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
 _INK_INDEX = {ch: i for i, ch in enumerate(_INK_ALPHABET)}
+_MAX_VARINT_MUL = 32**7
 
 
 def _decode_points(d: str) -> Optional[list[float]]:
@@ -74,6 +75,10 @@ def _decode_points(d: str) -> Optional[list[float]]:
         if k is None:
             return None
         if k >= 32:
+            # Real values fit in 4 letters; a long run would only build a huge
+            # integer (quadratic CPU on a crafted 200k-char string).
+            if mul >= _MAX_VARINT_MUL:
+                return None
             n += (k - 32) * mul
             mul *= 32
             open_ = True
