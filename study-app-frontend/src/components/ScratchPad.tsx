@@ -102,8 +102,25 @@ export function parseScratchPadJson(raw: string | null | undefined): ScratchPadD
 }
 
 // The drawing as it is saved: the compact version 2 string (lib/inkCodec).
+// Cached per strokes array: every edit makes a new array, and autosave, the
+// local backup and the exit save all ask for the same page.
+const serialized = new WeakMap<Stroke[], string>();
 export function serializeScratchPad(data: ScratchPadData): string {
-  return encodeInk(data.strokes);
+  let out = serialized.get(data.strokes);
+  if (out === undefined) {
+    out = encodeInk(data.strokes);
+    serialized.set(data.strokes, out);
+  }
+  return out;
+}
+
+// Open pads hold their newest ink for NOTIFY_DELAY_MS before telling the host.
+// A host saving on exit calls this first: React unmounts the host before the
+// pad, and beforeunload fires before the pad's pagehide, so without it the
+// last strokes never reach the save.
+const openPadFlushers = new Set<() => void>();
+export function flushScratchPads(): void {
+  for (const flush of [...openPadFlushers]) flush();
 }
 
 // Ramer-Douglas-Peucker simplification, run on a stroke at pointerup. Cuts
@@ -844,9 +861,11 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
     const flushIfHidden = () => {
       if (document.visibilityState === "hidden") flushNotify();
     };
+    openPadFlushers.add(flushNotify);
     window.addEventListener("pagehide", flushNotify);
     document.addEventListener("visibilitychange", flushIfHidden);
     return () => {
+      openPadFlushers.delete(flushNotify);
       window.removeEventListener("pagehide", flushNotify);
       document.removeEventListener("visibilitychange", flushIfHidden);
       flushNotify();

@@ -59,6 +59,39 @@ def summary(progress: list[dict[str, Any]]) -> dict[str, int]:
     }
 
 
+# Mirror of decodePoints in study-app-frontend/src/lib/inkCodec.ts (save
+# format version 2): zigzag varints in a 64-letter alphabet, tenths of a unit,
+# first point absolute and the rest as deltas.
+_INK_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+_INK_INDEX = {ch: i for i, ch in enumerate(_INK_ALPHABET)}
+
+
+def _decode_points(d: str) -> Optional[list[float]]:
+    values: list[int] = []
+    n, mul, open_ = 0, 1, False
+    for ch in d:
+        k = _INK_INDEX.get(ch)
+        if k is None:
+            return None
+        if k >= 32:
+            n += (k - 32) * mul
+            mul *= 32
+            open_ = True
+        else:
+            n += k * mul
+            values.append(n // 2 if n % 2 == 0 else -(n + 1) // 2)
+            n, mul, open_ = 0, 1, False
+    if open_ or len(values) % 2:
+        return None
+    points: list[float] = []
+    x = y = 0
+    for i in range(0, len(values), 2):
+        x += values[i]
+        y += values[i + 1]
+        points += [x / 10, y / 10]
+    return points
+
+
 def has_ink(strokes_json: Optional[str]) -> bool:
     """Server-side twin of isScratchPadEmpty: real (non-highlighter) ink, big enough."""
     if not strokes_json:
@@ -76,6 +109,8 @@ def has_ink(strokes_json: Optional[str]) -> bool:
         if not isinstance(stroke, dict) or stroke.get("h"):
             continue
         points = stroke.get("points")
+        if points is None and isinstance(stroke.get("d"), str):
+            points = _decode_points(stroke["d"])
         if not isinstance(points, list):
             continue
         for i in range(0, len(points) - 1, 2):

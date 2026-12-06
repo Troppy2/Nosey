@@ -205,6 +205,10 @@ class AttemptRepository(BaseRepository[UserAttempt]):
         One statement, no read: autosave sends only the questions that changed
         since its last save, and stroke JSON is never pulled back to compare.
         Answers not in ``answers`` are left alone. Caller holds the draft lock.
+
+        Strokes: None keeps what is saved, "" clears it, anything else replaces
+        it. The exit save drops strokes too big for a keepalive request; when
+        None meant "clear", that wiped the whole drawing.
         """
         if not answers:
             return
@@ -223,11 +227,16 @@ class AttemptRepository(BaseRepository[UserAttempt]):
                 for question_id, (user_answer, work_strokes) in answers.items()
             ]
         )
+        incoming = stmt.excluded.work_strokes
         stmt = stmt.on_conflict_do_update(
             index_elements=[UserAnswer.attempt_id, UserAnswer.question_id],
             set_={
                 "user_answer": stmt.excluded.user_answer,
-                "work_strokes": stmt.excluded.work_strokes,
+                "work_strokes": case(
+                    (incoming.is_(None), UserAnswer.work_strokes),
+                    (incoming == "", None),
+                    else_=incoming,
+                ),
             },
         )
         await self.session.execute(stmt)

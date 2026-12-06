@@ -82,6 +82,32 @@ async def test_saves_upsert_only_sent_answers(db_session_maker):
 
 
 @pytest.mark.asyncio
+async def test_omitted_strokes_keep_the_drawing_and_blank_clears_it(db_session_maker):
+    # The exit save drops strokes too big for a keepalive body. Omitted strokes
+    # used to overwrite the saved drawing with NULL, wiping the whole page.
+    async with db_session_maker() as session:
+        user, test, (q1, q2, _q3) = await _seed(session)
+        service = GradingService()
+        first = await service.save_draft_attempt(
+            test.id, user.id,
+            [DraftAttemptAnswer(question_id=q1, user_answer="", work_strokes="INK1"),
+             DraftAttemptAnswer(question_id=q2, user_answer="", work_strokes="INK2")],
+            session,
+        )
+        await service.save_draft_attempt(
+            test.id, user.id,
+            [DraftAttemptAnswer(question_id=q1, user_answer="typed"),
+             DraftAttemptAnswer(question_id=q2, user_answer="", work_strokes="")],
+            session,
+        )
+        after = await _answers(session, first.attempt_id)
+
+    assert after[q1].user_answer == "typed"
+    assert after[q1].work_strokes == "INK1"
+    assert after[q2].work_strokes is None
+
+
+@pytest.mark.asyncio
 async def test_draft_create_conflict_reuses_existing(db_session_maker, monkeypatch):
     async with db_session_maker() as session:
         user, test, _ = await _seed(session)

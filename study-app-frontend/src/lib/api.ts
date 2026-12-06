@@ -897,8 +897,9 @@ const KEEPALIVE_BODY_LIMIT = 60_000;
 // Last-chance save when the page is closing or the test unmounts. A plain
 // fetch is cancelled with the page; keepalive lets it finish. sendBeacon was
 // used before but cannot send the Authorization header, so it always 401'd.
-// Strokes are dropped if the body is too big: typed answers matter most, and
-// the last autosave already holds the strokes up to a second ago.
+// Strokes are dropped if the body is too big: the server keeps its saved copy
+// when strokes are omitted, and the local ink backup (lib/inkBackup) holds the
+// newest page for the next visit.
 export function saveDraftAttemptOnExit(testId: number, answers: DraftAttemptAnswer[]): void {
   const token = localStorage.getItem(TOKEN_KEY);
   let body = JSON.stringify({ answers });
@@ -1143,6 +1144,32 @@ export async function saveModulePractice(
     method: "PUT",
     body: JSON.stringify(body),
   });
+}
+
+// Last-chance practice save as the page closes (keepalive, like
+// saveDraftAttemptOnExit). Ink over the keepalive limit is left out: omitted
+// strokes keep the server's copy, and the local ink backup holds the rest.
+export function saveModulePracticeOnExit(
+  moduleId: number,
+  index: number,
+  body: { strokes?: string; typed?: string },
+): void {
+  let payload = JSON.stringify(body);
+  if (payload.length > KEEPALIVE_BODY_LIMIT) {
+    const { strokes: _strokes, ...rest } = body;
+    if (rest.typed === undefined) return;
+    payload = JSON.stringify(rest);
+    if (payload.length > KEEPALIVE_BODY_LIMIT) return;
+  }
+  const token = localStorage.getItem(TOKEN_KEY);
+  const headers = new Headers({ "Content-Type": "application/json" });
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  fetch(`${API_BASE_URL}/learning-modules/${moduleId}/practice/${index}`, {
+    method: "PUT",
+    headers,
+    body: payload,
+    keepalive: true,
+  }).catch(() => { /* page is going away */ });
 }
 
 export async function submitModuleQuiz(moduleId: number, answers: number[]): Promise<QuizAttemptResult> {

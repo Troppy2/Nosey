@@ -1,15 +1,18 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { CheckCircleIcon, ChevronDownIcon, ChevronRightIcon, CrossCircleIcon, PencilIcon } from "../icons";
-import { saveModulePractice } from "../lib/api";
+import { saveModulePractice, saveModulePracticeOnExit } from "../lib/api";
+import { backupInk, clearInkBackup, practiceInkKey, readInkBackup } from "../lib/inkBackup";
 import type { PadMode } from "../lib/practicePads";
 import type { PracticeItemState } from "../lib/types";
 import { Button } from "./Button";
 import { FormError } from "./FormError";
+import { InkConflictModal } from "./InkConflictModal";
 import { MarkdownContent } from "./MarkdownContent";
 import { useSettings } from "../lib/useSettings";
 import {
   exportScratchPadPng,
+  flushScratchPads,
   isScratchPadEmpty,
   parseScratchPadJson,
   serializeScratchPad,
@@ -144,8 +147,23 @@ export function PracticePad({
   // re-parsed copy instead made it adopt that copy as an outside reset and
   // drop any stroke drawn since (the "lines disappear" bug). Saved ink from
   // the server is only parsed in when it differs from what this pad produced.
-  const [data, setData] = useState<ScratchPadData>(() => parseScratchPadJson(state.strokes));
-  const producedJsonRef = useRef<string | null>(state.strokes);
+  // Ink the server never confirmed (tab closed or crashed mid-save). Over an
+  // empty account copy it is restored and saved again; over different saved
+  // ink the student picks one (another device may have saved since).
+  const backupKey = practiceInkKey(moduleId, index);
+  const [backup] = useState<string | null>(() => {
+    const raw = state.status === "open" ? readInkBackup(backupKey) : null;
+    if (!raw || raw === state.strokes || isScratchPadEmpty(parseScratchPadJson(raw))) {
+      if (raw) clearInkBackup(backupKey);
+      return null;
+    }
+    return raw;
+  });
+  const serverHasInk = !isScratchPadEmpty(parseScratchPadJson(state.strokes));
+  const restored = backup && !serverHasInk ? backup : null;
+  const [conflict, setConflict] = useState<string | null>(backup && serverHasInk ? backup : null);
+  const [data, setData] = useState<ScratchPadData>(() => parseScratchPadJson(restored ?? state.strokes));
+  const producedJsonRef = useRef<string | null>(restored ?? state.strokes);
   useEffect(() => {
     if (state.strokes === producedJsonRef.current) return;
     producedJsonRef.current = state.strokes;
@@ -190,6 +208,7 @@ export function PracticePad({
     pendingRef.current = null;
     try {
       await saveModulePractice(moduleId, index, pending);
+      if (pending.strokes !== undefined) clearInkBackup(backupKey, pending.strokes);
       return true;
     } catch (err) {
       // Keep it for the next try, under anything newer queued meanwhile.
@@ -199,15 +218,31 @@ export function PracticePad({
     }
   }
 
-  useEffect(
-    () => () => {
-      // Leaving the page: send what is left without waiting on it.
+  // Leaving: take the open pad's last strokes, then send what is left on a
+  // keepalive request so a closing tab does not cancel it. Ink too big for
+  // keepalive stays in the local backup for the next visit.
+  useEffect(() => {
+    function saveOnExit() {
+      flushScratchPads();
       if (timerRef.current != null) window.clearTimeout(timerRef.current);
+      timerRef.current = null;
       const pending = pendingRef.current;
-      if (pending != null) void saveModulePractice(moduleId, index, pending).catch(() => undefined);
-    },
-    [moduleId, index],
-  );
+      pendingRef.current = null;
+      if (pending != null) saveModulePracticeOnExit(moduleId, index, pending);
+    }
+    window.addEventListener("beforeunload", saveOnExit);
+    return () => {
+      window.removeEventListener("beforeunload", saveOnExit);
+      saveOnExit();
+    };
+  }, [moduleId, index]);
+
+  // A restored backup goes back to the server on the normal debounce.
+  useEffect(() => {
+    if (restored) queueSave({ strokes: restored });
+    // Once, on mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   function queueSave(change: PendingSave) {
     pendingRef.current = { ...pendingRef.current, ...change };
@@ -222,7 +257,17 @@ export function PracticePad({
     setData(next);
     const strokes = serializeScratchPad(next);
     producedJsonRef.current = strokes;
+    backupInk(backupKey, strokes);
     queueSave({ strokes });
+  }
+
+  function chooseInk(keep: "local" | "server") {
+    if (keep === "local" && conflict) {
+      handleInk(parseScratchPadJson(conflict));
+    } else {
+      clearInkBackup(backupKey);
+    }
+    setConflict(null);
   }
 
   function handleTyped(next: string) {
@@ -240,6 +285,7 @@ export function PracticePad({
       timerRef.current = null;
       pendingRef.current = null;
       const saved = await saveModulePractice(moduleId, index, { ...pending, status });
+      clearInkBackup(backupKey);
       // The saved work is what this pad already shows; keep the live objects.
       producedJsonRef.current = saved.strokes;
       producedTypedRef.current = saved.typed ?? null;
@@ -256,6 +302,13 @@ export function PracticePad({
 
   return (
     <div className={`practice-pad is-${state.status}`}>
+      {conflict && state.strokes ? (
+        <InkConflictModal
+          conflict={{ id: index, label: `Practice problem ${index + 1}`, local: conflict, server: state.strokes }}
+          remaining={1}
+          onChoose={(_id, keep) => chooseInk(keep)}
+        />
+      ) : null}
       <div className="practice-pad-card">
         <div className="practice-pad-head">
           <span className="eyebrow">Practice problem {index + 1}</span>
