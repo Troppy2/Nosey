@@ -7,6 +7,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
+import { ConfirmModal } from "../components/ConfirmModal";
+import { InkConflictModal } from "../components/InkConflictModal";
 import { EmptyState } from "../components/EmptyState";
 import { TextArea } from "../components/Field";
 import { MarkdownAnswerBox } from "../components/MarkdownAnswerBox";
@@ -17,6 +19,7 @@ import { MathInput, looksLikeProsePrompt } from "../components/MathInput";
 import {
   EMPTY_SCRATCH_PAD,
   exportScratchPadPng,
+  flushScratchPads,
   isScratchPadEmpty,
   parseScratchPadJson,
   serializeScratchPad,
@@ -34,6 +37,8 @@ import { applyTextHighlights, clearTextHighlights, getSelectionSignature, HIGHLI
 import { buildScreens, fullQuestionText, screenAnchor, type QuestionScreens } from "../lib/questionScreens";
 import { formatCodingProblem } from "../lib/codingProblemFormat";
 import { useSettings } from "../lib/useSettings";
+import { backupInk, clearInkBackup, clearTestInkBackups, testInkBackups, testInkKey } from "../lib/inkBackup";
+import { toast } from "../lib/toast";
 import "../styles/pages/take-test.css";
 import type { AnswerInput, DraftAttemptAnswer, KojoTestRef, Question, SubmittedAnswer, TestTake } from "../lib/types";
 
@@ -41,6 +46,10 @@ import type { AnswerInput, DraftAttemptAnswer, KojoTestRef, Question, SubmittedA
 // grammar, so it borrows F# (same ML family) for highlighting.
 // Backoff between draft autosave retries (GH #137).
 const DRAFT_SAVE_RETRY_DELAYS_MS = [1000, 2000, 4000];
+// DraftAttemptAnswer.work_strokes max_length on the server.
+const MAX_DRAFT_STROKES_CHARS = 200_000;
+// What the server last confirmed for one question: typed answer, strokes ("" = none).
+type SavedAnswer = { a: string; s: string };
 
 const MONACO_LANGUAGE_IDS: Record<string, string> = {
   "c++": "cpp",
@@ -90,7 +99,22 @@ export default function TakeTest() {
   // free-response, so this lives at the page level rather than inside
   // MathInput. Persisted through the existing draft-attempt round trip so a
   // drawing resumes across devices exactly like a typed answer.
-  const [workStrokes, setWorkStrokes] = useState<Record<number, ScratchPadData>>({});
+  const [workStrokes, setWorkStrokesState] = useState<Record<number, ScratchPadData>>({});
+  // Read by the exit save, which can run before React re-renders with the
+  // pad's last strokes (flushScratchPads hands them over synchronously).
+  const workStrokesRef = useRef<Record<number, ScratchPadData>>({});
+  function setWorkStrokes(next: Record<number, ScratchPadData>) {
+    workStrokesRef.current = next;
+    setWorkStrokesState(next);
+  }
+  // Ink from a pad: kept in state and, until the server confirms it, in a
+  // local backup (lib/inkBackup) that survives a crash or a closed tab.
+  function changeWork(questionId: number, data: ScratchPadData) {
+    setWorkStrokes({ ...workStrokesRef.current, [questionId]: data });
+    const key = testInkKey(numericTestId, questionId);
+    if (isScratchPadEmpty(data)) clearInkBackup(key);
+    else backupInk(key, serializeScratchPad(data));
+  }
   const [paperStyle, setPaperStyle] = useState<PaperStyle>(
     () => (localStorage.getItem(scopeKey("nosey_scratchpad_paper")) as PaperStyle | null) ?? "blank",
   );
@@ -98,8 +122,11 @@ export default function TakeTest() {
   const [graded, setGraded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [generationMeta, setGenerationMeta] = useState<GenerationMeta | null>(null);
-  const [showResumeDialog, setShowResumeDialog] = useState(false);
-  const [draftInfo, setDraftInfo] = useState<{ answered: number; total: number; time: string } | null>(null);
+  // Questions whose unsaved ink on this device differs from the account copy.
+  const [inkConflicts, setInkConflicts] = useState<{ id: number; local: string; server: string }[]>([]);
+  const [confirmRestart, setConfirmRestart] = useState(false);
+  // Bumped on restart so the timer remounts from zero.
+  const [restartCount, setRestartCount] = useState(0);
   // One screen per question, or per multi-part problem (GH #151). `index`
   // stays a question index: the first question of the screen being shown.
   const built = useMemo(() => buildScreens(test?.questions ?? []), [test]);
@@ -257,34 +284,60 @@ export default function TakeTest() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [test, built]);
 
-  // Load draft if it exists
+  // Pick the saved draft back up as soon as the page opens. No resume
+  // prompt: progress is always kept, and Restart test is the way out.
   useEffect(() => {
+    let cancelled = false;
     async function loadDraft() {
       const draft = await getDraftAttempt(numericTestId);
-      if (draft && draft.answers.length > 0) {
-        const draftAnswers: Record<number, string> = {};
-        const draftStrokes: Record<number, ScratchPadData> = {};
-        draft.answers.forEach((ans) => {
-          draftAnswers[ans.question_id] = ans.user_answer;
-          if (ans.work_strokes) {
-            const parsed = parseScratchPadJson(ans.work_strokes);
-            if (!isScratchPadEmpty(parsed)) draftStrokes[ans.question_id] = parsed;
+      if (cancelled) return;
+      // Ink the server never confirmed (closed tab, crash, a page too big for
+      // the exit save).
+      const backups = testInkBackups(numericTestId);
+      const serverAnswers = draft?.answers ?? [];
+      if (serverAnswers.length === 0 && Object.keys(backups).length === 0) return;
+      const draftAnswers: Record<number, string> = {};
+      const draftStrokes: Record<number, ScratchPadData> = {};
+      const saved: Record<number, SavedAnswer> = {};
+      const serverInk: Record<number, string> = {};
+      serverAnswers.forEach((ans) => {
+        draftAnswers[ans.question_id] = ans.user_answer;
+        saved[ans.question_id] = { a: ans.user_answer, s: ans.work_strokes || "" };
+        if (ans.work_strokes) {
+          const parsed = parseScratchPadJson(ans.work_strokes);
+          if (!isScratchPadEmpty(parsed)) {
+            draftStrokes[ans.question_id] = parsed;
+            serverInk[ans.question_id] = ans.work_strokes;
           }
-        });
-        const answered = Object.values(draftAnswers).filter(Boolean).length;
-        const exitedTime = draft.exited_at ? new Date(draft.exited_at).toLocaleString() : "unknown";
-        setDraftInfo({
-          answered,
-          total: draft.answers.length,
-          time: exitedTime,
-        });
-        setShowResumeDialog(true);
-        // Don't load answers yet - wait for user to confirm
-        sessionStorage.setItem(`_draft_answers_${numericTestId}`, JSON.stringify(draftAnswers));
-        sessionStorage.setItem(`_draft_strokes_${numericTestId}`, JSON.stringify(draftStrokes));
+        }
+      });
+      // A backup over an empty account copy just fills it in. Over different
+      // saved ink (another device may have saved since), the student picks.
+      const conflicts: { id: number; local: string; server: string }[] = [];
+      for (const [key, raw] of Object.entries(backups)) {
+        const qid = Number(key);
+        const parsed = parseScratchPadJson(raw);
+        if (isScratchPadEmpty(parsed) || raw === serverInk[qid]) {
+          clearInkBackup(testInkKey(numericTestId, qid));
+        } else if (serverInk[qid]) {
+          conflicts.push({ id: qid, local: raw, server: serverInk[qid] });
+        } else {
+          draftStrokes[qid] = parsed;
+        }
       }
+      // The server holds what it sent: only what differs needs saving again.
+      // Anything typed before the draft arrived wins over it.
+      lastSavedRef.current = { ...saved, ...lastSavedRef.current };
+      setAnswers((prev) => ({ ...draftAnswers, ...prev }));
+      setWorkStrokes({ ...draftStrokes, ...workStrokesRef.current });
+      setInkConflicts(conflicts);
+      const savedIndex = localStorage.getItem(scopeKey(`nosey_test_index_${numericTestId}`));
+      if (savedIndex !== null) setIndex(Number(savedIndex));
     }
-    loadDraft();
+    void loadDraft();
+    return () => {
+      cancelled = true;
+    };
   }, [numericTestId]);
 
   useEffect(() => {
@@ -304,16 +357,18 @@ export default function TakeTest() {
   // text, real strokes) still needs its work saved, or it would be silently
   // dropped from every draft round trip.
   function buildDraftAnswers(): DraftAttemptAnswer[] {
+    const strokesById = workStrokesRef.current;
     const ids = new Set<number>([
       ...Object.keys(answers).map(Number),
-      ...Object.keys(workStrokes).map(Number),
+      ...Object.keys(strokesById).map(Number),
     ]);
     return [...ids].map((qid) => {
-      const strokes = workStrokes[qid];
+      const strokes = strokesById[qid];
       return {
         question_id: qid,
         user_answer: answers[qid] ?? "",
-        work_strokes: strokes && !isScratchPadEmpty(strokes) ? serializeScratchPad(strokes) : undefined,
+        // "" = an erased pad (clears the server copy); absent = never drawn.
+        work_strokes: strokes ? (isScratchPadEmpty(strokes) ? "" : serializeScratchPad(strokes)) : undefined,
       };
     });
   }
@@ -329,20 +384,50 @@ export default function TakeTest() {
   // Per question, what the server last confirmed. Saves send only the
   // questions that differ, so a keystroke saves one answer, not every
   // answer plus every stroke set.
-  const lastSavedRef = useRef<Record<number, string>>({});
+  // Strokes ride only when they changed: the server keeps saved strokes when
+  // an answer omits them, so a keystroke no longer re-sends a page of ink.
+  const lastSavedRef = useRef<Record<number, SavedAnswer>>({});
+  const warnedOversizeRef = useRef<Set<number>>(new Set());
 
   function unsavedDraftAnswers(): DraftAttemptAnswer[] {
     const current = buildDraftRef.current();
     const present = new Set(current.map((answer) => answer.question_id));
-    // A saved answer that vanished (draw-only, strokes erased) is sent as
-    // blank, or the server would keep the old strokes.
+    // A saved answer that vanished is sent as blank, strokes cleared too.
     const cleared = Object.keys(lastSavedRef.current)
       .map(Number)
       .filter((qid) => !present.has(qid))
-      .map((qid): DraftAttemptAnswer => ({ question_id: qid, user_answer: "" }));
-    return [...current, ...cleared].filter(
-      (answer) => lastSavedRef.current[answer.question_id] !== JSON.stringify(answer),
-    );
+      .map((qid): DraftAttemptAnswer => ({ question_id: qid, user_answer: "", work_strokes: "" }));
+    const out: DraftAttemptAnswer[] = [];
+    for (const answer of [...current, ...cleared]) {
+      const last = lastSavedRef.current[answer.question_id];
+      let strokes = answer.work_strokes ?? undefined;
+      if (strokes !== undefined && strokes === (last?.s ?? "")) strokes = undefined;
+      if (strokes !== undefined && strokes.length > MAX_DRAFT_STROKES_CHARS) {
+        // Too big for the server: send the rest of the answer without it (the
+        // local backup still holds the page) instead of failing every save.
+        if (!warnedOversizeRef.current.has(answer.question_id)) {
+          warnedOversizeRef.current.add(answer.question_id);
+          toast.error("This scratch page is too big to save", "Erase some ink so your work saves to your account.");
+        }
+        strokes = undefined;
+      }
+      if (strokes === undefined && last && last.a === answer.user_answer) continue;
+      out.push(strokes === undefined ? { question_id: answer.question_id, user_answer: answer.user_answer } : { ...answer, work_strokes: strokes });
+    }
+    return out;
+  }
+
+  function markSaved(sent: DraftAttemptAnswer[]) {
+    for (const answer of sent) {
+      const prev = lastSavedRef.current[answer.question_id];
+      const s = answer.work_strokes ?? prev?.s ?? "";
+      lastSavedRef.current[answer.question_id] = { a: answer.user_answer, s };
+      if (answer.work_strokes != null) {
+        const key = testInkKey(numericTestId, answer.question_id);
+        if (answer.work_strokes) clearInkBackup(key, answer.work_strokes);
+        else clearInkBackup(key);
+      }
+    }
   }
   const submittingRef = useRef(false);
   const autosaveTimerRef = useRef<number | undefined>(undefined);
@@ -376,9 +461,7 @@ export default function TakeTest() {
         const draftAnswers = unsavedDraftAnswers();
         if (draftAnswers.length === 0) continue;
         const ok = await saveDraftWithRetry(draftAnswers);
-        if (ok) {
-          for (const answer of draftAnswers) lastSavedRef.current[answer.question_id] = JSON.stringify(answer);
-        }
+        if (ok) markSaved(draftAnswers);
         setDraftSaveFailed(!ok);
       } while (saveQueuedRef.current);
     };
@@ -400,6 +483,8 @@ export default function TakeTest() {
   useEffect(() => {
     function saveOnExit() {
       if (submittingRef.current) return;
+      // Pull in strokes an open pad is still holding (see flushScratchPads).
+      flushScratchPads();
       const draftAnswers = unsavedDraftAnswers();
       if (draftAnswers.length === 0) return;
       saveDraftAttemptOnExit(numericTestId, draftAnswers);
@@ -411,28 +496,36 @@ export default function TakeTest() {
     };
   }, [numericTestId]);
 
-  function handleResume() {
-    const draftAnswers = sessionStorage.getItem(`_draft_answers_${numericTestId}`);
-    if (draftAnswers) {
-      setAnswers(JSON.parse(draftAnswers) as Record<number, string>);
-      sessionStorage.removeItem(`_draft_answers_${numericTestId}`);
+  function chooseInk(questionId: number, keep: "local" | "server") {
+    const conflict = inkConflicts.find((item) => item.id === questionId);
+    if (conflict) {
+      if (keep === "local") {
+        // Saved over the account copy by the next autosave.
+        changeWork(questionId, parseScratchPadJson(conflict.local));
+      } else {
+        clearInkBackup(testInkKey(numericTestId, questionId));
+      }
     }
-    const draftStrokes = sessionStorage.getItem(`_draft_strokes_${numericTestId}`);
-    if (draftStrokes) {
-      setWorkStrokes(JSON.parse(draftStrokes) as Record<number, ScratchPadData>);
-      sessionStorage.removeItem(`_draft_strokes_${numericTestId}`);
-    }
-    const savedIndex = localStorage.getItem(scopeKey(`nosey_test_index_${numericTestId}`));
-    if (savedIndex !== null) setIndex(Number(savedIndex));
-    setShowResumeDialog(false);
+    setInkConflicts((prev) => prev.filter((item) => item.id !== questionId));
   }
 
-  function handleStartFresh() {
+  // Clears every answer and drawing here and on the server (the autosave sends
+  // blanks for everything it had saved), plus the test tools and the timer.
+  function restartTest() {
     setAnswers({});
     setWorkStrokes({});
-    sessionStorage.removeItem(`_draft_strokes_${numericTestId}`);
+    setInkConflicts([]);
+    clearTestInkBackups(numericTestId);
+    clearToolStorage();
+    setBookmarks(new Set());
+    setCrossouts({});
+    setHighlights({});
+    setNotes("");
+    setIndex(0);
     localStorage.removeItem(scopeKey(`nosey_test_index_${numericTestId}`));
-    setShowResumeDialog(false);
+    setRestartCount((n) => n + 1);
+    setConfirmRestart(false);
+    toast.success("Test restarted");
   }
 
   const question = test?.questions[index];
@@ -661,6 +754,7 @@ export default function TakeTest() {
       localStorage.removeItem(scopeKey(`nosey_test_index_${numericTestId}`));
       clearToolStorage();
       setWorkStrokes({});
+      clearTestInkBackups(numericTestId);
       sessionStorage.setItem(`nosey_attempt_${result.attempt_id}`, JSON.stringify(result));
       const completedKey = scopeKey("nosey_completed_test_ids");
       const existing = JSON.parse(localStorage.getItem(completedKey) ?? "[]") as number[];
@@ -838,7 +932,7 @@ export default function TakeTest() {
           <ScratchPadTrigger
             questionText={fullQuestionText(item)}
             data={workStrokes[item.id] ?? EMPTY_SCRATCH_PAD}
-            onChange={(data) => setWorkStrokes((prev) => ({ ...prev, [item.id]: data }))}
+            onChange={(data) => changeWork(item.id, data)}
             paperStyle={paperStyle}
             onPaperStyleChange={changePaperStyle}
           />
@@ -849,43 +943,26 @@ export default function TakeTest() {
 
   return (
     <div className="test-screen">
-      {showResumeDialog && draftInfo && (
-        <div style={{
-          position: "fixed",
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          backgroundColor: "rgba(0,0,0,0.5)",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          zIndex: 1000,
-        }}>
-          <Card style={{
-            maxWidth: "400px",
-            padding: "24px",
-          }}>
-            <div style={{ marginBottom: "16px" }}>
-              <h3 style={{ margin: "0 0 8px 0", fontSize: "18px", fontWeight: "bold" }}>Resume Previous Test?</h3>
-              <p style={{ margin: "0 0 12px 0", fontSize: "14px", color: "var(--gray-600)" }}>
-                You have a draft with {draftInfo.answered} of {draftInfo.total} questions answered.
-              </p>
-              <p style={{ margin: "0", fontSize: "12px", color: "var(--gray-500)" }}>
-                Last edited: {draftInfo.time}
-              </p>
-            </div>
-            <div style={{ display: "flex", gap: "12px", justifyContent: "flex-end" }}>
-              <Button variant="secondary" onClick={handleStartFresh}>
-                Start Fresh
-              </Button>
-              <Button icon={<UndoIcon size={16} />} onClick={handleResume}>
-                Resume
-              </Button>
-            </div>
-          </Card>
-        </div>
-      )}
+      {inkConflicts.length > 0 && test ? (
+        <InkConflictModal
+          conflict={{
+            ...inkConflicts[0],
+            label: `Question ${Math.max(1, test.questions.findIndex((item) => item.id === inkConflicts[0].id) + 1)}`,
+          }}
+          remaining={inkConflicts.length}
+          onChoose={chooseInk}
+        />
+      ) : null}
+      {confirmRestart ? (
+        <ConfirmModal
+          title="Restart this test?"
+          message="Your answers, scratch work, notes and the timer are cleared. This can't be undone."
+          confirmLabel="Restart test"
+          danger
+          onConfirm={restartTest}
+          onCancel={() => setConfirmRestart(false)}
+        />
+      ) : null}
       <div className="test-progress">
         <div className="progress-track">
           <div className="progress-fill" style={{ width: `${progress}%` }} />
@@ -977,7 +1054,11 @@ export default function TakeTest() {
                 <NotebookPen size={15} />
                 Notes
               </button>
-              <TestTimer storageKey={scopeKey(toolKeys.timer(numericTestId))} />
+              <TestTimer key={restartCount} storageKey={scopeKey(toolKeys.timer(numericTestId))} />
+              <button type="button" className="test-tool-btn" onClick={() => setConfirmRestart(true)}>
+                <UndoIcon size={15} />
+                Restart test
+              </button>
             </div>
             {navOpen && (
               <div className="test-nav-pop" role="menu">

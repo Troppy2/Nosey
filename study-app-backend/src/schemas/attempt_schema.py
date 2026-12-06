@@ -247,7 +247,7 @@ class DraftAttemptAnswer(BaseModel):
     # stroke format), so a drawing resumes across devices the same way a
     # typed answer does. Cleared implicitly when the draft is deleted at
     # submit time (GradingService.submit_and_grade); never present on a
-    # graded UserAnswer.
+    # graded UserAnswer. Omitted (None) keeps the saved drawing, "" clears it.
     work_strokes: Optional[str] = Field(default=None, max_length=200_000)
 
 

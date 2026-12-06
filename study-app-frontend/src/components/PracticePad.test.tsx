@@ -4,6 +4,7 @@ import type { ScratchPadData } from "./ScratchPad";
 
 const api = vi.hoisted(() => ({
   saveModulePractice: vi.fn(() => Promise.resolve({ status: "open", strokes: null })),
+  saveModulePracticeOnExit: vi.fn(),
   scopeKey: (key: string) => key,
   // useSettings (markdown answers) reads the stored user for beta access.
   getStoredUser: () => null,
@@ -34,12 +35,96 @@ vi.mock("./ScratchPad", async (importOriginal) => {
 
 import { PracticePad } from "./PracticePad";
 
+// A real store: the pad writes and reads its ink backup here.
+const store = new Map<string, string>();
+vi.stubGlobal("localStorage", {
+  getItem: (k: string) => store.get(k) ?? null,
+  setItem: (k: string, v: string) => void store.set(k, String(v)),
+  removeItem: (k: string) => void store.delete(k),
+  key: (i: number) => [...store.keys()][i] ?? null,
+  get length() {
+    return store.size;
+  },
+});
+
 afterEach(() => {
   cleanup();
   modal.received = [];
   modal.onChange = null;
   modal.typing = undefined;
   api.saveModulePractice.mockClear();
+  api.saveModulePracticeOnExit.mockClear();
+  store.clear();
+});
+
+function renderPad(strokes: string | null = null) {
+  return render(
+    <PracticePad
+      moduleId={7}
+      index={2}
+      problemText="Solve it"
+      state={{ status: "open", strokes }}
+      onState={vi.fn()}
+      paperStyle="blank"
+      onPaperStyleChange={() => {}}
+      walkthrough={<p>Steps</p>}
+    />,
+  );
+}
+
+const BIG_INK: ScratchPadData = { version: 1, strokes: [{ points: [0, 0, 50, 50] }] };
+
+describe("PracticePad saving", () => {
+  it("keeps unsaved ink in a local backup and sends it on leave", () => {
+    const view = renderPad();
+    fireEvent.click(screen.getByRole("button", { name: /solve on scratch pad/i }));
+    act(() => modal.onChange?.(BIG_INK));
+    expect(localStorage.getItem("nosey_ink_backup_practice_7_2")).toContain('"version":2');
+
+    view.unmount();
+    expect(api.saveModulePracticeOnExit).toHaveBeenCalledWith(7, 2, { strokes: expect.stringContaining('"version":2') });
+  });
+
+  it("restores a backup newer than the server and saves it again", () => {
+    vi.useFakeTimers();
+    try {
+      localStorage.setItem("nosey_ink_backup_practice_7_2", '{"version":2,"strokes":[{"d":"AA4S4S"}]}');
+      renderPad(null);
+      act(() => vi.advanceTimersByTime(2000));
+      expect(api.saveModulePractice).toHaveBeenCalledWith(7, 2, { strokes: '{"version":2,"strokes":[{"d":"AA4S4S"}]}' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("PracticePad ink conflicts", () => {
+  const SERVER = '{"version":2,"strokes":[{"d":"AA4S4S"}]}';
+  const LOCAL = '{"version":2,"strokes":[{"d":"AA4S4T"}]}';
+
+  it("asks before replacing saved ink with a different local copy", () => {
+    store.set("nosey_ink_backup_practice_7_2", LOCAL);
+    renderPad(SERVER);
+    expect(screen.getByRole("dialog", { name: /pick your scratch work/i })).toBeTruthy();
+    expect(api.saveModulePractice).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getAllByRole("button", { name: /keep this one/i })[1]);
+    expect(screen.queryByRole("dialog", { name: /pick your scratch work/i })).toBeNull();
+    expect(store.has("nosey_ink_backup_practice_7_2")).toBe(false);
+  });
+
+  it("keeping this device's copy saves it", () => {
+    vi.useFakeTimers();
+    try {
+      store.set("nosey_ink_backup_practice_7_2", LOCAL);
+      renderPad(SERVER);
+      fireEvent.click(screen.getAllByRole("button", { name: /keep this one/i })[0]);
+      act(() => vi.advanceTimersByTime(2000));
+      expect(api.saveModulePractice).toHaveBeenCalledWith(7, 2, { strokes: LOCAL });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("PracticePad", () => {
