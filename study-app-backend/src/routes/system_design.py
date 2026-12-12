@@ -218,7 +218,7 @@ async def grade_sd_design(
     except Exception as exc:
         raise _http_error(exc, "Could not read your design.") from exc
     _check_png(body.image_b64)
-    await screen_user_input(user, "system_design", body.prompt, *sections.values(), block_harmful=False)
+    await screen_user_input(user, "system_design", body.prompt, body.reference, *sections.values(), block_harmful=False)
 
     # Outside the try below so the gate's 429 reaches the client as is.
     slot = await _kojo_gate(session, user, DESIGN_FEATURE)

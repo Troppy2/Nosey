@@ -319,3 +319,16 @@ def test_the_prompt_carries_every_rubric_row_and_marks_empty_sections() -> None:
     assert "(left empty)" in prompt
     assert "whiteboard" not in prompt
     assert "whiteboard" in build_prompt(body, sections, has_image=True)
+
+
+@pytest.mark.asyncio
+async def test_the_reference_is_moderated_with_the_design(client, monkeypatch) -> None:
+    seen: list[str] = []
+
+    async def _screen(user, feature, *texts, **_kw):
+        seen.extend(t for t in texts if t)
+
+    monkeypatch.setattr("src.routes.system_design.screen_user_input", _screen)
+    monkeypatch.setattr(SDDesignGrader, "grade", AsyncMock(return_value=_grade("pass")))
+    await client.post("/system-design/design/bitly/grade", json=_body(reference="REFERENCE-TEXT"))
+    assert "REFERENCE-TEXT" in seen
