@@ -1,5 +1,5 @@
-import { describe, expect, it, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi, beforeEach } from "vitest";
+import { cleanup, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 import MockInterviewAiCoding from "./MockInterviewAiCoding";
@@ -17,6 +17,7 @@ vi.mock("../lib/api", async () => {
     sendAiCodingMessage: (...args: unknown[]) => mockSendMessage(...args),
     fetchAiCodingTests: (...args: unknown[]) => mockFetchTests(...args),
     submitAiCoding: (...args: unknown[]) => mockSubmit(...args),
+    isGuestSession: () => true,
   };
 });
 
@@ -38,6 +39,7 @@ vi.mock("../lib/pyodideRunner", () => ({
 }));
 
 describe("MockInterviewAiCoding", () => {
+  afterEach(cleanup);
   beforeEach(() => {
     vi.clearAllMocks();
     mockFetchTask.mockResolvedValue({
@@ -75,5 +77,30 @@ describe("MockInterviewAiCoding", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: /send/i }));
     await waitFor(() => expect(screen.getByText("Check last_check.")).toBeTruthy());
+  });
+
+  it("saves aicoding.submitted and navigates to nextStageRoute on submit", async () => {
+    const saveSpy = vi.spyOn(await import("../lib/mockInterview"), "saveMockProgress");
+    render(
+      <MemoryRouter
+        initialEntries={[
+          { pathname: "/mock-interview/7/aicoding", state: { selectedStages: ["aicoding", "sysdesign", "stage3"] } },
+        ]}
+      >
+        <Routes>
+          <Route path="/mock-interview/:sessionId/aicoding" element={<MockInterviewAiCoding />} />
+          <Route path="/mock-interview/:sessionId/sysdesign" element={<div>SysDesign Next</div>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText("Fix token bucket rate limiter")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /submit/i }));
+    expect(await screen.findByText("SysDesign Next")).toBeTruthy();
+    expect(saveSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        aicoding: expect.objectContaining({ submitted: true }),
+      }),
+    );
   });
 });

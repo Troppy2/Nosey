@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import Editor from "@monaco-editor/react";
 
 import {
@@ -15,6 +15,11 @@ import {
   STARTER_MY_TESTS,
   buildUnittestAdapter,
 } from "../lib/aiCodingHarness";
+import {
+  loadMockProgress,
+  nextStageRoute,
+  saveMockProgress,
+} from "../lib/mockInterview";
 import { runPythonMultiFile } from "../lib/pyodideRunner";
 import type { AiCodingHistoryTurn, AiCodingTask, AiCodingTaskFile } from "../lib/types";
 import "../styles/pages/MockInterviewAiCoding.css";
@@ -22,7 +27,10 @@ import "../styles/pages/MockInterviewAiCoding.css";
 export default function MockInterviewAiCoding() {
   const { sessionId } = useParams<{ sessionId: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
+  const state = (location.state as { session?: unknown; selectedStages?: string[] } | null) ?? null;
   const id = Number(sessionId);
+  const selectedStages = state?.selectedStages ?? loadMockProgress(id)?.selectedStages ?? ["aicoding"];
 
   const [task, setTask] = useState<AiCodingTask | null>(null);
   const [files, setFiles] = useState<AiCodingTaskFile[]>([]);
@@ -87,14 +95,25 @@ export default function MockInterviewAiCoding() {
       const run = await runPythonMultiFile({ files: filesMap, testModule: AI_CODING_RUNNER_MODULE });
       const passed = run.cases.filter((c) => c.passed).length;
       const total = run.cases.length;
-      await submitAiCoding(id, {
+      const res = await submitAiCoding(id, {
         history,
         files,
         tests_passed: passed,
         tests_total: total,
         time_up: false,
       });
-      navigate(`/mock-interview/${id}/summary`);
+      const prev = loadMockProgress(id);
+      saveMockProgress({
+        sessionId: id,
+        company: prev?.company ?? "google",
+        selectedStages,
+        updatedAt: Date.now(),
+        ...prev,
+        aicoding: { task, files, history, submitted: true, result: res },
+      });
+      navigate(nextStageRoute(id, selectedStages, "aicoding"), {
+        state: { session: state?.session, selectedStages },
+      });
     } finally {
       setBusy(false);
     }
