@@ -123,6 +123,8 @@ export type AiCodingProgress = {
   files: AiCodingTaskFile[];
   history: AiCodingHistoryTurn[];
   submitted: boolean;
+  startedAt?: number;
+  pausedAt?: number | null;
   result?: AiCodingResult | null;
 };
 

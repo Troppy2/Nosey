@@ -18,6 +18,7 @@ vi.mock("../lib/api", async () => {
     fetchAiCodingTests: (...args: unknown[]) => mockFetchTests(...args),
     submitAiCoding: (...args: unknown[]) => mockSubmit(...args),
     isGuestSession: () => true,
+    scopeKey: (key: string) => `test:${key}`,
   };
 });
 
@@ -102,5 +103,18 @@ describe("MockInterviewAiCoding", () => {
         aicoding: expect.objectContaining({ submitted: true }),
       }),
     );
+  });
+
+  it("shows 45:00 timer and pauses/resumes", async () => {
+    render(
+      <MemoryRouter initialEntries={["/mock-interview/7/aicoding"]}>
+        <Routes>
+          <Route path="/mock-interview/:sessionId/aicoding" element={<MockInterviewAiCoding />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText(/45:00 left|44:59 left/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /pause/i }));
+    expect(screen.getByRole("button", { name: /resume/i })).toBeTruthy();
   });
 });
