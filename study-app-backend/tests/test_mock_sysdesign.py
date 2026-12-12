@@ -335,3 +335,23 @@ async def test_the_debrief_returns_the_rubric_rows(client, monkeypatch) -> None:
     cached = await client.http.post(f"/mock-interview/{client.row.id}/finish", json={})
     for res in (first, cached):
         assert [r["id"] for r in res.json()["sysdesign_rows"]] == list(ROW_IDS)
+
+
+@pytest.mark.asyncio
+async def test_sections_and_history_are_bounded_before_use(client, monkeypatch) -> None:
+    grade = AsyncMock(return_value=_graded())
+    monkeypatch.setattr(SDDesignGrader, "grade", grade)
+    res = await client.http.post(
+        f"{client.base}/submit",
+        json={
+            "history": [{"role": "user", "content": "h" * 20000}],
+            "sections": {"requirements": "r" * 20000, "junk_key": "JUNK-VALUE"},
+        },
+    )
+    assert res.status_code == 200, res.text
+    prompt = grade.await_args.args[0]
+    assert "JUNK-VALUE" not in prompt
+    saved = json.loads((await _reload(client)).sysdesign_result)
+    assert list(saved["sections"]) == ["requirements"]
+    assert len(saved["sections"]["requirements"]) == 6000
+    assert "h" * 12001 not in prompt

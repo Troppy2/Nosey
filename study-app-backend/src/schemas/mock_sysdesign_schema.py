@@ -3,10 +3,15 @@ from __future__ import annotations
 
 from typing import Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from src.schemas.mock_interview_schema import MAX_ANSWER_CHARS, InterviewChatMessage
-from src.schemas.system_design_schema import MAX_DESIGN_IMAGE_B64, SDDesignRow
+from src.schemas.system_design_schema import (
+    DESIGN_SECTIONS,
+    MAX_DESIGN_IMAGE_B64,
+    MAX_DESIGN_SECTION_LENGTH,
+    SDDesignRow,
+)
 
 
 class SysDesignPromptResponse(BaseModel):
@@ -25,6 +30,17 @@ class _SysDesignBoard(BaseModel):
     sections: dict[str, str] = Field(default_factory=dict)
     # PNG of the whiteboard. Only sent at checkpoints, on "take a look" and at grading.
     image_b64: Optional[str] = Field(default=None, max_length=MAX_DESIGN_IMAGE_B64)
+
+    # Both are stored and sent to a model, so bound them here.
+    @field_validator("sections")
+    @classmethod
+    def _known_sections_only(cls, value: dict[str, str]) -> dict[str, str]:
+        return {key: value[key][:MAX_DESIGN_SECTION_LENGTH] for key in DESIGN_SECTIONS if key in value}
+
+    @field_validator("history")
+    @classmethod
+    def _bounded_lines(cls, value: list[InterviewChatMessage]) -> list[InterviewChatMessage]:
+        return [m.model_copy(update={"content": m.content[:MAX_ANSWER_CHARS]}) for m in value]
 
 
 class SysDesignMessageRequest(_SysDesignBoard):
