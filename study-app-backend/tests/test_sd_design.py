@@ -330,5 +330,6 @@ async def test_the_reference_is_moderated_with_the_design(client, monkeypatch) -
 
     monkeypatch.setattr("src.routes.system_design.screen_user_input", _screen)
     monkeypatch.setattr(SDDesignGrader, "grade", AsyncMock(return_value=_grade("pass")))
-    await client.post("/system-design/design/bitly/grade", json=_body(reference="REFERENCE-TEXT"))
+    response = await client.http.post(f"/system-design/design/{CASE_STUDY}/grade", json=_body(reference="REFERENCE-TEXT"))
+    assert response.status_code == 200, response.text
     assert "REFERENCE-TEXT" in seen
