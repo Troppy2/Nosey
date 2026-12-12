@@ -189,7 +189,7 @@ async def sysdesign_message(
     finally:
         slot.release()
 
-    answered_turn = body.message is not None and body.event is None
+    answered_turn = body.message is not None and body.event in (None, "checkpoint")
     result = resolve_turn(
         plan, covered, goals, body.followups_on_current,
         answered_turn=answered_turn, judged_done=model_flag(parsed, "answered"),

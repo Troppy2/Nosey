@@ -113,7 +113,8 @@ def turn_prompt(
             return 'ask "Do you have any questions for me?" and nothing else.'
         return f"move to {PHASE_LABELS[goal]} and ask one question that opens it."
 
-    if event:
+    # A checkpoint that arrives with an answer is a normal turn with the board attached.
+    if event and not (event == "checkpoint" and message):
         this_turn = _event_line(event, has_image)
     elif message is None:
         this_turn = (
@@ -134,6 +135,8 @@ def turn_prompt(
             f"- If they covered it well enough for the level: set answered true, acknowledge briefly, then {ask(nxt)}\n"
             "- Otherwise set answered false and ask ONE follow-up about the weakest point. Do not move on."
         )
+    if event == "checkpoint" and message and has_image:
+        this_turn += "\nTheir whiteboard is attached: check it against what they said."
     clock = f"About {minutes_left} minutes remain.\n" if minutes_left is not None else ""
     return (
         f"You are Kojo, an engineer at {company_label} running a 45-minute system design interview with "

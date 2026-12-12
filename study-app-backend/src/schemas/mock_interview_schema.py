@@ -302,6 +302,8 @@ class FinishResponse(BaseModel):
     stage2_verdict: Optional[str] = None
     stage3_verdict: Optional[str] = None
     sysdesign_verdict: Optional[str] = None
+    # Per rubric row: {id, label, verdict, note}.
+    sysdesign_rows: Optional[list[dict]] = None
     hiring_recommendation: str
     # Per-skill ratings on the six-step scale; None for runs finished before the rubric.
     skill_ratings: Optional[dict[str, str]] = None

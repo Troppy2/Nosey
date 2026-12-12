@@ -308,3 +308,30 @@ async def test_the_new_stage_key_can_be_chosen(client) -> None:
     )
     assert res.status_code == 201
     assert json.loads(res.json()["stages_config"]) == ["stage2", "sysdesign"]
+
+
+@pytest.mark.asyncio
+async def test_a_checkpoint_snapshot_travels_with_a_normal_answer(client, monkeypatch) -> None:
+    vision = AsyncMock(return_value={"reply": "Good. Now go deeper.", "answered": True})
+    monkeypatch.setattr(sd_mock_service, "vision_json", vision)
+    res = await client.http.post(
+        f"{client.base}/message",
+        json={"message": "Here are the boxes.", "event": "checkpoint", "image_b64": PNG},
+    )
+    assert res.json()["saw_drawing"] is True
+    assert res.json()["covered_goals"] == ["requirements"]
+    assert "Here are the boxes." in vision.await_args.args[0]
+
+
+@pytest.mark.asyncio
+async def test_the_debrief_returns_the_rubric_rows(client, monkeypatch) -> None:
+    monkeypatch.setattr(SDDesignGrader, "grade", AsyncMock(return_value=_graded()))
+    await client.http.post(f"{client.base}/submit", json=_SUBMIT)
+    monkeypatch.setattr(
+        LLMService, "complete_json_strongest",
+        AsyncMock(return_value={"call": "HIRE", "skills": {}, "writeup": "Good."}),
+    )
+    first = await client.http.post(f"/mock-interview/{client.row.id}/finish", json={})
+    cached = await client.http.post(f"/mock-interview/{client.row.id}/finish", json={})
+    for res in (first, cached):
+        assert [r["id"] for r in res.json()["sysdesign_rows"]] == list(ROW_IDS)

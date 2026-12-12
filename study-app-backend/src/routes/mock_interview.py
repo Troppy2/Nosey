@@ -1827,6 +1827,7 @@ async def finish_interview(
             stage2_verdict=stage2_verdict,
             stage3_verdict=stage3_verdict,
             sysdesign_verdict=sysdesign_verdict,
+            sysdesign_rows=_sysdesign_rows(row.sysdesign_result),
             hiring_recommendation=rubric["call"] if rubric else _extract_recommendation(row.overall_feedback),
             skill_ratings=rubric["skills"] if rubric else None,
         )
@@ -1907,6 +1908,7 @@ async def finish_interview(
         stage2_verdict=stage2_verdict,
         stage3_verdict=stage3_verdict,
         sysdesign_verdict=sysdesign_verdict,
+        sysdesign_rows=_sysdesign_rows(row.sysdesign_result),
         hiring_recommendation=call,
         skill_ratings=skills,
     )
@@ -2189,6 +2191,14 @@ def _sysdesign_overall_verdict(result_json: Optional[str]) -> Optional[str]:
     except (ValueError, AttributeError):
         return None
     return verdict if verdict in _STAGE2_VERDICTS else None
+
+
+def _sysdesign_rows(result_json: Optional[str]) -> Optional[list[dict]]:
+    try:
+        rows = json.loads(result_json or "").get("rows")
+    except (ValueError, AttributeError):
+        return None
+    return rows if isinstance(rows, list) and all(isinstance(r, dict) for r in rows) else None
 
 
 def _summarize_stage3(stage3_answers_json: Optional[str]) -> str:
