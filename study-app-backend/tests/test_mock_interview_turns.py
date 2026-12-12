@@ -165,6 +165,8 @@ def _row(**extra: Any) -> SimpleNamespace:
         stage3_answers=None,
         sysdesign_prompt=None,
         sysdesign_result=None,
+        aicoding_task=None,
+        aicoding_result=None,
         overall_feedback=None,
         skill_ratings=None,
         status="pending",

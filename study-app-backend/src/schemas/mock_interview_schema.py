@@ -66,6 +66,8 @@ class MockInterviewSessionResponse(BaseModel):
     stage3_answers: Optional[str] = None
     sysdesign_prompt: Optional[str] = None
     sysdesign_result: Optional[str] = None
+    aicoding_task: Optional[str] = None
+    aicoding_result: Optional[str] = None
     overall_feedback: Optional[str] = None
     # Cloud-synced run snapshot. The client hydrates from this when it is newer than
     # its own localStorage copy, which is what makes a run resumable anywhere.
@@ -302,6 +304,7 @@ class FinishResponse(BaseModel):
     stage2_verdict: Optional[str] = None
     stage3_verdict: Optional[str] = None
     sysdesign_verdict: Optional[str] = None
+    aicoding_verdict: Optional[str] = None
     # Per rubric row: {id, label, verdict, note}.
     sysdesign_rows: Optional[list[dict]] = None
     hiring_recommendation: str

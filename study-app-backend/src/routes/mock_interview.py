@@ -1813,6 +1813,7 @@ async def finish_interview(
     stage2_verdict = _stage2_overall_verdict(row.stage2_submission)
     stage3_verdict = _stage3_overall_verdict(row.stage3_answers)
     sysdesign_verdict = _sysdesign_overall_verdict(row.sysdesign_result)
+    aicoding_verdict = _aicoding_overall_verdict(row.aicoding_result)
     resume_verdict = _resume_overall_verdict(row.resume_screen)
 
     # The summary page calls this on every mount. Once a debrief exists, return
@@ -1827,6 +1828,7 @@ async def finish_interview(
             stage3_verdict=stage3_verdict,
             sysdesign_verdict=sysdesign_verdict,
             sysdesign_rows=_sysdesign_rows(row.sysdesign_result),
+            aicoding_verdict=aicoding_verdict,
             hiring_recommendation=rubric["call"] if rubric else _extract_recommendation(row.overall_feedback),
             skill_ratings=rubric["skills"] if rubric else None,
         )
@@ -1835,6 +1837,7 @@ async def finish_interview(
     # the OA results and the resume screen (GH #221).
     # Only a loop that includes the round is judged on it.
     has_sysdesign = "sysdesign" in row.stages_config
+    has_aicoding = "aicoding" in row.stages_config
     packets = "\n\n".join(
         [
             f"RESUME SCREEN (ATS, context only):\n{_summarize_resume(row.resume_screen)}",
@@ -1848,6 +1851,7 @@ async def finish_interview(
             ),
             _packet("BEHAVIORAL", row.stage3_answers, _summarize_stage3(row.stage3_answers)),
         ]
+        + ([_aicoding_packet(row.aicoding_result)] if has_aicoding else [])
         + ([_sysdesign_packet(row.sysdesign_result)] if has_sysdesign else [])
     )
 
@@ -1908,6 +1912,7 @@ async def finish_interview(
         stage3_verdict=stage3_verdict,
         sysdesign_verdict=sysdesign_verdict,
         sysdesign_rows=_sysdesign_rows(row.sysdesign_result),
+        aicoding_verdict=aicoding_verdict,
         hiring_recommendation=call,
         skill_ratings=skills,
     )
@@ -2089,6 +2094,8 @@ def _to_response(row: MockInterviewSession) -> MockInterviewSessionResponse:
         stage3_answers=row.stage3_answers,
         sysdesign_prompt=row.sysdesign_prompt,
         sysdesign_result=row.sysdesign_result,
+        aicoding_task=row.aicoding_task,
+        aicoding_result=row.aicoding_result,
         overall_feedback=row.overall_feedback,
         progress_json=row.progress_json,
         progress_updated_at=row.progress_updated_at.isoformat() if row.progress_updated_at else None,
@@ -2198,6 +2205,25 @@ def _sysdesign_rows(result_json: Optional[str]) -> Optional[list[dict]]:
     except (ValueError, AttributeError):
         return None
     return rows if isinstance(rows, list) and all(isinstance(r, dict) for r in rows) else None
+
+
+def _aicoding_packet(result_json: Optional[str]) -> str:
+    try:
+        data = json.loads(result_json) if result_json else None
+    except ValueError:
+        data = None
+    if not isinstance(data, dict):
+        return "ASSISTED CODING:\nThe round was skipped or not completed."
+    facts = f"Verdict: {data.get('verdict', 'unknown')}."
+    return _packet("ASSISTED CODING", result_json, data.get("summary", "No summary recorded."), facts=facts)
+
+
+def _aicoding_overall_verdict(result_json: Optional[str]) -> Optional[str]:
+    try:
+        verdict = json.loads(result_json or "").get("verdict")
+    except (ValueError, AttributeError):
+        return None
+    return verdict if verdict in _STAGE2_VERDICTS else None
 
 
 def _summarize_stage3(stage3_answers_json: Optional[str]) -> str:

@@ -313,3 +313,36 @@ async def test_submit_returns_503_and_stores_nothing_on_failure(client, monkeypa
     assert res.status_code == 503
     await client.session.refresh(client.row)
     assert client.row.aicoding_result is None
+
+
+@pytest.mark.asyncio
+async def test_session_and_finish_include_aicoding_fields(client, monkeypatch) -> None:
+    client.row.aicoding_task = json.dumps({"id": "rate_limiter_bug", "title": "Fix", "brief": "Fix", "files": []})
+    client.row.aicoding_result = json.dumps({
+        "verdict": "strong",
+        "summary": "Great job.",
+        "rows": [{"id": "understanding", "verdict": "strong", "note": "Clear"}],
+    })
+    await client.session.commit()
+
+    sess = await client.http.get(f"/mock-interview/{client.row.id}")
+    assert sess.status_code == 200
+    sdata = sess.json()
+    assert "aicoding_task" in sdata
+    assert "aicoding_result" in sdata
+
+    seen_prompts: list[str] = []
+
+    async def _finish_llm(self, prompt, **kwargs):
+        seen_prompts.append(prompt)
+        return {
+            "call": "hire",
+            "skills": {"problem_solving": 4, "coding": 4, "communication": 4, "testing": 4},
+            "writeup": "Strong candidate.",
+        }
+
+    monkeypatch.setattr(LLMService, "complete_json_strongest", _finish_llm)
+    fin = await client.http.post(f"/mock-interview/{client.row.id}/finish", json={"tz_offset_minutes": 0})
+    assert fin.status_code == 200, fin.text
+    assert fin.json()["aicoding_verdict"] == "strong"
+    assert "ASSISTED CODING" in seen_prompts[0]
