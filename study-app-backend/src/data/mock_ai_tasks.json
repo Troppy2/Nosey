@@ -1,0 +1,36 @@
+[
+  {
+    "id": "rate_limiter_bug",
+    "title": "Fix token bucket rate limiter",
+    "brief": "Users report that burst traffic passes through the rate limiter even after the bucket should be empty, and idle clients never recover tokens properly. Find and fix the bug in limiter.py without breaking middleware.py.",
+    "files": [
+      {
+        "name": "limiter.py",
+        "content": "import time\n\n\nclass TokenBucket:\n    def __init__(self, capacity: int, refill_rate: float, clock=time.monotonic):\n        self.capacity = capacity\n        self.refill_rate = refill_rate\n        self.clock = clock\n        self.tokens = float(capacity)\n        self.last_check = self.clock()\n\n    def allow(self, cost: int = 1) -> bool:\n        now = self.clock()\n        elapsed = max(0.0, now - self.last_check)\n        self.tokens = self.tokens + elapsed * self.refill_rate\n        if self.tokens >= cost:\n            self.tokens -= cost\n            return True\n        return False\n"
+      },
+      {
+        "name": "middleware.py",
+        "content": "from limiter import TokenBucket\n\n\nclass RateLimitMiddleware:\n    def __init__(self, capacity: int, refill_rate: float, clock=None):\n        kwargs = {\"clock\": clock} if clock is not None else {}\n        self.buckets: dict[str, TokenBucket] = {}\n        self.capacity = capacity\n        self.refill_rate = refill_rate\n        self.kwargs = kwargs\n\n    def handle(self, client_id: str) -> tuple[int, str]:\n        bucket = self.buckets.get(client_id)\n        if bucket is None:\n            bucket = TokenBucket(self.capacity, self.refill_rate, **self.kwargs)\n            self.buckets[client_id] = bucket\n        if bucket.allow():\n            return (200, \"ok\")\n        return (429, \"rate limited\")\n"
+      }
+    ],
+    "tests": "import unittest\nfrom limiter import TokenBucket\nfrom middleware import RateLimitMiddleware\n\n\nclass FakeClock:\n    def __init__(self, t: float = 0.0):\n        self.t = t\n\n    def __call__(self) -> float:\n        return self.t\n\n    def advance(self, dt: float) -> None:\n        self.t += dt\n\n\nclass TestTokenBucket(unittest.TestCase):\n    def test_capacity_cap_and_last_check_update(self):\n        clock = FakeClock(0.0)\n        bucket = TokenBucket(capacity=2, refill_rate=1.0, clock=clock)\n        clock.advance(10.0)\n        self.assertTrue(bucket.allow(1))\n        self.assertTrue(bucket.allow(1))\n        self.assertFalse(bucket.allow(1))\n\n    def test_refill_after_drain(self):\n        clock = FakeClock(0.0)\n        mw = RateLimitMiddleware(capacity=1, refill_rate=1.0, clock=clock)\n        self.assertEqual(mw.handle(\"u1\")[0], 200)\n        self.assertEqual(mw.handle(\"u1\")[0], 429)\n        clock.advance(1.0)\n        self.assertEqual(mw.handle(\"u1\")[0], 200)\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n",
+    "notes": "TokenBucket.allow() must cap self.tokens at float(self.capacity) and update self.last_check = now on every call."
+  },
+  {
+    "id": "task_queue_retry",
+    "title": "Add retry and dead-letter support to JobQueue",
+    "brief": "Extend JobQueue in job_queue.py so failed jobs are retried up to job.max_retries times and moved to a dead-letter list once retries are exhausted. Implement fail(job, error) and dead_letters() to work with worker.py.",
+    "files": [
+      {
+        "name": "job_queue.py",
+        "content": "from dataclasses import dataclass\n\n\n@dataclass\nclass Job:\n    id: str\n    payload: dict\n    attempts: int = 0\n    max_retries: int = 2\n    error: str | None = None\n\n\nclass JobQueue:\n    def __init__(self):\n        self._pending: list[Job] = []\n        self._dead: list[Job] = []\n\n    def enqueue(self, job: Job) -> None:\n        self._pending.append(job)\n\n    def next_job(self) -> Job | None:\n        if not self._pending:\n            return None\n        return self._pending.pop(0)\n\n    def fail(self, job: Job, error: str) -> None:\n        raise NotImplementedError\n\n    def dead_letters(self) -> list[Job]:\n        return []\n"
+      },
+      {
+        "name": "worker.py",
+        "content": "from job_queue import Job, JobQueue\n\n\ndef process_all(queue: JobQueue, handler) -> int:\n    processed = 0\n    while True:\n        job = queue.next_job()\n        if job is None:\n            break\n        try:\n            handler(job)\n            processed += 1\n        except Exception as exc:\n            queue.fail(job, str(exc))\n    return processed\n"
+      }
+    ],
+    "tests": "import unittest\nfrom job_queue import Job, JobQueue\nfrom worker import process_all\n\n\nclass TestJobQueueRetry(unittest.TestCase):\n    def test_retries_then_dead_letters(self):\n        q = JobQueue()\n        job = Job(id=\"j1\", payload={\"x\": 1}, max_retries=2)\n        q.enqueue(job)\n\n        def always_fail(_job):\n            raise RuntimeError(\"boom\")\n\n        processed = process_all(q, always_fail)\n        self.assertEqual(processed, 0)\n        self.assertEqual(job.attempts, 3)\n        self.assertEqual(job.error, \"boom\")\n        dead = q.dead_letters()\n        self.assertEqual(len(dead), 1)\n        self.assertEqual(dead[0].id, \"j1\")\n\n    def test_succeeds_on_retry(self):\n        q = JobQueue()\n        job = Job(id=\"j2\", payload={}, max_retries=2)\n        q.enqueue(job)\n        calls = 0\n\n        def flaky(_job):\n            nonlocal calls\n            calls += 1\n            if calls < 2:\n                raise ValueError(\"try again\")\n\n        processed = process_all(q, flaky)\n        self.assertEqual(processed, 1)\n        self.assertEqual(q.dead_letters(), [])\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n",
+    "notes": "fail() increments job.attempts, sets job.error = error, re-enqueues if job.attempts <= job.max_retries, otherwise appends to _dead. dead_letters() returns a copy of _dead."
+  }
+]
