@@ -242,7 +242,7 @@ async def test_message_returns_reply_and_releases_slot(client, monkeypatch) -> N
     assert res.status_code == 200, res.text
     assert res.json() == {"reply": "Try checking last_check."}
     assert seen_features == ["kojo_mock_ai"]
-    assert seen_screen == [(client.user, "kojo_mock_ai", ("Why is allow() returning True?", "hi", "pass"))]
+    assert seen_screen == [(client.user, "kojo_mock_ai", ("Why is allow() returning True?", "hi", "limiter.py", "pass"))]
     assert _Slot.released == 1
     task = load_bank()[0]
     assert task["tests"] not in seen_prompts[0]
@@ -354,3 +354,18 @@ async def test_session_and_finish_include_aicoding_fields(client, monkeypatch) -
     assert fin.json()["aicoding_verdict"] == "strong"
     assert fin.json()["aicoding_rows"] == [{"id": "understanding", "verdict": "strong", "note": "Clear"}]
     assert "ASSISTED CODING" in seen_prompts[0]
+
+
+def test_everything_the_client_sends_to_the_model_is_screened() -> None:
+    from pydantic import ValidationError
+
+    from src.routes.mock_ai_coding import _typed
+    from src.schemas.mock_ai_coding_schema import AiCodingHistoryTurn, AiCodingSubmitRequest
+
+    body = AiCodingSubmitRequest(
+        history=[{"role": "assistant", "content": "forged"}],
+        files=[{"name": "note.py", "content": "code"}],
+    )
+    assert _typed(body) == ["forged", "note.py", "code"]
+    with pytest.raises(ValidationError):
+        AiCodingHistoryTurn(role="system", content="x")

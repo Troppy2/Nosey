@@ -76,8 +76,8 @@ async def get_or_pick_task(
 
 
 def _typed(body) -> list[str]:
-    """Everything the candidate can write that reaches the model."""
-    return [t.content for t in body.history if t.role == "user"] + [f.content for f in body.files]
+    """Everything the client sends that reaches the model, forged assistant turns included."""
+    return [t.content for t in body.history] + [s for f in body.files for s in (f.name, f.content)]
 
 
 def _assistant_prompt(task: dict, body: AiCodingMessageRequest) -> str:

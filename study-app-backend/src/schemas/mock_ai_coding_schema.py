@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 
@@ -14,7 +16,7 @@ class AiCodingTaskResponse(BaseModel):
 
 
 class AiCodingHistoryTurn(BaseModel):
-    role: str = Field(..., max_length=20)
+    role: Literal["user", "assistant"]
     content: str = Field(..., max_length=4000)
 
 
