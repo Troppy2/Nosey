@@ -64,7 +64,7 @@ MAX_TEST_CASES = 20
 MOCK_STAGES = ("resume", "stage1", "stage2", "stage3")
 MOCK_STATUS_COMPLETE = "complete"
 BUILTIN_COMPANIES = ("google", "meta", "amazon", "apple", "microsoft", "netflix", "random")
-SD_SUB_MODULES = ("notes", "video", "visualizer", "project", "quiz")
+SD_SUB_MODULES = ("notes", "video", "visualizer", "project", "design", "quiz")
 
 TOPIC_FIELD_DESCRIPTION = "Topic id, one of: " + ", ".join(sorted(TOPIC_IDS)) + "."
 
@@ -875,6 +875,7 @@ def _sd_progress_out(row: Optional[SDConceptProgress]) -> dict[str, Any]:
         "parts": list(required_parts(row.concept_id)),
         "done": [name for name in SD_SUB_MODULES if getattr(row, f"{name}_done")],
         "quiz_best_score": row.quiz_best_score,
+        "design_best_score": row.design_best_score,
         "complete": row.completed_at is not None,
     }
 

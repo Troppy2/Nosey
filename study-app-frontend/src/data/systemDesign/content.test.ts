@@ -33,6 +33,7 @@ function sourceStrings(concept: Concept): string[] {
     concept.notes,
     ...(concept.visualizer ? exerciseStrings(concept.visualizer) : []),
     ...(concept.project ? exerciseStrings(concept.project) : []),
+    ...(concept.design ? [concept.design.prompt, concept.design.scope, concept.design.reference] : []),
     ...concept.quiz.mcq.flatMap((question) => [question.prompt, ...question.options]),
     ...concept.quiz.frq.flatMap((question) => [question.prompt, question.rubric]),
   ];

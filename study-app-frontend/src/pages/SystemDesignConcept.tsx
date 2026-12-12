@@ -5,6 +5,7 @@ import { Link, Navigate, useParams } from "react-router-dom";
 
 import { Button } from "../components/Button";
 import { MarkdownContent } from "../components/MarkdownContent";
+import { SdDesignPanel } from "../components/SdDesignPanel";
 import { SdFlagModal } from "../components/SdFlagModal";
 import { markdownToSpeech, speechCapability, splitForSpeech } from "../components/episodeSpeech";
 import { cancelNarration, NARRATION_VOICE, prefetchNarration, speakNarration } from "../lib/narration";
@@ -451,6 +452,26 @@ export default function SystemDesignConcept() {
           </Link>
         </section>
       </div>
+      ) : null}
+
+      {concept.design ? (
+        <section className="sd-panel" id="sd-panel-design">
+          <header className="sd-panel-head">
+            <h2>Your design</h2>
+            {entry.designDone ? (
+              <span className="sd-done-flag">
+                <CheckIcon size={16} />
+                Passed
+              </span>
+            ) : null}
+          </header>
+          <SdDesignPanel
+            conceptId={concept.id}
+            design={concept.design}
+            done={entry.designDone}
+            onGraded={() => void refreshProgress()}
+          />
+        </section>
       ) : null}
 
       <section className="sd-panel" id="sd-panel-quiz">

@@ -1265,10 +1265,10 @@ export type AdminSurveysResponse = {
 
 // ── System Design mode ────────────────────────────────────────────────────────
 
-export type SystemDesignSubModule = "notes" | "video" | "visualizer" | "project" | "quiz";
+export type SystemDesignSubModule = "notes" | "video" | "visualizer" | "project" | "design" | "quiz";
 
-/** The two sub-modules a client may assert directly. The other three are earned:
- *  visualizer and project by a passing Pyodide run, quiz by a graded attempt. */
+/** The two sub-modules a client may assert directly. The rest are earned:
+ *  visualizer and project by a passing Pyodide run, quiz and design by a graded attempt. */
 export type SystemDesignClientSubModule = "notes" | "video";
 
 /** Where a "Flag this" report points: a part of the module, or the whole of it. */
@@ -1281,7 +1281,43 @@ export type SystemDesignProgressEntry = {
   projectDone: boolean;
   quizDone: boolean;
   quizBestScore: number | null;
+  designDone: boolean;
+  designBestScore: number | null;
   completedAt: string | null;
+};
+
+export type SdVerdict = "strong" | "pass" | "borderline" | "needs_work";
+
+export type SdDesignRow = {
+  id: string;
+  label: string;
+  verdict: SdVerdict;
+  note: string;
+};
+
+export type SdDesignAttempt = {
+  sections: Record<string, string>;
+  rows: SdDesignRow[];
+  total: number;
+  maxTotal: number;
+  passed: boolean;
+  verdict: SdVerdict;
+  summary: string;
+  createdAt: string | null;
+};
+
+export type SdDesignGradeResult = SdDesignAttempt & { conceptCompleted: boolean };
+
+export type SdDesignState = {
+  attempt: SdDesignAttempt | null;
+  attempts: number;
+};
+
+export type SdDesignGradePayload = {
+  prompt: string;
+  reference: string;
+  sections: Record<string, string>;
+  imageB64?: string;
 };
 
 export type SystemDesignProgress = {

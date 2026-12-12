@@ -193,6 +193,8 @@ class SystemDesignService:
             project_done=row.project_done,
             quiz_done=row.quiz_done,
             quiz_best_score=row.quiz_best_score,
+            design_done=row.design_done,
+            design_best_score=row.design_best_score,
             completed_at=row.completed_at,
         )
 

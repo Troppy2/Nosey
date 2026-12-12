@@ -15,7 +15,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Mapping
 
-from src.schemas.system_design_schema import SUB_MODULES
+from src.schemas.system_design_schema import LEGACY_PARTS, SUB_MODULES
 
 _MANIFEST_PATH = Path(__file__).resolve().parent.parent / "data" / "sd_module_parts.json"
 
@@ -39,4 +39,4 @@ MODULE_PARTS: Mapping[str, tuple[str, ...]] = _load(_MANIFEST_PATH)
 
 def required_parts(concept_id: str) -> tuple[str, ...]:
     """The parts that must be done for this module to count as complete."""
-    return MODULE_PARTS.get(concept_id, SUB_MODULES)
+    return MODULE_PARTS.get(concept_id, LEGACY_PARTS)

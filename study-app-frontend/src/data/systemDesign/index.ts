@@ -2,6 +2,7 @@ import { SD_SIM_SOURCE } from "../../lib/sdHarness";
 import { caching } from "./caching/meta";
 import { consistentHashing } from "./consistent-hashing/meta";
 import { backOfEnvelope } from "./back-of-envelope/meta";
+import { bitly } from "./bitly/meta";
 import { dataflow } from "./dataflow/meta";
 import { encodingEvolution } from "./encoding-evolution/meta";
 import { interviewFramework } from "./interview-framework/meta";
@@ -14,6 +15,7 @@ export type {
   Concept,
   ConceptFile,
   ConceptVideo,
+  DesignExercise,
   Exercise,
   ExerciseKind,
   ModuleKind,
@@ -41,6 +43,7 @@ export const SD_CONCEPTS: Concept[] = [
   encodingEvolution,
   dataflow,
   caching,
+  bitly,
   consistentHashing,
 ].sort(
   (a, b) => unitIndex(a) - unitIndex(b) || a.order - b.order,

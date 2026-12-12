@@ -85,6 +85,19 @@ export function validateConcept(concept: Concept): string[] {
     problems.push(...validateExercise(concept.project, "project"));
   }
 
+  // A case study is graded on a design, so it must carry one; nothing else may.
+  if (concept.kind === "case-study" && !concept.design) {
+    problems.push("a case study needs a design part");
+  }
+  if (concept.design && concept.kind !== "case-study") {
+    problems.push("only case studies have a design part");
+  }
+  if (concept.design) {
+    if (!concept.design.prompt.trim()) problems.push("design prompt is empty");
+    if (!concept.design.scope.trim()) problems.push("design scope is empty");
+    if (!concept.design.reference.trim()) problems.push("design reference is empty");
+  }
+
   if (concept.quiz.mcq.length !== 3) {
     problems.push(`quiz has ${concept.quiz.mcq.length} mcq, expected 3`);
   }
@@ -122,6 +135,9 @@ export function validateConcept(concept: Concept): string[] {
     concept.notes,
     concept.visualizer?.brief ?? "",
     concept.project?.brief ?? "",
+    concept.design?.prompt ?? "",
+    concept.design?.scope ?? "",
+    concept.design?.reference ?? "",
   ];
   if (sources.some((source) => source.includes(EM_DASH))) {
     problems.push("content contains an em dash");

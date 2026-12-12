@@ -60,6 +60,12 @@ class SDConceptProgress(Base, TimestampMixin):
 
     # Best combined MCQ+FRQ score, 0..100. NULL until the first graded attempt.
     quiz_best_score: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    # Case studies only: a graded "Your design" that passed the shared rubric,
+    # and the best rubric total (0..24) across attempts.
+    design_done: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    design_best_score: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
     user: Mapped[User] = relationship("User", back_populates="sd_concept_progress")
@@ -186,3 +192,26 @@ class SDFlag(Base, TimestampMixin):
     resolved: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=text("false")
     )
+
+
+class SDDesignAttempt(Base, TimestampMixin):
+    """One graded "Your design" submission for a case study. Every attempt is
+    kept; progress carries the best score and whether any attempt passed."""
+
+    __tablename__ = "sd_design_attempts"
+
+    id: Mapped[int] = mapped_column(BIGINT_ID, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        BIGINT_ID, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    concept_id: Mapped[str] = mapped_column(String(80), nullable=False)
+    # {section id: text}
+    sections_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}", server_default="{}")
+    # [{id, verdict, note}] in rubric order
+    rows_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]", server_default="[]")
+    summary: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    total: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    passed: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    verdict: Mapped[str] = mapped_column(String(20), nullable=False, default="needs_work", server_default="needs_work")

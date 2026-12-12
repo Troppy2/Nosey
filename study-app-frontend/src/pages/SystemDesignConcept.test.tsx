@@ -64,6 +64,8 @@ const NOTHING_DONE = {
   projectDone: false,
   quizDone: false,
   quizBestScore: null,
+  designDone: false,
+  designBestScore: null,
   completedAt: null,
 };
 

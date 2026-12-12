@@ -44,6 +44,21 @@ export type QuizFrq = {
   rubric: string;
 };
 
+/**
+ * A case study's "Your design" part: the learner writes a design doc (one
+ * section per framework phase) and may sketch it on a scratch pad; Kojo grades
+ * it against the shared rubric (rubric.ts). The reference design is shown only
+ * after the first graded attempt.
+ */
+export type DesignExercise = {
+  /** The interview prompt, as the interviewer would say it. Markdown. */
+  prompt: string;
+  /** Scope the learner can assume (scale, features in and out). Markdown. */
+  scope: string;
+  /** A good design in the framework's order. Sent to the grader, revealed after the first attempt. Markdown. */
+  reference: string;
+};
+
 export type ConceptVideo = {
   title: string;
   /** null for a non-YouTube link on a custom topic: shown as a link, not embedded. */
@@ -87,5 +102,7 @@ export type Concept = {
    */
   visualizer?: Exercise;
   project?: Exercise;
+  /** Case studies only: the graded design part. */
+  design?: DesignExercise;
   quiz: { mcq: QuizMcq[]; frq: QuizFrq[] };
 };

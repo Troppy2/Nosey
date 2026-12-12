@@ -1,0 +1,120 @@
+/* System Design case study "Your design" part (SdDesignPanel.tsx). */
+.sd-design {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.sd-design-prompt {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-left: 3px solid var(--green-dark);
+  background: var(--green-lightest);
+  border-radius: var(--radius-md);
+}
+
+.sd-design-sections {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.sd-design-sections .textarea {
+  min-height: 0;
+  resize: vertical;
+}
+
+.sd-design-pad {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.sd-design-error {
+  margin: 0;
+  color: var(--accent-danger-strong);
+  font-size: var(--text-sm);
+}
+
+.sd-design-result {
+  display: grid;
+  gap: var(--space-3);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border);
+}
+
+.sd-design-result-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.sd-design-score {
+  font-weight: 600;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.sd-design-summary {
+  margin: 0;
+  color: var(--ink);
+}
+
+.sd-design-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+
+.sd-design-row {
+  display: grid;
+  grid-template-columns: 11rem auto 1fr;
+  align-items: baseline;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.sd-design-row-label {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.sd-design-row-note {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.sd-design-revisit h3 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-base);
+}
+
+.sd-design-revisit ul {
+  margin: 0;
+  padding-left: var(--space-5);
+  display: grid;
+  gap: var(--space-1);
+}
+
+.sd-design-reference summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--green-dark);
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+}
+
+@media (max-width: 640px) {
+  .sd-design-row {
+    grid-template-columns: 1fr auto;
+  }
+
+  .sd-design-row-note {
+    grid-column: 1 / -1;
+  }
+}

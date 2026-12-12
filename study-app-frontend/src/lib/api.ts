@@ -87,6 +87,9 @@ import type {
   SlashCommandInput,
   SubmittedAnswer,
   SurveyFeature,
+  SdDesignGradePayload,
+  SdDesignGradeResult,
+  SdDesignState,
   SystemDesignClientSubModule,
   SystemDesignSubModule,
   SystemDesignProgress,
@@ -3045,6 +3048,22 @@ export async function markSystemDesignSubModule(
   await request(`/system-design/progress/${encodeURIComponent(conceptId)}`, {
     method: "PUT",
     body: JSON.stringify({ subModule, done }),
+  });
+}
+
+/** The latest graded "Your design" attempt for a case study, and how many there were. */
+export async function getSystemDesignDesign(conceptId: string): Promise<SdDesignState> {
+  return request<SdDesignState>(`/system-design/design/${encodeURIComponent(conceptId)}`);
+}
+
+/** Kojo grades a case study design against the shared rubric. */
+export async function gradeSystemDesignDesign(
+  conceptId: string,
+  payload: SdDesignGradePayload,
+): Promise<SdDesignGradeResult> {
+  return request<SdDesignGradeResult>(`/system-design/design/${encodeURIComponent(conceptId)}/grade`, {
+    method: "POST",
+    body: JSON.stringify(payload),
   });
 }
 

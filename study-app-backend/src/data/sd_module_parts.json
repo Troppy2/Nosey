@@ -30,6 +30,12 @@
       "notes",
       "video",
       "quiz"
+    ],
+    "bitly": [
+      "notes",
+      "video",
+      "design",
+      "quiz"
     ]
   }
 }

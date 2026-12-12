@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import base64
+import binascii
+
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -8,6 +11,9 @@ from src.dependencies import get_beta_user, get_current_user
 from src.models.user import User
 from src.schemas.system_design_schema import (
     CLIENT_SUB_MODULES,
+    SDDesignGradeRequest,
+    SDDesignGradeResponse,
+    SDDesignStateResponse,
     SDFlagRequest,
     SDProgressResponse,
     SDQuizGradeRequest,
@@ -16,9 +22,11 @@ from src.schemas.system_design_schema import (
     SDSubmissionSaveRequest,
     SDSubModuleRequest,
 )
+from src.routes.kojo import _kojo_gate
 from src.services.sd_custom_topic_service import SDCustomTopicService
+from src.services.sd_design_service import SDDesignService, clean_sections
 from src.services.system_design_quiz_service import SystemDesignQuizService
-from src.services.system_design_service import SystemDesignService
+from src.services.system_design_service import SystemDesignService, validate_concept_id
 from src.services.solve_ledger import client_tz_offset
 from src.utils.exceptions import LLMException, ResourceNotFoundException, StudyAppException
 from src.utils.logger import get_logger
@@ -165,3 +173,58 @@ async def flag_sd_module(
     except Exception as exc:
         raise _http_error(exc, "Could not send that flag.") from exc
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+DESIGN_FEATURE = "kojo_sd_design"
+
+
+def _check_png(image_b64: str | None) -> None:
+    if image_b64 is None:
+        return
+    try:
+        png = base64.b64decode(image_b64, validate=True)
+    except (binascii.Error, ValueError):
+        raise HTTPException(status_code=400, detail="That drawing couldn't be read.")
+    if not png.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise HTTPException(status_code=400, detail="That drawing couldn't be read.")
+
+
+@router.get("/design/{concept_id}", response_model=SDDesignStateResponse)
+async def get_sd_design(
+    concept_id: str,
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(get_current_user),
+) -> SDDesignStateResponse:
+    try:
+        return await SDDesignService().state(user.id, concept_id, session)
+    except Exception as exc:
+        raise _http_error(exc, "Could not load your design.") from exc
+
+
+@router.post("/design/{concept_id}/grade", response_model=SDDesignGradeResponse)
+async def grade_sd_design(
+    concept_id: str,
+    body: SDDesignGradeRequest,
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(get_current_user),
+    tz_offset: int = Depends(client_tz_offset),
+) -> SDDesignGradeResponse:
+    """"Your design" on a case study: Kojo grades the doc (and the whiteboard,
+    when sent) against the shared rubric. Spends Kojo tokens, so it goes through
+    the Kojo gate (rule 6i) on top of the router's beta gate."""
+    try:
+        validate_concept_id(concept_id)
+        sections = clean_sections(body.sections)
+    except Exception as exc:
+        raise _http_error(exc, "Could not read your design.") from exc
+    _check_png(body.image_b64)
+    await screen_user_input(user, "system_design", body.prompt, *sections.values(), block_harmful=False)
+
+    # Outside the try below so the gate's 429 reaches the client as is.
+    slot = await _kojo_gate(session, user, DESIGN_FEATURE)
+    try:
+        return await SDDesignService().grade(user.id, concept_id, body, sections, session, tz_offset)
+    except Exception as exc:
+        raise _http_error(exc, "Could not grade that design.") from exc
+    finally:
+        slot.release()

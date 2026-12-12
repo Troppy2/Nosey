@@ -1,5 +1,5 @@
 import { ClipboardCheck, Hammer, PlayCircle, Radar } from "lucide-react";
-import { BookIcon } from "../icons";
+import { BookIcon, SystemDesignIcon } from "../icons";
 import { ArrowLeftIcon, CheckIcon } from "../icons";
 import { useEffect, useState, type ComponentType } from "react";
 import { Link, Navigate } from "react-router-dom";
@@ -28,6 +28,7 @@ export const SD_SUB_MODULES: Array<{
   { key: "video", label: "Video", icon: PlayCircle },
   { key: "visualizer", label: "Visualizer", icon: Radar },
   { key: "project", label: "Project", icon: Hammer },
+  { key: "design", label: "Your design", icon: SystemDesignIcon },
   { key: "quiz", label: "Quiz", icon: ClipboardCheck },
 ];
 
@@ -38,6 +39,8 @@ export const SD_EMPTY_PROGRESS: SystemDesignProgressEntry = {
   projectDone: false,
   quizDone: false,
   quizBestScore: null,
+  designDone: false,
+  designBestScore: null,
   completedAt: null,
 };
 
@@ -54,6 +57,8 @@ export function isSubModuleDone(
       return entry.visualizerDone;
     case "project":
       return entry.projectDone;
+    case "design":
+      return entry.designDone;
     case "quiz":
       return entry.quizDone;
     default:
