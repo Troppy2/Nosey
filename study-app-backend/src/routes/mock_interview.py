@@ -268,7 +268,7 @@ async def create_session(
     user: User = Depends(get_current_user),
 ) -> MockInterviewSessionResponse:
     await screen_user_input(user, "mock_interview", body.custom_company, body.jd_text)
-    stages = [s for s in body.stages if s in ("resume", "stage1", "stage2", "stage3")]
+    stages = [s for s in body.stages if s in ("resume", "stage1", "stage2", "sysdesign", "stage3")]
     if not stages:
         stages = ["resume", "stage1", "stage2", "stage3"]
 
@@ -1813,6 +1813,7 @@ async def finish_interview(
     stage1_verdict = _stage1_overall_verdict(row.stage1_results)
     stage2_verdict = _stage2_overall_verdict(row.stage2_submission)
     stage3_verdict = _stage3_overall_verdict(row.stage3_answers)
+    sysdesign_verdict = _sysdesign_overall_verdict(row.sysdesign_result)
     resume_verdict = _resume_overall_verdict(row.resume_screen)
 
     # The summary page calls this on every mount. Once a debrief exists, return
@@ -1825,12 +1826,15 @@ async def finish_interview(
             stage1_verdict=stage1_verdict,
             stage2_verdict=stage2_verdict,
             stage3_verdict=stage3_verdict,
+            sysdesign_verdict=sysdesign_verdict,
             hiring_recommendation=rubric["call"] if rubric else _extract_recommendation(row.overall_feedback),
             skill_ratings=rubric["skills"] if rubric else None,
         )
 
     # A real committee never sees the interviews: only each interviewer's packet,
     # the OA results and the resume screen (GH #221).
+    # Only a loop that includes the round is judged on it.
+    has_sysdesign = "sysdesign" in row.stages_config
     packets = "\n\n".join(
         [
             f"RESUME SCREEN (ATS, context only):\n{_summarize_resume(row.resume_screen)}",
@@ -1844,6 +1848,7 @@ async def finish_interview(
             ),
             _packet("BEHAVIORAL", row.stage3_answers, _summarize_stage3(row.stage3_answers)),
         ]
+        + ([_sysdesign_packet(row.sysdesign_result)] if has_sysdesign else [])
     )
 
     scale = " / ".join(HIRE_SCALE)
@@ -1856,7 +1861,7 @@ async def finish_interview(
         f"{packets}\n\n"
         "Return ONLY JSON:\n"
         '{"call": "...", "skills": {"coding": "...", "problem_solving": "...", "communication": "...", '
-        '"testing": "..."}, "writeup": "..."}\n'
+        '"testing": "..."' + (', "system_design": "..."' if has_sysdesign else "") + '}, "writeup": "..."}\n'
         f"- call and every skill use exactly one of: {scale}.\n"
         "- Decide from the evidence and facts, not from an interviewer's tone or their own rating. Discount a "
         "rating its evidence does not support.\n"
@@ -1868,6 +1873,7 @@ async def finish_interview(
         "- communication: clarifying questions, explaining the approach, STAR clarity, questions asked "
         "at the end.\n"
         "- testing: edge cases, dry runs, hidden test results.\n"
+        + ("- system_design: requirements, the design, scaling and trade-offs.\n" if has_sysdesign else "") +
         "- Skip a skill (null) only when no packet has evidence for it.\n"
         "- writeup: 3 to 5 sentences of markdown addressed to the candidate: strengths, what to improve, and "
         "a closing line that agrees with call. Do not add a separate recommendation line.\n"
@@ -1900,6 +1906,7 @@ async def finish_interview(
         stage1_verdict=stage1_verdict,
         stage2_verdict=stage2_verdict,
         stage3_verdict=stage3_verdict,
+        sysdesign_verdict=sysdesign_verdict,
         hiring_recommendation=call,
         skill_ratings=skills,
     )
@@ -2002,7 +2009,7 @@ def _packet(title: str, raw_json: Optional[str], fallback: str, facts: str = "")
 # Six-step hiring-committee scale, used for every new debrief (old runs keep the
 # four-step STRONG HIRE / HIRE / BORDERLINE / NO HIRE ladder read from their text).
 HIRE_SCALE = ("STRONG NO HIRE", "NO HIRE", "LEAN NO HIRE", "LEAN HIRE", "HIRE", "STRONG HIRE")
-SKILL_KEYS = ("coding", "problem_solving", "communication", "testing")
+SKILL_KEYS = ("coding", "problem_solving", "communication", "testing", "system_design")
 
 
 def _normalize_hire(value: object) -> Optional[str]:
@@ -2079,6 +2086,8 @@ def _to_response(row: MockInterviewSession) -> MockInterviewSessionResponse:
         stage2_submission=row.stage2_submission,
         stage3_script=row.stage3_script,
         stage3_answers=row.stage3_answers,
+        sysdesign_prompt=row.sysdesign_prompt,
+        sysdesign_result=row.sysdesign_result,
         overall_feedback=row.overall_feedback,
         progress_json=row.progress_json,
         progress_updated_at=row.progress_updated_at.isoformat() if row.progress_updated_at else None,
@@ -2160,6 +2169,26 @@ def _summarize_stage2(stage2_submission_json: Optional[str]) -> str:
         return facts + feedback
     except Exception:
         return "Stage 2 feedback unavailable."
+
+
+def _sysdesign_packet(result_json: Optional[str]) -> str:
+    try:
+        data = json.loads(result_json) if result_json else None
+    except ValueError:
+        data = None
+    if not isinstance(data, dict):
+        return "SYSTEM DESIGN:\nThe round was skipped or not completed."
+    title = (data.get("problem") or {}).get("title", "unknown")
+    facts = f"Problem: {title}. Rubric total {data.get('total')} of {data.get('max_total')}."
+    return _packet("SYSTEM DESIGN", result_json, data.get("feedback", "No feedback recorded."), facts=facts)
+
+
+def _sysdesign_overall_verdict(result_json: Optional[str]) -> Optional[str]:
+    try:
+        verdict = json.loads(result_json or "").get("verdict")
+    except (ValueError, AttributeError):
+        return None
+    return verdict if verdict in _STAGE2_VERDICTS else None
 
 
 def _summarize_stage3(stage3_answers_json: Optional[str]) -> str:

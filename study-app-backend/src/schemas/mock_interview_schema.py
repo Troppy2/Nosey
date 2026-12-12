@@ -64,6 +64,8 @@ class MockInterviewSessionResponse(BaseModel):
     stage2_submission: Optional[str] = None
     stage3_script: Optional[str] = None
     stage3_answers: Optional[str] = None
+    sysdesign_prompt: Optional[str] = None
+    sysdesign_result: Optional[str] = None
     overall_feedback: Optional[str] = None
     # Cloud-synced run snapshot. The client hydrates from this when it is newer than
     # its own localStorage copy, which is what makes a run resumable anywhere.
@@ -299,6 +301,7 @@ class FinishResponse(BaseModel):
     stage1_verdict: Optional[str] = None
     stage2_verdict: Optional[str] = None
     stage3_verdict: Optional[str] = None
+    sysdesign_verdict: Optional[str] = None
     hiring_recommendation: str
     # Per-skill ratings on the six-step scale; None for runs finished before the rubric.
     skill_ratings: Optional[dict[str, str]] = None

@@ -62,6 +62,12 @@ class MockInterviewSession(Base, TimestampMixin):
     # Behavioral (stage 3) question pool from a connected app, same shape as
     # resume_questions. The behavioral round picks 5 at random when it opens.
     behavioral_questions: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    # System design round. sysdesign_prompt is the chosen prompt JSON {id,title,prompt,scope};
+    # sysdesign_questions is a connected app's pool {"pool": [str], "picked": [int] | null}
+    # that replaces the built-in bank; sysdesign_result is the graded round.
+    sysdesign_prompt: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    sysdesign_questions: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    sysdesign_result: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     # Full transcript of each voice round, JSON {"resume" | "stage2" | "stage3": [{role, content}]}.
     # Rewritten on every interviewer turn so connected apps can read how the user answered.
     transcripts: Mapped[Optional[str]] = mapped_column(Text, nullable=True)

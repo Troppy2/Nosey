@@ -91,6 +91,9 @@ _GOAL_WORDS = {
     "tech_choice": "tech choice",
     "ownership": "ownership",
     "gap_probe": "gap",
+    "data_model": "data model",
+    "high_level": "high-level design",
+    "deep_dive": "deep dive",
 }
 _SNAKE_IDS = [g for g in _GOAL_WORDS if "_" in g] + [r"behavioral_q\d"]
 _ALL_IDS = list(_GOAL_WORDS) + [r"behavioral_q\d"]

@@ -107,32 +107,36 @@ Return JSON only:
 {{"rows": {{"requirements": "pass", ...one entry per row id}}, "notes": {{"requirements": "one sentence", ...}}, "summary": "two or three sentences on the design overall and the single most useful next step"}}"""
 
 
+async def vision_json(prompt: str, image_b64: str, required: str) -> dict:
+    """JSON from whichever vision engine answers, trying them in OCR order."""
+    llm = LLMService()
+    available = {
+        "gemini": (settings.google_ai_api_key, llm._complete_vision_gemini),
+        "claude": (settings.anthropic_api_key, llm._complete_vision_anthropic),
+    }
+    order = [name.strip().lower() for name in settings.ocr_engine_order.split(",")]
+    order += [name for name in available if name not in order]
+    engines = [available[name][1] for name in order if name in available and available[name][0]]
+    if not engines:
+        engines.append(llm._complete_vision_anthropic)
+    for call in engines:
+        try:
+            raw = await call(image_b64, "image/png", prompt)
+            data = llm._loads_json(raw)
+            if isinstance(data, dict) and data.get(required):
+                return data
+        except Exception as exc:  # next engine; never re-raised inside the loop
+            logger.warning("Design image call failed on one engine: %s", exc)
+    raise LLMException("Kojo can't read drawings right now. Try again in a moment.")
+
+
 class SDDesignGrader:
     """The model call. Stateless; patched in tests."""
 
     async def grade(self, prompt: str, image_b64: Optional[str]) -> dict:
-        llm = LLMService()
         if not image_b64:
-            return await llm.complete_json(prompt)
-
-        available = {
-            "gemini": (settings.google_ai_api_key, llm._complete_vision_gemini),
-            "claude": (settings.anthropic_api_key, llm._complete_vision_anthropic),
-        }
-        order = [name.strip().lower() for name in settings.ocr_engine_order.split(",")]
-        order += [name for name in available if name not in order]
-        engines = [available[name][1] for name in order if name in available and available[name][0]]
-        if not engines:
-            engines.append(llm._complete_vision_anthropic)
-        for call in engines:
-            try:
-                raw = await call(image_b64, "image/png", prompt)
-                data = llm._loads_json(raw)
-                if isinstance(data, dict) and data.get("rows"):
-                    return data
-            except Exception as exc:  # next engine; never re-raised inside the loop
-                logger.warning("Design grading failed on one engine: %s", exc)
-        raise LLMException("Kojo can't grade designs right now. Try again in a moment.")
+            return await LLMService().complete_json(prompt)
+        return await vision_json(prompt, image_b64, "rows")
 
 
 def _rows_dto(result: sd_rubric.RubricResult, notes: dict) -> list[SDDesignRow]:

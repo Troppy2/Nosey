@@ -393,5 +393,34 @@ async def test_voice_round_transcripts_reach_the_connector(client, call) -> None
     assert lines[1]["content"].startswith("My teammate")
 
 
+async def test_system_design_stage_follows_the_level_and_takes_a_prompt_pool(client, call) -> None:  # noqa: F811
+    intern = await call("create_mock_interview", {"company": "google"})
+    assert "sysdesign" not in intern["stages"]
+    mid = await call("create_mock_interview", {"company": "google", "level": "mid"})
+    assert mid["stages"] == ["resume", "stage1", "stage2", "sysdesign", "stage3"]
+
+    made = await call("create_mock_interview", {
+        "company": "netflix", "level": "senior", "stages": ["sysdesign"],
+        "sysdesign_prompts": ["Design a live sports scoreboard."],
+    })
+    sid = made["session_id"]
+    assert made["url"].endswith(f"/mock-interview/{sid}/sysdesign")
+    first = await client.post(f"/mock-interview/{sid}/sysdesign/prompt")
+    assert first.json()["prompt"] == "Design a live sports scoreboard."
+    info = await call("get_mock_interview", {"session_id": sid})
+    assert info["system_design_prompt"]["prompt"] == "Design a live sports scoreboard."
+    assert info["sysdesign_prompts"]["picked"][0]["index"] == 0
+    assert info["system_design"] is None
+
+    out = await call("set_sysdesign_prompts", {"session_id": sid, "prompts": ["Design a calendar."]})
+    assert out["pool_size"] == 1 and out["note"] is None
+    again = await client.post(f"/mock-interview/{sid}/sysdesign/prompt")
+    assert again.json()["prompt"] == "Design a calendar."
+
+    other = await call("create_mock_interview", {"company": "amazon", "stages": ["stage3"]})
+    out = await call("set_sysdesign_prompts", {"session_id": other["session_id"], "prompts": ["Design a queue."]})
+    assert "no system design round" in out["note"]
+
+
 async def test_speak_rejects_unknown_voice(client) -> None:  # noqa: F811
     assert (await client.post("/mock-interview/speak", json={"text": "hi", "voice": "evil"})).status_code == 422
