@@ -353,11 +353,6 @@ export function nextStageName(selectedStages: string[], current: LoopStageKey): 
   return STAGE_NAMES[nextStageKey(selectedStages, current)];
 }
 
-/** System design is on for mid and senior loops, off for intern and junior. */
-export function withSysDesignDefault(selectedStages: string[]): string[] {
-  return LOOP_STAGES.map((s) => s.key).filter((key) => key === "sysdesign" || selectedStages.includes(key));
-}
-
 /** Phases where the drawing matters enough to look at it along with an answer. */
 const BOARD_PHASES = ["high_level", "deep_dive"];
 

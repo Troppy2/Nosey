@@ -1,6 +1,6 @@
 import { Loader2 } from "lucide-react";
 import { ArrowLeftIcon, BookIcon, CheckIcon, ChevronRightIcon, CloseIcon, PlusIcon, SparklesIcon } from "../icons";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   createMockInterviewSession,
@@ -31,7 +31,6 @@ import {
   resumeRouteFor,
   saveMockProgress,
   stageRoute,
-  withSysDesignDefault,
   type MockCompany,
   type MockProgress,
 } from "../lib/mockInterview";
@@ -78,12 +77,7 @@ export default function MockInterviewSetup() {
   const [savingJd, setSavingJd] = useState(false);
   const [jdSaveNote, setJdSaveNote] = useState<string | null>(null);
 
-  const [selectedStages, setSelectedStages] = useState<string[]>([
-    "resume",
-    "stage1",
-    "stage2",
-    "stage3",
-  ]);
+  const [selectedStages, setSelectedStages] = useState<string[]>(() => LOOP_STAGES.map((s) => s.key));
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -118,14 +112,7 @@ export default function MockInterviewSetup() {
       : COMPANY_OPTIONS.find((c) => c.key === active.company)?.label ?? active.company
     : "";
 
-  // System design follows the level until the user switches it themselves.
-  const sysDesignTouched = useRef(false);
-  useEffect(() => {
-    if (!sysDesignTouched.current) setSelectedStages((prev) => withSysDesignDefault(prev));
-  }, [selectedLevel]);
-
   function toggleStage(key: LoopStageKey) {
-    if (key === "sysdesign") sysDesignTouched.current = true;
     setSelectedStages((prev) =>
       prev.includes(key) ? prev.filter((s) => s !== key) : [...prev, key],
     );

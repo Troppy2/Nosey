@@ -7,7 +7,6 @@ import {
   resumeRouteFor,
   shouldSendBoard,
   stageRoute,
-  withSysDesignDefault,
   type MockProgress,
 } from "./mockInterview";
 
@@ -54,18 +53,6 @@ describe("resuming a run", () => {
     expect(
       resumeRouteFor(progress({ ...done, aicoding, sysdesign, stage3: { messages: [], isDone: true } })),
     ).toBe("/mock-interview/7/summary");
-  });
-});
-
-describe("the system design default", () => {
-  it("is on at every level, in loop order", () => {
-    expect(withSysDesignDefault(["resume", "stage1", "stage2", "stage3"])).toEqual([
-      "resume",
-      "stage1",
-      "stage2",
-      "sysdesign",
-      "stage3",
-    ]);
   });
 });
 
