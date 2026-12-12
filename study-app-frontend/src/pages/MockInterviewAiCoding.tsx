@@ -71,7 +71,8 @@ export default function MockInterviewAiCoding() {
 
   const away = useAwayGaps(
     !paused && !submitted ? scopeKey(`nosey_mock_aicoding_seen_${id}`) : null,
-    (gapMs) => setStartedAt((s) => s + gapMs),
+    15000,
+    (gapMs: number) => setStartedAt((s) => s + gapMs),
   );
   void away;
 
