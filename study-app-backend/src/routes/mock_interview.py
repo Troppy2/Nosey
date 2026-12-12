@@ -1829,6 +1829,7 @@ async def finish_interview(
             sysdesign_verdict=sysdesign_verdict,
             sysdesign_rows=_sysdesign_rows(row.sysdesign_result),
             aicoding_verdict=aicoding_verdict,
+            aicoding_rows=_sysdesign_rows(row.aicoding_result),
             hiring_recommendation=rubric["call"] if rubric else _extract_recommendation(row.overall_feedback),
             skill_ratings=rubric["skills"] if rubric else None,
         )
@@ -1913,6 +1914,7 @@ async def finish_interview(
         sysdesign_verdict=sysdesign_verdict,
         sysdesign_rows=_sysdesign_rows(row.sysdesign_result),
         aicoding_verdict=aicoding_verdict,
+        aicoding_rows=_sysdesign_rows(row.aicoding_result),
         hiring_recommendation=call,
         skill_ratings=skills,
     )
@@ -2096,6 +2098,7 @@ def _to_response(row: MockInterviewSession) -> MockInterviewSessionResponse:
         sysdesign_result=row.sysdesign_result,
         aicoding_task=row.aicoding_task,
         aicoding_result=row.aicoding_result,
+        aicoding_rows=_sysdesign_rows(row.aicoding_result),
         overall_feedback=row.overall_feedback,
         progress_json=row.progress_json,
         progress_updated_at=row.progress_updated_at.isoformat() if row.progress_updated_at else None,

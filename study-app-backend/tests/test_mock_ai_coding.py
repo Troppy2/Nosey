@@ -336,6 +336,7 @@ async def test_session_and_finish_include_aicoding_fields(client, monkeypatch) -
     sdata = sess.json()
     assert "aicoding_task" in sdata
     assert "aicoding_result" in sdata
+    assert sdata["aicoding_rows"] == [{"id": "understanding", "verdict": "strong", "note": "Clear"}]
 
     seen_prompts: list[str] = []
 
@@ -351,4 +352,5 @@ async def test_session_and_finish_include_aicoding_fields(client, monkeypatch) -
     fin = await client.http.post(f"/mock-interview/{client.row.id}/finish", json={"tz_offset_minutes": 0})
     assert fin.status_code == 200, fin.text
     assert fin.json()["aicoding_verdict"] == "strong"
+    assert fin.json()["aicoding_rows"] == [{"id": "understanding", "verdict": "strong", "note": "Clear"}]
     assert "ASSISTED CODING" in seen_prompts[0]
