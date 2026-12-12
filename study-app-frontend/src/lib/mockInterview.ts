@@ -21,6 +21,10 @@ import type {
   MockCustomConfig,
   ResumeScreenResult,
   Stage1QuestionResult,
+  AiCodingHistoryTurn,
+  AiCodingResult,
+  AiCodingTask,
+  AiCodingTaskFile,
   SysDesignPrompt,
   SysDesignResult,
 } from "./types";
@@ -114,6 +118,14 @@ export type Stage3Progress = {
   coveredGoals?: string[];
 };
 
+export type AiCodingProgress = {
+  task: AiCodingTask | null;
+  files: AiCodingTaskFile[];
+  history: AiCodingHistoryTurn[];
+  submitted: boolean;
+  result?: AiCodingResult | null;
+};
+
 export type SysDesignProgress = {
   messages: InterviewChatMessage[];
   /** The typed design doc, one entry per framework phase. */
@@ -143,6 +155,7 @@ export type MockProgress = {
   resume?: ResumeProgress;
   stage1?: Stage1Progress;
   stage2?: Stage2Progress;
+  aicoding?: AiCodingProgress;
   sysdesign?: SysDesignProgress;
   stage3?: Stage3Progress;
 };
@@ -327,6 +340,7 @@ const STAGE_NAMES: Record<LoopStageKey | "summary", string> = {
   resume: "the resume screen",
   stage1: "the online assessment",
   stage2: "the technical round",
+  aicoding: "the assisted coding round",
   sysdesign: "the system design round",
   stage3: "the behavioral round",
   summary: "your debrief",
@@ -355,6 +369,7 @@ export function resumeRouteFor(progress: MockProgress): string {
     resume: Boolean(progress.resume?.completed),
     stage1: Boolean(progress.stage1?.submitted),
     stage2: Boolean(progress.stage2?.submitted),
+    aicoding: Boolean(progress.aicoding?.submitted),
     sysdesign: Boolean(progress.sysdesign?.submitted),
     stage3: Boolean(progress.stage3?.isDone),
   };

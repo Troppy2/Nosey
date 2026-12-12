@@ -74,6 +74,11 @@ import type {
   Stage2TurnEvent,
   CodingProblemInfo,
   Stage3MessageResponse,
+  AiCodingHistoryTurn,
+  AiCodingMessageResponse,
+  AiCodingResult,
+  AiCodingTask,
+  AiCodingTaskFile,
   SysDesignMessageResponse,
   SysDesignPrompt,
   SysDesignResult,
@@ -2851,6 +2856,40 @@ export async function sendStage2Message(
       followups_on_current: turn.followupsOnCurrent ?? 0,
       provider,
     }),
+  });
+}
+
+export async function fetchAiCodingTask(sessionId: number): Promise<AiCodingTask> {
+  return request<AiCodingTask>(`/mock-interview/${sessionId}/aicoding/task`, { method: "POST" });
+}
+
+export async function sendAiCodingMessage(
+  sessionId: number,
+  body: { message: string; history: AiCodingHistoryTurn[]; files: AiCodingTaskFile[] },
+): Promise<AiCodingMessageResponse> {
+  return request<AiCodingMessageResponse>(`/mock-interview/${sessionId}/aicoding/message`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export async function fetchAiCodingTests(sessionId: number): Promise<{ tests: string }> {
+  return request<{ tests: string }>(`/mock-interview/${sessionId}/aicoding/tests`, { method: "POST" });
+}
+
+export async function submitAiCoding(
+  sessionId: number,
+  body: {
+    history: AiCodingHistoryTurn[];
+    files: AiCodingTaskFile[];
+    tests_passed: number;
+    tests_total: number;
+    time_up: boolean;
+  },
+): Promise<AiCodingResult> {
+  return request<AiCodingResult>(`/mock-interview/${sessionId}/aicoding/submit`, {
+    method: "POST",
+    body: JSON.stringify(body),
   });
 }
 

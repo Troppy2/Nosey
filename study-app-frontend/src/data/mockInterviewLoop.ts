@@ -11,7 +11,7 @@ import { CheckCircleIcon, CrossCircleIcon } from "../icons";
  * The rail itself is `components/MockLoopRail.tsx`.
  */
 
-export type LoopStageKey = "resume" | "stage1" | "stage2" | "sysdesign" | "stage3";
+export type LoopStageKey = "resume" | "stage1" | "stage2" | "aicoding" | "sysdesign" | "stage3";
 
 export type LoopStage = {
   key: LoopStageKey;
@@ -22,7 +22,7 @@ export type LoopStage = {
   /** The time budget the app actually enforces or allows for this stage. */
   minutes: number;
   /** The field this stage's verdict arrives in on the finish response. */
-  verdictKey: "resume_verdict" | "stage1_verdict" | "stage2_verdict" | "sysdesign_verdict" | "stage3_verdict";
+  verdictKey: "resume_verdict" | "stage1_verdict" | "stage2_verdict" | "aicoding_verdict" | "sysdesign_verdict" | "stage3_verdict";
   icon: LucideIcon;
   description: string;
 };
@@ -54,6 +54,15 @@ export const LOOP_STAGES: LoopStage[] = [
     verdictKey: "stage2_verdict",
     icon: ChatIcon,
     description: "A live conversation: your background, CS questions, then one coding challenge.",
+  },
+  {
+    key: "aicoding",
+    label: "Assisted coding",
+    short: "Assisted coding",
+    description: "Fix a bug or build a feature with a coding assistant",
+    minutes: 45,
+    icon: CodeIcon,
+    verdictKey: "aicoding_verdict",
   },
   {
     key: "sysdesign",

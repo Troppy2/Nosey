@@ -1117,6 +1117,8 @@ export type MockInterviewSession = {
   stage3_answers?: string | null;
   sysdesign_prompt?: string | null;
   sysdesign_result?: string | null;
+  aicoding_task?: string | null;
+  aicoding_result?: string | null;
   overall_feedback?: string | null;
   // Cloud-synced snapshot of the whole run (a serialized MockProgress) plus when it
   // was last pushed. The client keeps localStorage as its fast path and takes
@@ -1224,6 +1226,39 @@ export type Stage2MessageResponse = {
 };
 
 /** The system design round's problem. The reference design never leaves the server. */
+export type AiCodingTaskFile = {
+  name: string;
+  content: string;
+};
+
+export type AiCodingTask = {
+  id: string;
+  title: string;
+  brief: string;
+  files: AiCodingTaskFile[];
+};
+
+export type AiCodingHistoryTurn = {
+  role: "user" | "assistant";
+  content: string;
+};
+
+export type AiCodingMessageResponse = {
+  reply: string;
+};
+
+export type AiCodingRubricRow = {
+  id: string;
+  verdict: string;
+  note: string;
+};
+
+export type AiCodingResult = {
+  verdict: string;
+  summary: string;
+  rows: AiCodingRubricRow[];
+};
+
 export type SysDesignPrompt = {
   id: string;
   title: string;
@@ -1267,6 +1302,7 @@ export type MockInterviewFinishResponse = {
   stage3_verdict?: string | null;
   sysdesign_verdict?: string | null;
   sysdesign_rows?: SdDesignRow[] | null;
+  aicoding_verdict?: string | null;
   hiring_recommendation: string;
   skill_ratings?: Record<string, string> | null;
 };
