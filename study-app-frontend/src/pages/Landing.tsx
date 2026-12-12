@@ -49,7 +49,6 @@ export default function Landing() {
 
         <Card tone="soft" className="signin-card">
           <div className="signin-copy">
-            <span className="eyebrow">Self-hosted study app</span>
             <h2>Build practice from material you already trust.</h2>
             <p className="muted">
               Nosey keeps the workflow focused: upload notes, take practice tests, then review the places that need another pass.
