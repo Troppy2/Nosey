@@ -16,6 +16,7 @@ from src.main import app
 from src.models.mock_interview import MockInterviewSession
 from src.models.user import User
 from src.services.ai_coding_service import load_bank, pick_task, public
+from src.services.llm_service import LLMService
 
 _REFERENCE_FIXES = {
     "rate_limiter_bug": {
@@ -198,3 +199,59 @@ async def test_task_route_requires_beta_user(client) -> None:
     app.dependency_overrides.pop(get_beta_user, None)
     res = await client.http.post(f"{client.base}/task")
     assert res.status_code == 403
+
+
+class _Slot:
+    released = 0
+
+    def release(self) -> None:
+        _Slot.released += 1
+
+
+@pytest.mark.asyncio
+async def test_message_returns_reply_and_releases_slot(client, monkeypatch) -> None:
+    _Slot.released = 0
+    seen_features: list[str] = []
+    seen_prompts: list[str] = []
+
+    async def _gate(db, user, feature):
+        seen_features.append(feature)
+        return _Slot()
+
+    async def _kojo(self, prompt, provider=None):
+        seen_prompts.append(prompt)
+        return "Try checking last_check."
+
+    monkeypatch.setattr("src.routes.mock_ai_coding._kojo_gate", _gate)
+    monkeypatch.setattr(LLMService, "call_kojo", _kojo)
+
+    res = await client.http.post(
+        f"{client.base}/message",
+        json={
+            "message": "Why is allow() returning True?",
+            "history": [{"role": "user", "content": "hi"}],
+            "files": [{"name": "limiter.py", "content": "pass"}],
+        },
+    )
+    assert res.status_code == 200, res.text
+    assert res.json() == {"reply": "Try checking last_check."}
+    assert seen_features == ["kojo_mock_ai"]
+    assert _Slot.released == 1
+    task = load_bank()[0]
+    assert task["tests"] not in seen_prompts[0]
+    assert task["notes"] not in seen_prompts[0]
+
+
+@pytest.mark.asyncio
+async def test_message_enforces_size_caps(client) -> None:
+    too_many_files = [{"name": f"f{i}.py", "content": "x"} for i in range(7)]
+    r1 = await client.http.post(f"{client.base}/message", json={"message": "hi", "history": [], "files": too_many_files})
+    assert r1.status_code == 422
+
+    too_long_file = [{"name": "a.py", "content": "x" * 8001}]
+    r2 = await client.http.post(f"{client.base}/message", json={"message": "hi", "history": [], "files": too_long_file})
+    assert r2.status_code == 422
+
+    too_much_history = [{"role": "user", "content": "x"} for _ in range(201)]
+    r3 = await client.http.post(f"{client.base}/message", json={"message": "hi", "history": too_much_history, "files": []})
+    assert r3.status_code == 422
