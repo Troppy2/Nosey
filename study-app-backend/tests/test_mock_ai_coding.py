@@ -17,6 +17,7 @@ from src.models.mock_interview import MockInterviewSession
 from src.models.user import User
 from src.services.ai_coding_service import load_bank, pick_task, public
 from src.services.llm_service import LLMService
+from src.utils.exceptions import LLMException
 
 _REFERENCE_FIXES = {
     "rate_limiter_bug": {
@@ -255,3 +256,60 @@ async def test_message_enforces_size_caps(client) -> None:
     too_much_history = [{"role": "user", "content": "x"} for _ in range(201)]
     r3 = await client.http.post(f"{client.base}/message", json={"message": "hi", "history": too_much_history, "files": []})
     assert r3.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_tests_route_returns_hidden_tests(client) -> None:
+    res = await client.http.post(f"{client.base}/tests")
+    assert res.status_code == 200, res.text
+    assert "unittest" in res.json()["tests"]
+
+
+@pytest.mark.asyncio
+async def test_submit_grades_and_stores_result(client, monkeypatch) -> None:
+    async def _grade(self, prompt, **kwargs):
+        return json.dumps({
+            "verdict": "pass",
+            "summary": "Good debugging.",
+            "rows": [
+                {"id": "understanding", "verdict": "pass", "note": "Clear"},
+                {"id": "directing", "verdict": "pass", "note": "Focused"},
+                {"id": "verifying", "verdict": "strong", "note": "Checked edge cases"},
+                {"id": "code_quality", "verdict": "pass", "note": "Clean"},
+                {"id": "testing", "verdict": "pass", "note": "Ran tests"},
+                {"id": "communication", "verdict": "pass", "note": "Concise"},
+            ],
+        })
+
+    monkeypatch.setattr(LLMService, "complete_json_strongest", _grade)
+    res = await client.http.post(
+        f"{client.base}/submit",
+        json={
+            "history": [{"role": "user", "content": "check allow"}],
+            "files": [{"name": "limiter.py", "content": "pass"}],
+            "tests_passed": 2,
+            "tests_total": 2,
+            "time_up": False,
+        },
+    )
+    assert res.status_code == 200, res.text
+    data = res.json()
+    assert data["verdict"] == "pass"
+    assert len(data["rows"]) == 6
+    await client.session.refresh(client.row)
+    assert json.loads(client.row.aicoding_result)["verdict"] == "pass"
+
+
+@pytest.mark.asyncio
+async def test_submit_returns_503_and_stores_nothing_on_failure(client, monkeypatch) -> None:
+    async def _fail(self, prompt, **kwargs):
+        raise LLMException("down")
+
+    monkeypatch.setattr(LLMService, "complete_json_strongest", _fail)
+    res = await client.http.post(
+        f"{client.base}/submit",
+        json={"history": [], "files": [], "tests_passed": 0, "tests_total": 2, "time_up": True},
+    )
+    assert res.status_code == 503
+    await client.session.refresh(client.row)
+    assert client.row.aicoding_result is None

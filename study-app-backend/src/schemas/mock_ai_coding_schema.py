@@ -26,3 +26,27 @@ class AiCodingMessageRequest(BaseModel):
 
 class AiCodingMessageResponse(BaseModel):
     reply: str
+
+
+class AiCodingTestsResponse(BaseModel):
+    tests: str
+
+
+class AiCodingSubmitRequest(BaseModel):
+    history: list[AiCodingHistoryTurn] = Field(default_factory=list, max_length=200)
+    files: list[AiCodingTaskFile] = Field(default_factory=list, max_length=6)
+    tests_passed: int = Field(0, ge=0)
+    tests_total: int = Field(0, ge=0)
+    time_up: bool = False
+
+
+class AiCodingRubricRow(BaseModel):
+    id: str
+    verdict: str
+    note: str
+
+
+class AiCodingSubmitResponse(BaseModel):
+    verdict: str
+    summary: str
+    rows: list[AiCodingRubricRow]

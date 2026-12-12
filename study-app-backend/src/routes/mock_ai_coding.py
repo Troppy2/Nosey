@@ -7,7 +7,7 @@ module globals, so a string-annotated body would be read as a query parameter
 import json
 import random
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,11 +21,15 @@ from src.routes.mock_interview import _load_session
 from src.schemas.mock_ai_coding_schema import (
     AiCodingMessageRequest,
     AiCodingMessageResponse,
+    AiCodingSubmitRequest,
+    AiCodingSubmitResponse,
     AiCodingTaskResponse,
+    AiCodingTestsResponse,
 )
 from src.services import ai_coding_service
 from src.services.account_safety_service import screen_user_input
 from src.services.llm_service import LLMService
+from src.utils.exceptions import LLMException
 
 router = APIRouter(prefix="/mock-interview", tags=["mock-interview"], dependencies=[Depends(get_beta_user)])
 FEATURE = "kojo_mock_ai"
@@ -101,3 +105,57 @@ async def send_message(
         return AiCodingMessageResponse(reply=reply)
     finally:
         slot.release()
+
+
+def _full_task_for(task_id: str) -> dict:
+    for t in ai_coding_service.load_bank():
+        if t["id"] == task_id:
+            return t
+    raise HTTPException(status_code=404, detail="Task not found")
+
+
+@router.post("/{session_id}/aicoding/tests", response_model=AiCodingTestsResponse)
+async def get_hidden_tests(
+    session_id: int,
+    db: AsyncSession = Depends(get_session),
+    user: User = Depends(get_current_user),
+):
+    row = await _load_session(session_id, user, db)
+    task = await _ensure_task(row, db)
+    full = _full_task_for(task["id"])
+    return AiCodingTestsResponse(tests=full["tests"])
+
+
+def _grading_prompt(full_task: dict, body: AiCodingSubmitRequest) -> str:
+    files_txt = "\n\n".join(f"### {f.name}\n```python\n{f.content}\n```" for f in body.files)
+    hist_txt = "\n".join(f"{t.role}: {t.content}" for t in body.history[-40:])
+    return (
+        "Grade this AI-assisted coding interview round. Return JSON only with keys: "
+        "verdict (strong|pass|borderline|needs_work), summary (string), and rows "
+        "(list of 6 objects with id in [understanding, directing, verifying, code_quality, testing, communication], "
+        "verdict in [strong, pass, borderline, needs_work], note).\n\n"
+        f"Task: {full_task['title']}\nGrader notes: {full_task['notes']}\n"
+        f"Tests passed: {body.tests_passed}/{body.tests_total} (time_up={body.time_up})\n\n"
+        f"Final files:\n{files_txt}\n\nConversation:\n{hist_txt}"
+    )
+
+
+@router.post("/{session_id}/aicoding/submit", response_model=AiCodingSubmitResponse)
+async def submit_round(
+    session_id: int,
+    body: AiCodingSubmitRequest,
+    db: AsyncSession = Depends(get_session),
+    user: User = Depends(get_current_user),
+):
+    row = await _load_session(session_id, user, db)
+    task = await _ensure_task(row, db)
+    full = _full_task_for(task["id"])
+    try:
+        raw = await LLMService().complete_json_strongest(_grading_prompt(full, body))
+        result = json.loads(raw)
+        parsed = AiCodingSubmitResponse(**result)
+    except (LLMException, ValueError, TypeError) as exc:
+        raise HTTPException(status_code=503, detail="Grading unavailable") from exc
+    row.aicoding_result = json.dumps(parsed.model_dump())
+    await db.commit()
+    return parsed
