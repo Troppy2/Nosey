@@ -31,7 +31,7 @@ vi.mock("@monaco-editor/react", () => ({
 }));
 
 vi.mock("../lib/pyodideRunner", () => ({
-  runPythonInWorker: vi.fn().mockResolvedValue({ stdout: "Ran 2 tests\nOK", stderr: "", error: null }),
+  runPythonMultiFile: vi.fn().mockResolvedValue({ stdout: "Ran 2 tests\nOK", stderr: "", error: null, passed: 2, total: 2 }),
 }));
 
 describe("MockInterviewAiCoding", () => {

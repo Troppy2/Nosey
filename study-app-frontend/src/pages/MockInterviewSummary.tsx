@@ -139,6 +139,19 @@ function SummaryView({ stored }: { stored: MockProgress | null }) {
         </section>
       )}
 
+      {result.aicoding_rows && result.aicoding_rows.length > 0 && (
+        <section className="debrief-section">
+          <h2>Assisted coding</h2>
+          <ul className="sd-design-rows">
+            {result.aicoding_rows.map((row) => (
+              <li key={row.id} className="sd-design-row">
+                <span className="sd-design-row-label">{row.id.replace("_", " ")}</span>
+                <span className="sd-design-row-note">{row.note}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {result.sysdesign_rows && result.sysdesign_rows.length > 0 && (
         <section className="debrief-section">
           <h2>System design</h2>

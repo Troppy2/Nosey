@@ -14,6 +14,10 @@ vi.mock("../lib/api", () => ({
       { id: "data_model", label: "Data model", verdict: "needs_work", note: "No keys given." },
       { id: "api", label: "API", verdict: "pass", note: "Clear endpoints." },
     ],
+    aicoding_verdict: "strong",
+    aicoding_rows: [
+      { id: "understanding", verdict: "strong", note: "Spotted the bug quickly." },
+    ],
     skill_ratings: { system_design: "LEAN HIRE" },
   })),
   scopeKey: (key: string) => `test:${key}`,
@@ -38,5 +42,17 @@ describe("debrief with a system design round", () => {
     expect(screen.getByText("Clear endpoints.")).toBeTruthy();
     expect(screen.getAllByRole("heading", { name: "System design" }).length).toBeGreaterThan(0);
     expect(screen.getByRole("link", { name: "The interview framework" })).toBeTruthy();
+  });
+
+  it("shows the assisted coding verdict and rubric rows", async () => {
+    render(
+      <MemoryRouter initialEntries={["/mock-interview/7/summary"]}>
+        <Routes>
+          <Route path="/mock-interview/:sessionId/summary" element={<MockInterviewSummary />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText("Spotted the bug quickly.")).toBeTruthy();
+    expect(screen.getAllByRole("heading", { name: "Assisted coding" }).length).toBeGreaterThan(0);
   });
 });

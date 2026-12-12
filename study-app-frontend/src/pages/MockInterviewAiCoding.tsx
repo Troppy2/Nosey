@@ -8,7 +8,7 @@ import {
   sendAiCodingMessage,
   submitAiCoding,
 } from "../lib/api";
-import { runPythonInWorker } from "../lib/pyodideRunner";
+import { runPythonMultiFile } from "../lib/pyodideRunner";
 import type { AiCodingHistoryTurn, AiCodingTask, AiCodingTaskFile } from "../lib/types";
 import "../styles/pages/MockInterviewAiCoding.css";
 
@@ -57,9 +57,9 @@ export default function MockInterviewAiCoding() {
 
   async function handleRunTests() {
     if (!files.length) return;
-    const bundle = files.map((f) => `# ${f.name}\n${f.content}`).join("\n\n");
-    const res = await runPythonInWorker(bundle);
-    setTestOutput(res.stdout || res.stderr || res.error || "Done.");
+    const filesMap = Object.fromEntries(files.map((f) => [f.name, f.content]));
+    const res = await runPythonMultiFile({ files: filesMap, testModule: files[0].name.replace(/\.py$/, "") });
+    setTestOutput(res.stdout || res.error || "Done.");
   }
 
   async function handleSubmit() {
@@ -67,8 +67,11 @@ export default function MockInterviewAiCoding() {
     setBusy(true);
     try {
       const { tests } = await fetchAiCodingTests(id);
-      const bundle = [...files.map((f) => f.content), tests].join("\n\n");
-      const run = await runPythonInWorker(bundle);
+      const filesMap = {
+        ...Object.fromEntries(files.map((f) => [f.name, f.content])),
+        "test_task.py": tests,
+      };
+      const run = await runPythonMultiFile({ files: filesMap, testModule: "test_task" });
       const passed = run.error ? 0 : 1;
       await submitAiCoding(id, {
         history,

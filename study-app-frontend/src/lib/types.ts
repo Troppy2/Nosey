@@ -1303,6 +1303,7 @@ export type MockInterviewFinishResponse = {
   sysdesign_verdict?: string | null;
   sysdesign_rows?: SdDesignRow[] | null;
   aicoding_verdict?: string | null;
+  aicoding_rows?: AiCodingRubricRow[] | null;
   hiring_recommendation: string;
   skill_ratings?: Record<string, string> | null;
 };
