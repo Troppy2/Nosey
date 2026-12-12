@@ -52,10 +52,26 @@ export type ConceptVideo = {
   url?: string;
 };
 
+/**
+ * What a module teaches. Only changes how it is labelled and which parts it is
+ * expected to have; every kind renders through the same concept page.
+ * - framework: how the interview itself runs (Unit 0)
+ * - building-block: one idea, usually one DDIA chapter section or a Xu chapter
+ * - pattern: a recurring deep-dive problem (contention, scaling reads...)
+ * - technology: a real tool, when to pick it and when not
+ * - case-study: a full "Design X" walkthrough
+ */
+export type ModuleKind = "framework" | "building-block" | "pattern" | "technology" | "case-study";
+
 export type Concept = {
   /** Matches the backend concept_id: lowercase, digits and hyphens only. */
   id: string;
+  /** Position within its unit (or within the track, for custom topics). */
   order: number;
+  /** An id from SD_UNITS. Unset on custom topics, which list under "Your topics". */
+  unit?: string;
+  /** Unset means building-block, which is what the original concepts are. */
+  kind?: ModuleKind;
   title: string;
   /** One line for the track list card. */
   blurb: string;
@@ -63,7 +79,13 @@ export type Concept = {
   notes: string;
   /** null until a link is supplied. The sub-module and its checkbox still work. */
   video: ConceptVideo | null;
-  visualizer: Exercise;
-  project: Exercise;
+  /**
+   * Python exercises, only where one genuinely fits the topic. A module without
+   * them has three parts (notes, video, quiz); the backend's
+   * sd_module_parts.json must list it, or completion would wait on exercises
+   * that do not exist (content.test.ts checks the two agree).
+   */
+  visualizer?: Exercise;
+  project?: Exercise;
   quiz: { mcq: QuizMcq[]; frq: QuizFrq[] };
 };

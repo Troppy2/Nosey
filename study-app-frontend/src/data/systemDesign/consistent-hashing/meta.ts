@@ -11,7 +11,10 @@ import projectTestsRaw from "./project/tests.py?raw";
 
 export const consistentHashing: Concept = {
   id: "consistent-hashing",
-  order: 2,
+  // Position in its unit, in steps of 10 so new modules slot in between.
+  order: 50,
+  unit: "distributing-data",
+  kind: "building-block",
   title: "Consistent Hashing",
   blurb: "How to split a keyspace across machines so that adding one does not move everything.",
   notes: normalizeSource(notesRaw),

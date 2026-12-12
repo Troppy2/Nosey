@@ -110,7 +110,7 @@ describe("SystemDesignWorkspace", () => {
     await waitFor(() => expect(mockedGet).toHaveBeenCalled());
     const tabs = screen.getAllByTestId("sd-file-tab");
     expect(tabs.map((tab) => tab.dataset.file)).toEqual(
-      caching.project.files.map((file) => file.name),
+      caching.project!.files.map((file) => file.name),
     );
   });
 
@@ -140,7 +140,7 @@ describe("SystemDesignWorkspace", () => {
     renderWorkspace();
     await waitFor(() =>
       expect((screen.getByTestId("sd-editor") as HTMLTextAreaElement).value).toBe(
-        caching.visualizer.files[0].contents,
+        caching.visualizer!.files[0].contents,
       ),
     );
   });
@@ -175,7 +175,7 @@ describe("SystemDesignWorkspace", () => {
 
     const files = mockedPut.mock.calls[0][1];
     expect(Object.keys(files).sort()).toEqual(
-      caching.project.files.map((file) => file.name).sort(),
+      caching.project!.files.map((file) => file.name).sort(),
     );
   });
 

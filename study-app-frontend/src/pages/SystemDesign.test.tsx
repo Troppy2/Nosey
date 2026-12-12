@@ -2,7 +2,7 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { SD_CONCEPTS } from "../data/systemDesign";
+import { SD_CONCEPTS, SD_UNITS } from "../data/systemDesign";
 import SystemDesign from "./SystemDesign";
 
 const settings = { betaMode: true };
@@ -164,5 +164,39 @@ describe("SystemDesign track layout", () => {
   it("counts progress in words rather than only a bar", async () => {
     renderTrack();
     expect((await screen.findAllByText(/0 of 5 done/i)).length).toBeGreaterThan(0);
+  });
+});
+
+describe("units", () => {
+  it("shows every unit in order, including ones not written yet", async () => {
+    renderTrack();
+    await screen.findByText(SD_CONCEPTS[0].title);
+    const headings = SD_UNITS.map((unit) => screen.getByRole("heading", { name: unit.title }));
+    expect(headings).toHaveLength(SD_UNITS.length);
+    for (let i = 1; i < headings.length; i += 1) {
+      // DOCUMENT_POSITION_FOLLOWING
+      expect(headings[i - 1].compareDocumentPosition(headings[i]) & 4).toBe(4);
+    }
+  });
+
+  it("files each module under its own unit", async () => {
+    renderTrack();
+    for (const concept of SD_CONCEPTS) {
+      const card = await screen.findByText(concept.title);
+      expect(card.closest(`[data-testid="sd-unit-${concept.unit}"]`)).toBeTruthy();
+    }
+  });
+
+  it("marks an unwritten unit as pending, naming the unit before it", async () => {
+    renderTrack();
+    await screen.findByText(SD_CONCEPTS[0].title);
+    const empty = SD_UNITS.filter(
+      (unit) => unit.number !== null && unit.number > 0 && !SD_CONCEPTS.some((c) => c.unit === unit.id),
+    );
+    for (const unit of empty) {
+      expect(screen.getByTestId(`sd-unit-pending-${unit.id}`).textContent).toContain(
+        `Unit ${(unit.number ?? 0) - 1}`,
+      );
+    }
   });
 });

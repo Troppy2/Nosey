@@ -25,6 +25,8 @@ vi.mock("../components/episodeSpeech", async () => {
 // concept that does not. Overriding the registry keeps that branch covered
 // without pinning the test to whatever content currently has an empty field.
 const videoOverride: { value: ConceptVideo | null | undefined } = { value: undefined };
+// Interview-track modules have no Python exercises; same trick for that shape.
+const readingOnly = { value: false };
 
 vi.mock("../data/systemDesign", async () => {
   const actual = await vi.importActual<typeof import("../data/systemDesign")>(
@@ -33,7 +35,8 @@ vi.mock("../data/systemDesign", async () => {
   return {
     ...actual,
     getConcept: (id: string) => {
-      const concept = actual.getConcept(id);
+      let concept = actual.getConcept(id);
+      if (concept && readingOnly.value) concept = { ...concept, visualizer: undefined, project: undefined };
       if (!concept || videoOverride.value === undefined) return concept;
       return { ...concept, video: videoOverride.value };
     },
@@ -44,11 +47,12 @@ vi.mock("../lib/api", () => ({
   getSystemDesignProgress: vi.fn(),
   markSystemDesignSubModule: vi.fn(),
   gradeSystemDesignQuiz: vi.fn(),
+  flagSystemDesignModule: vi.fn(() => Promise.resolve()),
 }));
 
-const { getSystemDesignProgress, markSystemDesignSubModule, gradeSystemDesignQuiz } = await import(
-  "../lib/api",
-);
+const { getSystemDesignProgress, markSystemDesignSubModule, gradeSystemDesignQuiz, flagSystemDesignModule } =
+  await import("../lib/api");
+const mockedFlag = vi.mocked(flagSystemDesignModule);
 const mockedProgress = vi.mocked(getSystemDesignProgress);
 const mockedMark = vi.mocked(markSystemDesignSubModule);
 const mockedGrade = vi.mocked(gradeSystemDesignQuiz);
@@ -78,6 +82,7 @@ beforeEach(() => {
   settings.betaMode = true;
   speech.usable = true;
   videoOverride.value = undefined;
+  readingOnly.value = false;
   mockedProgress.mockReset();
   mockedMark.mockReset();
   mockedGrade.mockReset();
@@ -411,8 +416,49 @@ describe("panel call to action spacing", () => {
       (el) =>
         !el.classList.contains("sd-panel-cta") &&
         !el.closest(".button-row") &&
-        !el.closest(".sd-panel-foot"),
+        !el.closest(".sd-panel-foot") &&
+        !el.closest(".sd-flag-row"),
     );
     expect(unspaced.map((el) => el.textContent?.trim())).toEqual([]);
+  });
+});
+
+describe("modules without Python exercises", () => {
+  it("shows three parts and no exercise panels", async () => {
+    readingOnly.value = true;
+    renderConcept();
+    expect(await screen.findByText("0 of 3 done")).toBeTruthy();
+    expect(screen.queryByTestId("sd-open-visualizer")).toBeNull();
+    expect(screen.queryByTestId("sd-open-project")).toBeNull();
+    expect(screen.queryByTestId("sd-chip-visualizer")).toBeNull();
+  });
+
+  it("calls the module complete once its three parts are done", async () => {
+    readingOnly.value = true;
+    mockedProgress.mockResolvedValue({
+      concepts: { [caching.id]: { ...NOTHING_DONE, notesDone: true, videoDone: true, quizDone: true } },
+    });
+    renderConcept();
+    expect(await screen.findByTestId("sd-concept-complete")).toBeTruthy();
+  });
+});
+
+describe("Flag this", () => {
+  it("sends the note with the part it points at", async () => {
+    renderConcept();
+    fireEvent.click(await screen.findByTestId("sd-flag-open"));
+    fireEvent.change(screen.getByTestId("sd-flag-note"), { target: { value: "  Wrong eviction order  " } });
+    fireEvent.click(screen.getByTestId("sd-flag-send"));
+    await waitFor(() => expect(mockedFlag).toHaveBeenCalledWith(caching.id, null, "Wrong eviction order"));
+    await waitFor(() => expect(screen.queryByTestId("sd-flag-note")).toBeNull());
+  });
+
+  it("refuses an empty note without calling the server", async () => {
+    mockedFlag.mockClear();
+    renderConcept();
+    fireEvent.click(await screen.findByTestId("sd-flag-open"));
+    fireEvent.click(screen.getByTestId("sd-flag-send"));
+    expect(await screen.findByText("Say what looks wrong.")).toBeTruthy();
+    expect(mockedFlag).not.toHaveBeenCalled();
   });
 });

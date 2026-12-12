@@ -20,15 +20,15 @@ const ENABLED = Boolean(
 
 function filesFor(kind: "visualizer" | "project"): Record<string, string> {
   const files: Record<string, string> = {};
-  for (const file of consistentHashing[kind].files) files[file.name] = file.contents;
+  for (const file of consistentHashing[kind]!.files) files[file.name] = file.contents;
   return files;
 }
 
 function run(kind: "visualizer" | "project", overrides: Record<string, string> = {}) {
   return runPythonMultiFile({
     files: { ...filesFor(kind), ...overrides },
-    testModule: consistentHashing[kind].testModule,
-    mockPackages: resolveMockPackages(consistentHashing[kind].mockPackages),
+    testModule: consistentHashing[kind]!.testModule,
+    mockPackages: resolveMockPackages(consistentHashing[kind]!.mockPackages),
   });
 }
 

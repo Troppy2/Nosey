@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import { markdownToSpeech } from "../../components/episodeSpeech";
-import { SD_CONCEPTS } from "./index";
+import { SD_CONCEPTS, conceptParts } from "./index";
+// The server's copy of which parts each module has. ?raw keeps it out of the
+// TypeScript project (the file lives in the backend) while vitest still reads it.
+import partsManifestRaw from "../../../../study-app-backend/src/data/sd_module_parts.json?raw";
 import { validateConcept } from "./validate";
 import type { Concept, Exercise } from "./types";
 
@@ -12,6 +15,8 @@ import type { Concept, Exercise } from "./types";
  */
 
 const EM_DASH = "\u2014";
+
+const PARTS_MANIFEST: Record<string, string[]> = JSON.parse(partsManifestRaw).modules;
 
 function sourceStrings(concept: Concept): string[] {
   const exerciseStrings = (exercise: Exercise) => [
@@ -26,8 +31,8 @@ function sourceStrings(concept: Concept): string[] {
     concept.title,
     concept.blurb,
     concept.notes,
-    ...exerciseStrings(concept.visualizer),
-    ...exerciseStrings(concept.project),
+    ...(concept.visualizer ? exerciseStrings(concept.visualizer) : []),
+    ...(concept.project ? exerciseStrings(concept.project) : []),
     ...concept.quiz.mcq.flatMap((question) => [question.prompt, ...question.options]),
     ...concept.quiz.frq.flatMap((question) => [question.prompt, question.rubric]),
   ];
@@ -70,14 +75,25 @@ describe.each(SD_CONCEPTS.map((concept) => [concept.id, concept] as const))(
       expect(words).toBeLessThanOrEqual(1200);
     });
 
+    it("agrees with the backend parts manifest, so completion counts the same parts", () => {
+      const listed = PARTS_MANIFEST[concept.id];
+      const parts = conceptParts(concept);
+      if (listed === undefined) {
+        // Unlisted means all five on the server.
+        expect(parts).toEqual(["notes", "video", "visualizer", "project", "quiz"]);
+      } else {
+        expect([...listed].sort()).toEqual([...parts].sort());
+      }
+    });
+
     it("gives both exercises at least one editable file", () => {
-      for (const exercise of [concept.visualizer, concept.project]) {
+      for (const exercise of [concept.visualizer, concept.project].filter((e): e is Exercise => Boolean(e))) {
         expect(exercise.files.some((file) => !file.readonly)).toBe(true);
       }
     });
 
     it("uses unique .py basenames for every exercise file", () => {
-      for (const exercise of [concept.visualizer, concept.project]) {
+      for (const exercise of [concept.visualizer, concept.project].filter((e): e is Exercise => Boolean(e))) {
         const names = exercise.files.map((file) => file.name);
         expect(new Set(names).size).toBe(names.length);
         for (const name of names) {
@@ -87,7 +103,7 @@ describe.each(SD_CONCEPTS.map((concept) => [concept.id, concept] as const))(
     });
 
     it("gives both exercises a test module that defines run_tests", () => {
-      for (const exercise of [concept.visualizer, concept.project]) {
+      for (const exercise of [concept.visualizer, concept.project].filter((e): e is Exercise => Boolean(e))) {
         expect(exercise.testModule.length).toBeGreaterThan(0);
         expect(exercise.testModule).toMatch(/def\s+run_tests\s*\(/);
       }
@@ -113,3 +129,12 @@ describe.each(SD_CONCEPTS.map((concept) => [concept.id, concept] as const))(
     });
   },
 );
+
+describe("the backend parts manifest", () => {
+  it("lists only modules that exist", () => {
+    const ids = new Set(SD_CONCEPTS.map((concept) => concept.id));
+    for (const id of Object.keys(PARTS_MANIFEST)) {
+      expect(ids.has(id), `${id} is in sd_module_parts.json but not bundled`).toBe(true);
+    }
+  });
+});

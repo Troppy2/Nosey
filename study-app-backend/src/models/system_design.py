@@ -164,3 +164,25 @@ class SDCustomTopic(Base, TimestampMixin):
     @property
     def concept_id(self) -> str:
         return f"{CUSTOM_CONCEPT_PREFIX}{self.id}"
+
+
+class SDFlag(Base, TimestampMixin):
+    """A learner's "Flag this" report on a System Design module: something in the
+    notes, video or quiz looks wrong. Built-in content is drafted by Claude and
+    book-checked, not reviewed up front, so these are the correction channel.
+    Read back through the MCP tool list_sd_flags.
+    """
+
+    __tablename__ = "sd_flags"
+
+    id: Mapped[int] = mapped_column(BIGINT_ID, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        BIGINT_ID, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    concept_id: Mapped[str] = mapped_column(String(80), nullable=False)
+    # Which part the learner was looking at, when they said: notes, video, quiz...
+    part: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    note: Mapped[str] = mapped_column(Text, nullable=False)
+    resolved: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )

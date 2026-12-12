@@ -175,6 +175,18 @@ async def test_sd_topic_renders_and_completes_like_a_builtin(client, call, seede
         assert left == []
 
 
+async def test_sd_flags_round_trip(client, call) -> None:  # noqa: F811
+    assert (await client.post("/system-design/flags/caching",
+                              json={"part": "notes", "note": "Write-back is described as write-through."})).status_code == 204
+    flags = (await call("list_sd_flags", {}))["flags"]
+    assert [(f["concept_id"], f["part"], f["resolved"]) for f in flags] == [("caching", "notes", False)]
+
+    await call("resolve_sd_flag", {"flag_id": flags[0]["flag_id"]})
+    assert (await call("list_sd_flags", {}))["flags"] == []
+    assert len((await call("list_sd_flags", {"include_resolved": True}))["flags"]) == 1
+    await call("resolve_sd_flag", {"flag_id": 999999}, expect_error=True)
+
+
 async def test_sd_topic_validation(call) -> None:
     quiz = _topic()["quiz"]
     await call("create_sd_topic", _topic(quiz={**quiz, "frq": quiz["frq"][:2]}), expect_error=True)

@@ -59,7 +59,7 @@ from src.models.quota_charge import QuotaCharge
 from src.models.slash_command import SlashCommand
 from src.models.study_plan import StudyPlan, StudyPlanItem
 from src.models.survey_response import SurveyResponse
-from src.models.system_design import SDConceptProgress, SDCustomTopic, SDQuizAttempt, SDSubmission
+from src.models.system_design import SDConceptProgress, SDCustomTopic, SDFlag, SDQuizAttempt, SDSubmission
 from src.models.test import Test
 from src.models.tower_defense import TDBoardProgress, TDCharacter, TDPlayer, TDRun, TDUnlock
 from src.models.narration_clip import NarrationClip
@@ -108,6 +108,7 @@ __all__ = [
     "MockInterviewSession",
     "SDConceptProgress",
     "SDCustomTopic",
+    "SDFlag",
     "SDQuizAttempt",
     "SDSubmission",
     "Note",

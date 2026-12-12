@@ -1,4 +1,5 @@
-import type { Concept, Exercise } from "./types";
+import type { Concept, Exercise, ModuleKind } from "./types";
+import { SD_UNITS } from "./units";
 
 /**
  * Asserts a Concept is well formed. Used by content.test.ts and by nothing else
@@ -12,6 +13,7 @@ const MODULE_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*\.py$/;
 const EM_DASH = String.fromCharCode(0x2014);
 const MIN_NOTES_WORDS = 600;
 const MAX_NOTES_WORDS = 1200;
+const MODULE_KINDS: ModuleKind[] = ["framework", "building-block", "pattern", "technology", "case-study"];
 
 function validateExercise(exercise: Exercise, label: string): string[] {
   const problems: string[] = [];
@@ -62,10 +64,26 @@ export function validateConcept(concept: Concept): string[] {
     problems.push(`notes are ${words} words, expected ${MIN_NOTES_WORDS} to ${MAX_NOTES_WORDS}`);
   }
 
-  if (concept.visualizer.kind !== "visualizer") problems.push("visualizer has the wrong kind");
-  if (concept.project.kind !== "project") problems.push("project has the wrong kind");
-  problems.push(...validateExercise(concept.visualizer, "visualizer"));
-  problems.push(...validateExercise(concept.project, "project"));
+  if (!concept.unit || !SD_UNITS.some((unit) => unit.id === concept.unit)) {
+    problems.push(`unit "${concept.unit ?? ""}" is not one of SD_UNITS`);
+  }
+  if (concept.kind !== undefined && !MODULE_KINDS.includes(concept.kind)) {
+    problems.push(`kind "${concept.kind}" is not a module kind`);
+  }
+
+  // The two exercises come as a pair or not at all: the parts manifest and the
+  // completion rule only know "has exercises" and "has none".
+  if (Boolean(concept.visualizer) !== Boolean(concept.project)) {
+    problems.push("visualizer and project must both be present or both be absent");
+  }
+  if (concept.visualizer) {
+    if (concept.visualizer.kind !== "visualizer") problems.push("visualizer has the wrong kind");
+    problems.push(...validateExercise(concept.visualizer, "visualizer"));
+  }
+  if (concept.project) {
+    if (concept.project.kind !== "project") problems.push("project has the wrong kind");
+    problems.push(...validateExercise(concept.project, "project"));
+  }
 
   if (concept.quiz.mcq.length !== 3) {
     problems.push(`quiz has ${concept.quiz.mcq.length} mcq, expected 3`);
@@ -102,8 +120,8 @@ export function validateConcept(concept: Concept): string[] {
     concept.title,
     concept.blurb,
     concept.notes,
-    concept.visualizer.brief,
-    concept.project.brief,
+    concept.visualizer?.brief ?? "",
+    concept.project?.brief ?? "",
   ];
   if (sources.some((source) => source.includes(EM_DASH))) {
     problems.push("content contains an em dash");

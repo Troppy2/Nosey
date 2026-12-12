@@ -205,3 +205,22 @@ async def test_endpoints_reject_basic_users(db_session_maker) -> None:
     finally:
         app.dependency_overrides.clear()
         await session.close()
+
+
+async def test_flag_endpoint_stores_a_report(client) -> None:
+    from sqlalchemy import select
+
+    from src.models.system_design import SDFlag
+
+    response = await client.http.post(
+        "/system-design/flags/caching", json={"part": "quiz", "note": "Question 2 has two right answers."}
+    )
+    assert response.status_code == 204
+    rows = (await client.session.execute(select(SDFlag))).scalars().all()
+    assert [(r.concept_id, r.part) for r in rows] == [("caching", "quiz")]
+
+
+async def test_flag_endpoint_rejects_an_empty_note_and_unknown_part(client) -> None:
+    assert (await client.http.post("/system-design/flags/caching", json={"note": ""})).status_code == 422
+    response = await client.http.post("/system-design/flags/caching", json={"part": "slides", "note": "x"})
+    assert response.status_code == 400

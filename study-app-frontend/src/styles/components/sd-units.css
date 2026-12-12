@@ -1,0 +1,100 @@
+/* System Design home: the interview track grouped into units (SystemDesign.tsx). */
+.sd-units {
+  display: grid;
+  gap: var(--space-8);
+}
+
+.sd-unit-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.sd-unit-heading {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.sd-unit-number {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--green-dark);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.sd-unit-title {
+  font-size: var(--text-xl);
+  margin: 0;
+}
+
+.sd-unit-count {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.sd-unit-count.is-complete {
+  color: var(--accent-positive-strong);
+}
+
+.sd-unit-blurb {
+  margin: var(--space-1) 0 var(--space-3);
+  color: var(--muted);
+  max-width: 68ch;
+}
+
+/* A unit whose modules are not written yet: visible, so the road ahead is
+   clear, but plainly not something to click. */
+.sd-unit-pending {
+  margin: 0;
+  padding: var(--space-4) var(--space-5);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-md);
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.sd-card-kind {
+  display: inline-block;
+  margin-top: var(--space-1);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--green-dark);
+}
+
+/* Flag this: a quiet line at the foot of a module page. */
+.sd-flag-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  margin-top: var(--space-6);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.sd-flag-modal {
+  width: min(520px, calc(100vw - 2 * var(--space-4)));
+  max-height: calc(100dvh - 2 * var(--space-4));
+  overflow-y: auto;
+  display: grid;
+  gap: var(--space-4);
+}
+
+.sd-flag-modal h2 {
+  margin: 0;
+  font-size: var(--text-xl);
+}
+
+.sd-flag-modal p {
+  margin: 0;
+}

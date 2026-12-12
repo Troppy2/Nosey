@@ -5,11 +5,14 @@ from typing import Optional
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.models.system_design import SDConceptProgress
+from src.models.system_design import SDConceptProgress, SDFlag
 from src.repositories.system_design_repository import SystemDesignRepository
 from src.services import solve_ledger
+from src.services.sd_module_parts import required_parts
 from src.schemas.system_design_schema import (
     CONCEPT_ID_PATTERN,
+    FLAG_PARTS,
+    MAX_FLAG_NOTE_LENGTH,
     EXERCISE_ID_PATTERN,
     MAX_FILE_NAME_LENGTH,
     MAX_FILES_PER_SUBMISSION,
@@ -126,17 +129,42 @@ class SystemDesignService:
             passed_at=row.passed_at,
         )
 
+    async def flag(
+        self,
+        user_id: int,
+        concept_id: str,
+        part: Optional[str],
+        note: str,
+        session: AsyncSession,
+    ) -> SDFlag:
+        """Store a "Flag this" report. Content ids are not checked for existence,
+        same as progress: the backend owns no content."""
+        validate_concept_id(concept_id)
+        if part is not None and part not in FLAG_PARTS:
+            raise ValidationException("Unknown part")
+        note = (note or "").strip()
+        if not note:
+            raise ValidationException("Say what looks wrong")
+        if len(note) > MAX_FLAG_NOTE_LENGTH:
+            raise ValidationException("That note is too long")
+        row = SDFlag(user_id=user_id, concept_id=concept_id, part=part, note=note)
+        session.add(row)
+        await session.commit()
+        return row
+
     # ── shared helpers ────────────────────────────────────────────────────────
 
     @staticmethod
     def recompute_completed_at(row: SDConceptProgress) -> bool:
-        """A concept is complete only while all five sub-modules are done. Returns True
-        when this call just completed it.
+        """A concept is complete only while every part it has is done (all five for
+        the original concepts and custom topics, fewer for modules without
+        exercises; see sd_module_parts). Returns True when this call just
+        completed it.
 
         Public because the quiz service flips quiz_done on its own row and has to
         recompute the same way.
         """
-        all_done = all(getattr(row, f"{name}_done") for name in SUB_MODULES)
+        all_done = all(getattr(row, f"{name}_done") for name in required_parts(row.concept_id))
         if all_done:
             if row.completed_at is None:
                 row.completed_at = datetime.now(timezone.utc)

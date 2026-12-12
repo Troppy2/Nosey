@@ -11,7 +11,10 @@ import projectTestsRaw from "./project/tests.py?raw";
 
 export const caching: Concept = {
   id: "caching",
-  order: 1,
+  // Position in its unit, in steps of 10 so new modules slot in between.
+  order: 40,
+  unit: "foundations",
+  kind: "building-block",
   title: "Caching",
   blurb: "Why a fast copy of the truth is worth having, and what it costs you when it is wrong.",
   notes: normalizeSource(notesRaw),

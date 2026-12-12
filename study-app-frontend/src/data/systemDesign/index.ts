@@ -2,6 +2,7 @@ import { SD_SIM_SOURCE } from "../../lib/sdHarness";
 import { caching } from "./caching/meta";
 import { consistentHashing } from "./consistent-hashing/meta";
 import type { Concept } from "./types";
+import { SD_UNITS } from "./units";
 
 export type {
   Concept,
@@ -9,12 +10,26 @@ export type {
   ConceptVideo,
   Exercise,
   ExerciseKind,
+  ModuleKind,
   QuizFrq,
   QuizMcq,
 } from "./types";
 
-/** The track, in order. Content is static and bundled: never in the DB. */
-export const SD_CONCEPTS: Concept[] = [caching, consistentHashing].sort((a, b) => a.order - b.order);
+export { SD_UNITS, getUnit, modulesInUnit, type SdUnit } from "./units";
+export { ALL_PARTS, conceptParts, type ModulePart } from "./parts";
+
+function unitIndex(concept: Concept): number {
+  const index = SD_UNITS.findIndex((unit) => unit.id === concept.unit);
+  return index === -1 ? SD_UNITS.length : index;
+}
+
+/**
+ * The track, in study order: by unit, then by order within the unit. Content is
+ * static and bundled: never in the DB.
+ */
+export const SD_CONCEPTS: Concept[] = [caching, consistentHashing].sort(
+  (a, b) => unitIndex(a) - unitIndex(b) || a.order - b.order,
+);
 
 export function getConcept(id: string | undefined): Concept | null {
   if (!id) return null;

@@ -88,6 +88,7 @@ import type {
   SubmittedAnswer,
   SurveyFeature,
   SystemDesignClientSubModule,
+  SystemDesignSubModule,
   SystemDesignProgress,
   SystemDesignQuizGradePayload,
   SystemDesignQuizResult,
@@ -3044,6 +3045,18 @@ export async function markSystemDesignSubModule(
   await request(`/system-design/progress/${encodeURIComponent(conceptId)}`, {
     method: "PUT",
     body: JSON.stringify({ subModule, done }),
+  });
+}
+
+/** "Flag this": report something wrong in a module. part null = the module as a whole. */
+export async function flagSystemDesignModule(
+  conceptId: string,
+  part: SystemDesignSubModule | null,
+  note: string,
+): Promise<void> {
+  await request(`/system-design/flags/${encodeURIComponent(conceptId)}`, {
+    method: "POST",
+    body: JSON.stringify({ part, note }),
   });
 }
 

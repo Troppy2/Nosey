@@ -34,13 +34,14 @@ from src.models.lc_sync import (
     LCStruggleEvent,
 )
 from src.models.mock_interview import MockInterviewSession
-from src.models.system_design import SDConceptProgress, SDCustomTopic, SDSubmission
+from src.models.system_design import SDConceptProgress, SDCustomTopic, SDFlag, SDSubmission
 from src.schemas.mock_interview_schema import CustomProblemRef, MockCustomConfig
 from src.services import lc_catalog
 from src.services.lc_taxonomy import SUBTOPICS_BY_TOPIC, TOPIC_IDS
 from src.services import scoring_service as scoring
 from src.services.mcp_tool_base import McpContext, McpTool, ToolArgs, ToolInputError
 from src.services.mcp_write_tools import CONFIRM_FIELD, CREATED_VIA, require_confirm, screen
+from src.services.sd_module_parts import required_parts
 from src.services.sd_custom_topic_service import (
     ExerciseIn,
     QuizIn,
@@ -871,6 +872,7 @@ def _sd_progress_out(row: Optional[SDConceptProgress]) -> dict[str, Any]:
     if row is None:
         return {"done": [], "complete": False}
     return {
+        "parts": list(required_parts(row.concept_id)),
         "done": [name for name in SD_SUB_MODULES if getattr(row, f"{name}_done")],
         "quiz_best_score": row.quiz_best_score,
         "complete": row.completed_at is not None,
@@ -892,7 +894,8 @@ async def list_sd_topics(ctx: McpContext, args: ListSdTopicsArgs) -> dict[str, A
     custom = await SDCustomTopicService().list(ctx.user.id, ctx.session)
     custom_ids = {row.concept_id for row in custom}
     return {
-        "about": "Each topic has five sub-modules: notes, video, visualizer, project, quiz.",
+        "about": "Custom topics have five sub-modules: notes, video, visualizer, project, quiz. Built-in "
+                 "modules list their own parts; a module is complete when every part in 'parts' is done.",
         "builtin_progress": [
             {"concept_id": cid, **_sd_progress_out(row)} for cid, row in progress.items() if cid not in custom_ids
         ],
@@ -1012,6 +1015,39 @@ async def delete_sd_topic(ctx: McpContext, args: DeleteSdTopicArgs) -> dict[str,
     await ctx.session.delete(row)
     await ctx.session.commit()
     return {"deleted_topic_id": args.topic_id}
+
+
+class ListSdFlagsArgs(ToolArgs):
+    include_resolved: bool = Field(default=False, description="Also return flags already marked resolved.")
+
+
+async def list_sd_flags(ctx: McpContext, args: ListSdFlagsArgs) -> dict[str, Any]:
+    _require_beta(ctx)
+    query = select(SDFlag).where(SDFlag.user_id == ctx.user.id)
+    if not args.include_resolved:
+        query = query.where(SDFlag.resolved.is_(False))
+    rows = (await ctx.session.execute(query.order_by(SDFlag.created_at.desc(), SDFlag.id.desc()))).scalars().all()
+    return {
+        "flags": [
+            {"flag_id": row.id, "concept_id": row.concept_id, "part": row.part, "note": row.note,
+             "resolved": row.resolved, "created_at": row.created_at.isoformat() if row.created_at else None}
+            for row in rows
+        ],
+    }
+
+
+class ResolveSdFlagArgs(ToolArgs):
+    flag_id: int = Field(description="flag_id from list_sd_flags.")
+
+
+async def resolve_sd_flag(ctx: McpContext, args: ResolveSdFlagArgs) -> dict[str, Any]:
+    _require_beta(ctx)
+    row = await ctx.session.get(SDFlag, args.flag_id)
+    if row is None or row.user_id != ctx.user.id:
+        raise ResourceNotFoundException("Flag not found")
+    row.resolved = True
+    await ctx.session.commit()
+    return {"flag_id": row.id, "resolved": True}
 
 
 # ---------------------------------------------------------------- weakness signals
@@ -1189,4 +1225,10 @@ INTERVIEW_TOOLS: tuple[McpTool, ...] = (
     _write("delete_sd_topic", "Delete a System Design topic",
            "Delete a custom topic and the user's progress on it. Needs confirm=true.",
            DeleteSdTopicArgs, delete_sd_topic, destructive=True),
+    _read("list_sd_flags", "List System Design flags",
+          "Reports the user filed with Flag this on System Design modules: something in the notes, video or "
+          "quiz looked wrong. Unresolved only unless include_resolved.", ListSdFlagsArgs, list_sd_flags),
+    _write("resolve_sd_flag", "Resolve a System Design flag",
+           "Mark a flag resolved once the module content has been fixed or the report checked.",
+           ResolveSdFlagArgs, resolve_sd_flag),
 )

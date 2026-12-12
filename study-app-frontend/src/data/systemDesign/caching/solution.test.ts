@@ -21,15 +21,15 @@ const ENABLED = Boolean(
 
 function filesFor(kind: "visualizer" | "project"): Record<string, string> {
   const files: Record<string, string> = {};
-  for (const file of caching[kind].files) files[file.name] = file.contents;
+  for (const file of caching[kind]!.files) files[file.name] = file.contents;
   return files;
 }
 
 function run(kind: "visualizer" | "project", overrides: Record<string, string> = {}) {
   return runPythonMultiFile({
     files: { ...filesFor(kind), ...overrides },
-    testModule: caching[kind].testModule,
-    mockPackages: resolveMockPackages(caching[kind].mockPackages),
+    testModule: caching[kind]!.testModule,
+    mockPackages: resolveMockPackages(caching[kind]!.mockPackages),
   });
 }
 

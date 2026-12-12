@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { SD_CONCEPTS, SD_MOCK_PACKAGES, getConcept } from "./index";
+import { SD_CONCEPTS, SD_MOCK_PACKAGES, SD_UNITS, getConcept } from "./index";
 
 // Mirrors the backend's shape check in system_design_schema.py. Bundled content
 // that broke this would produce a 400 from every progress call.
@@ -11,9 +11,19 @@ describe("the System Design concept registry", () => {
     expect(SD_CONCEPTS.length).toBeGreaterThan(0);
   });
 
-  it("is sorted by order", () => {
-    const orders = SD_CONCEPTS.map((concept) => concept.order);
-    expect(orders).toEqual([...orders].sort((a, b) => a - b));
+  it("is sorted by unit, then by order within the unit", () => {
+    const keys = SD_CONCEPTS.map((concept) => [
+      SD_UNITS.findIndex((unit) => unit.id === concept.unit),
+      concept.order,
+    ]);
+    const sorted = [...keys].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    expect(keys).toEqual(sorted);
+  });
+
+  it("puts every concept in a known unit", () => {
+    for (const concept of SD_CONCEPTS) {
+      expect(SD_UNITS.some((unit) => unit.id === concept.unit), concept.id).toBe(true);
+    }
   });
 
   it("has unique concept ids", () => {
@@ -21,9 +31,14 @@ describe("the System Design concept registry", () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  it("has unique orders", () => {
-    const orders = SD_CONCEPTS.map((concept) => concept.order);
-    expect(new Set(orders).size).toBe(orders.length);
+  it("has unique orders within each unit", () => {
+    const keys = SD_CONCEPTS.map((concept) => `${concept.unit}:${concept.order}`);
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  it("has unique unit ids", () => {
+    const ids = SD_UNITS.map((unit) => unit.id);
+    expect(new Set(ids).size).toBe(ids.length);
   });
 
   it("gives every concept an id the backend accepts", () => {
@@ -43,6 +58,7 @@ describe("the System Design concept registry", () => {
   it("resolves every mockPackages id an exercise references", () => {
     for (const concept of SD_CONCEPTS) {
       for (const exercise of [concept.visualizer, concept.project]) {
+        if (!exercise) continue;
         for (const packageId of exercise.mockPackages) {
           expect(SD_MOCK_PACKAGES[packageId], `${concept.id}/${exercise.kind}: ${packageId}`)
             .toBeTypeOf("string");

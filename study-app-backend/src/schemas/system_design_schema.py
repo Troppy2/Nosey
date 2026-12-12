@@ -46,6 +46,16 @@ class SDProgressResponse(_CamelModel):
     concepts: dict[str, SDProgressDTO] = Field(default_factory=dict)
 
 
+# Parts a "Flag this" report may name. "general" is the module as a whole.
+FLAG_PARTS: frozenset[str] = frozenset({*SUB_MODULES, "general"})
+MAX_FLAG_NOTE_LENGTH = 2000
+
+
+class SDFlagRequest(_CamelModel):
+    part: Optional[str] = Field(default=None, max_length=20)
+    note: str = Field(..., min_length=1, max_length=MAX_FLAG_NOTE_LENGTH)
+
+
 class SDSubModuleRequest(_CamelModel):
     sub_module: str = Field(..., alias="subModule", max_length=40)
     done: bool

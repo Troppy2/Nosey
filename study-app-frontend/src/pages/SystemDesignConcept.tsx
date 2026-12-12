@@ -3,7 +3,9 @@ import { ArrowLeftIcon, CheckIcon } from "../icons";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
 
+import { Button } from "../components/Button";
 import { MarkdownContent } from "../components/MarkdownContent";
+import { SdFlagModal } from "../components/SdFlagModal";
 import { markdownToSpeech, speechCapability, splitForSpeech } from "../components/episodeSpeech";
 import { cancelNarration, NARRATION_VOICE, prefetchNarration, speakNarration } from "../lib/narration";
 import { useConcept } from "../data/systemDesign/useConcept";
@@ -18,7 +20,7 @@ import type {
   SystemDesignProgressEntry,
   SystemDesignQuizResult,
 } from "../lib/types";
-import { SD_EMPTY_PROGRESS, SD_SUB_MODULES, doneCount, isSubModuleDone } from "./SystemDesign";
+import { SD_EMPTY_PROGRESS, doneCount, isSubModuleDone, subModulesOf } from "./SystemDesign";
 
 /** Written answers this short are not an attempt at the question. */
 const MIN_FRQ_CHARS = 40;
@@ -126,6 +128,7 @@ export default function SystemDesignConcept() {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState<SystemDesignClientSubModule | null>(null);
 
+  const [flagOpen, setFlagOpen] = useState(false);
   const [quizOpen, setQuizOpen] = useState(false);
   const [mcqAnswers, setMcqAnswers] = useState<Record<string, number>>({});
   const [frqAnswers, setFrqAnswers] = useState<Record<string, string>>({});
@@ -239,7 +242,8 @@ export default function SystemDesignConcept() {
   }
   if (!concept) return <Navigate to="/system-design" replace />;
 
-  const complete = doneCount(entry) === SD_SUB_MODULES.length;
+  const subModules = subModulesOf(concept);
+  const complete = doneCount(entry, subModules) === subModules.length;
 
   return (
     <div className="page page-narrow sd-page">
@@ -262,7 +266,7 @@ export default function SystemDesignConcept() {
       {/* Links, not decoration: the page is long, and this is the fastest way to
           the sub-module you came back for. */}
       <nav className="sd-chips sd-chips--nav" aria-label="Sub-modules">
-        {SD_SUB_MODULES.map((subModule) => {
+        {subModules.map((subModule) => {
           const Icon = subModule.icon;
           const isDone = isSubModuleDone(entry, subModule.key);
           return (
@@ -280,13 +284,13 @@ export default function SystemDesignConcept() {
           );
         })}
         <span className="sd-chips-count">
-          {doneCount(entry)} of {SD_SUB_MODULES.length} done
+          {doneCount(entry, subModules)} of {subModules.length} done
         </span>
       </nav>
 
       {complete ? (
         <div className="sd-banner sd-banner--done" data-testid="sd-concept-complete" role="status">
-          All five sub-modules done. {concept.title} is complete.
+          Every part is done. {concept.title} is complete.
         </div>
       ) : null}
 
@@ -399,6 +403,7 @@ export default function SystemDesignConcept() {
         </label>
       </section>
 
+      {concept.visualizer && concept.project ? (
       <div className="sd-exercise-grid">
         <section className="sd-panel" id="sd-panel-visualizer">
           <header className="sd-panel-head">
@@ -446,6 +451,7 @@ export default function SystemDesignConcept() {
           </Link>
         </section>
       </div>
+      ) : null}
 
       <section className="sd-panel" id="sd-panel-quiz">
         <header className="sd-panel-head">
@@ -670,6 +676,22 @@ export default function SystemDesignConcept() {
           </div>
         )}
       </section>
+
+      <div className="sd-flag-row">
+        <span>Something here look wrong?</span>
+        <Button variant="ghost" onClick={() => setFlagOpen(true)} data-testid="sd-flag-open">
+          Flag this
+        </Button>
+      </div>
+
+      {flagOpen ? (
+        <SdFlagModal
+          conceptId={concept.id}
+          title={concept.title}
+          parts={subModules.map((subModule) => ({ key: subModule.key, label: subModule.label }))}
+          onClose={() => setFlagOpen(false)}
+        />
+      ) : null}
     </div>
   );
 }

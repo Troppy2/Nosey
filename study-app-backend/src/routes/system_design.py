@@ -8,6 +8,7 @@ from src.dependencies import get_beta_user, get_current_user
 from src.models.user import User
 from src.schemas.system_design_schema import (
     CLIENT_SUB_MODULES,
+    SDFlagRequest,
     SDProgressResponse,
     SDQuizGradeRequest,
     SDQuizGradeResponse,
@@ -144,3 +145,23 @@ async def grade_sd_quiz(
         return await SystemDesignQuizService().grade(user.id, concept_id, body, session, tz_offset)
     except Exception as exc:
         raise _http_error(exc, "Could not grade that quiz.") from exc
+
+
+@router.post(
+    "/flags/{concept_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+)
+async def flag_sd_module(
+    concept_id: str,
+    body: SDFlagRequest,
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(get_current_user),
+) -> Response:
+    """"Flag this": the learner reports something wrong in a module. Stored only,
+    never sent to a model in-app, so it skips screen_user_input."""
+    try:
+        await SystemDesignService().flag(user.id, concept_id, body.part, body.note, session)
+    except Exception as exc:
+        raise _http_error(exc, "Could not send that flag.") from exc
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

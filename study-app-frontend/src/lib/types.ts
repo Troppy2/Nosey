@@ -1271,6 +1271,9 @@ export type SystemDesignSubModule = "notes" | "video" | "visualizer" | "project"
  *  visualizer and project by a passing Pyodide run, quiz by a graded attempt. */
 export type SystemDesignClientSubModule = "notes" | "video";
 
+/** Where a "Flag this" report points: a part of the module, or the whole of it. */
+export type SystemDesignFlagPart = SystemDesignSubModule | "general";
+
 export type SystemDesignProgressEntry = {
   notesDone: boolean;
   videoDone: boolean;
