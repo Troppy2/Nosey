@@ -214,6 +214,10 @@ async def test_message_returns_reply_and_releases_slot(client, monkeypatch) -> N
     _Slot.released = 0
     seen_features: list[str] = []
     seen_prompts: list[str] = []
+    seen_screen: list[tuple] = []
+
+    def _screen(user, feature, *texts):
+        seen_screen.append((user, feature, texts))
 
     async def _gate(db, user, feature):
         seen_features.append(feature)
@@ -223,6 +227,7 @@ async def test_message_returns_reply_and_releases_slot(client, monkeypatch) -> N
         seen_prompts.append(prompt)
         return "Try checking last_check."
 
+    monkeypatch.setattr("src.routes.mock_ai_coding.screen_user_input", _screen)
     monkeypatch.setattr("src.routes.mock_ai_coding._kojo_gate", _gate)
     monkeypatch.setattr(LLMService, "call_kojo", _kojo)
 
@@ -237,6 +242,7 @@ async def test_message_returns_reply_and_releases_slot(client, monkeypatch) -> N
     assert res.status_code == 200, res.text
     assert res.json() == {"reply": "Try checking last_check."}
     assert seen_features == ["kojo_mock_ai"]
+    assert seen_screen == [(client.user, "kojo_mock_ai", ("Why is allow() returning True?",))]
     assert _Slot.released == 1
     task = load_bank()[0]
     assert task["tests"] not in seen_prompts[0]

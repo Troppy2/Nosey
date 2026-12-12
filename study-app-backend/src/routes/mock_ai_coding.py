@@ -98,7 +98,7 @@ async def send_message(
 ):
     row = await _load_session(session_id, user, db)
     task = await _ensure_task(row, db)
-    await screen_user_input(db, user, body.message, "mock_ai_coding")
+    screen_user_input(user, FEATURE, body.message)
     slot = await _kojo_gate(db, user, FEATURE)
     try:
         reply = await LLMService().call_kojo(_assistant_prompt(task, body))
