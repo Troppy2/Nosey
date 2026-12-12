@@ -2,7 +2,9 @@ import { useEffect, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import Editor from "@monaco-editor/react";
 
+import { Button } from "../components/Button";
 import { MockPauseOverlay } from "../components/MockPauseOverlay";
+import { toast } from "../lib/toast";
 import {
   fetchAiCodingTask,
   fetchAiCodingTests,
@@ -114,15 +116,19 @@ export default function MockInterviewAiCoding() {
     setFiles((prev) => prev.map((f, i) => (i === activeIdx ? { ...f, content } : f)));
   }
 
+  const trimmedHistory = history.map((h) => ({ ...h, content: h.content.slice(0, 4000) }));
+
   async function handleSend(e: React.FormEvent) {
     e.preventDefault();
     const msg = draft.trim();
     if (!msg || !id || busy) return;
-    setDraft("");
     setBusy(true);
     try {
-      const res = await sendAiCodingMessage(id, { message: msg, history, files });
+      const res = await sendAiCodingMessage(id, { message: msg, history: trimmedHistory, files });
+      setDraft("");
       setHistory((prev) => [...prev, { role: "user", content: msg }, { role: "assistant", content: res.reply }]);
+    } catch {
+      toast.error("Could not reach the assistant.");
     } finally {
       setBusy(false);
     }
@@ -153,7 +159,7 @@ export default function MockInterviewAiCoding() {
       const passed = run.cases.filter((c) => c.passed).length;
       const total = run.cases.length;
       const res = await submitAiCoding(id, {
-        history,
+        history: trimmedHistory,
         files,
         tests_passed: passed,
         tests_total: total,
@@ -172,9 +178,19 @@ export default function MockInterviewAiCoding() {
       navigate(nextStageRoute(id, selectedStages, "aicoding"), {
         state: { session: state?.session, selectedStages },
       });
+    } catch {
+      toast.error("Could not submit your solution.");
     } finally {
       setBusy(false);
     }
+  }
+
+  if (!task) {
+    return (
+      <div className="aicoding-page" role="status" aria-busy="true">
+        <div className="aicoding-loading">Loading</div>
+      </div>
+    );
   }
 
   return (
@@ -208,15 +224,15 @@ export default function MockInterviewAiCoding() {
           <span className="voice-clock" aria-label={`${formatClock(remainingMs)} left`}>
             {formatClock(remainingMs)} left
           </span>
-          <button type="button" onClick={pause} disabled={busy || paused || submitted}>
+          <Button type="button" variant="secondary" onClick={pause} disabled={busy || paused || submitted}>
             Pause
-          </button>
-          <button type="button" onClick={handleRunTests} disabled={busy || paused}>
+          </Button>
+          <Button type="button" variant="secondary" onClick={handleRunTests} disabled={busy || paused}>
             Run tests
-          </button>
-          <button type="button" onClick={handleSubmit} disabled={busy || paused}>
+          </Button>
+          <Button type="button" variant="primary" onClick={handleSubmit} disabled={busy || paused}>
             Submit
-          </button>
+          </Button>
         </div>
         {testOutput && <pre>{testOutput}</pre>}
       </div>
@@ -238,9 +254,9 @@ export default function MockInterviewAiCoding() {
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
           />
-          <button type="submit" disabled={busy}>
+          <Button type="submit" variant="primary" disabled={busy}>
             Send
-          </button>
+          </Button>
         </form>
       </aside>
     </div>

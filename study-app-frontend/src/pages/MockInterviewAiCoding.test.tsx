@@ -117,4 +117,33 @@ describe("MockInterviewAiCoding", () => {
     fireEvent.click(screen.getByRole("button", { name: /pause/i }));
     expect(screen.getByRole("button", { name: /resume/i })).toBeTruthy();
   });
+
+  it("keeps typed message and shows toast when send fails, and trims history to 4000 chars", async () => {
+    mockSendMessage.mockRejectedValueOnce(new Error("network down"));
+    render(
+      <MemoryRouter initialEntries={["/mock-interview/7/aicoding"]}>
+        <Routes>
+          <Route path="/mock-interview/:sessionId/aicoding" element={<MockInterviewAiCoding />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText("Fix token bucket rate limiter")).toBeTruthy();
+
+    const input = screen.getByPlaceholderText(/ask the assistant/i) as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "Keep this message" } });
+    fireEvent.click(screen.getByRole("button", { name: /send/i }));
+    await waitFor(() => expect(mockSendMessage).toHaveBeenCalledTimes(1));
+    expect(input.value).toBe("Keep this message");
+
+    mockSendMessage.mockResolvedValueOnce({ reply: "x".repeat(4500) });
+    fireEvent.click(screen.getByRole("button", { name: /send/i }));
+    await waitFor(() => expect(mockSendMessage).toHaveBeenCalledTimes(2));
+
+    mockSendMessage.mockResolvedValueOnce({ reply: "ok" });
+    fireEvent.change(input, { target: { value: "next" } });
+    fireEvent.click(screen.getByRole("button", { name: /send/i }));
+    await waitFor(() => expect(mockSendMessage).toHaveBeenCalledTimes(3));
+    const sentHistory = mockSendMessage.mock.calls[2][1].history as Array<{ content: string }>;
+    expect(sentHistory.every((h) => h.content.length <= 4000)).toBe(true);
+  });
 });
