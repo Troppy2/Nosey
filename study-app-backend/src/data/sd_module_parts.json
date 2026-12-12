@@ -1,4 +1,35 @@
 {
   "_about": "Parts a built-in System Design module actually has, keyed by concept id. A module not listed here (the original Caching and Consistent Hashing concepts, and every MCP custom topic) has all five: notes, video, visualizer, project, quiz. The frontend test data/systemDesign/content.test.ts fails if this file and the bundled content disagree.",
-  "modules": {}
+  "modules": {
+    "interview-framework": [
+      "notes",
+      "video",
+      "quiz"
+    ],
+    "back-of-envelope": [
+      "notes",
+      "video",
+      "quiz"
+    ],
+    "reliability-scalability": [
+      "notes",
+      "video",
+      "quiz"
+    ],
+    "request-flow": [
+      "notes",
+      "video",
+      "quiz"
+    ],
+    "encoding-evolution": [
+      "notes",
+      "video",
+      "quiz"
+    ],
+    "dataflow": [
+      "notes",
+      "video",
+      "quiz"
+    ]
+  }
 }

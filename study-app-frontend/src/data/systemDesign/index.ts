@@ -1,6 +1,12 @@
 import { SD_SIM_SOURCE } from "../../lib/sdHarness";
 import { caching } from "./caching/meta";
 import { consistentHashing } from "./consistent-hashing/meta";
+import { backOfEnvelope } from "./back-of-envelope/meta";
+import { dataflow } from "./dataflow/meta";
+import { encodingEvolution } from "./encoding-evolution/meta";
+import { interviewFramework } from "./interview-framework/meta";
+import { reliabilityScalability } from "./reliability-scalability/meta";
+import { requestFlow } from "./request-flow/meta";
 import type { Concept } from "./types";
 import { SD_UNITS } from "./units";
 
@@ -27,7 +33,16 @@ function unitIndex(concept: Concept): number {
  * The track, in study order: by unit, then by order within the unit. Content is
  * static and bundled: never in the DB.
  */
-export const SD_CONCEPTS: Concept[] = [caching, consistentHashing].sort(
+export const SD_CONCEPTS: Concept[] = [
+  interviewFramework,
+  backOfEnvelope,
+  reliabilityScalability,
+  requestFlow,
+  encodingEvolution,
+  dataflow,
+  caching,
+  consistentHashing,
+].sort(
   (a, b) => unitIndex(a) - unitIndex(b) || a.order - b.order,
 );
 

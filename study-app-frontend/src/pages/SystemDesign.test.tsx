@@ -2,7 +2,7 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { SD_CONCEPTS, SD_UNITS } from "../data/systemDesign";
+import { SD_CONCEPTS, SD_UNITS, conceptParts } from "../data/systemDesign";
 import SystemDesign from "./SystemDesign";
 
 const settings = { betaMode: true };
@@ -68,11 +68,13 @@ describe("SystemDesign track page", () => {
     expect(headings).toEqual(SD_CONCEPTS.map((concept) => concept.title));
   });
 
-  it("shows five sub-module chips per concept", async () => {
+  it("shows one sub-module chip per part each concept has", async () => {
     renderTrack();
     await screen.findByText(SD_CONCEPTS[0].title);
-    const chips = screen.getAllByTestId(`sd-chip-${SD_CONCEPTS[0].id}`);
-    expect(chips).toHaveLength(5);
+    for (const concept of SD_CONCEPTS) {
+      const chips = screen.getAllByTestId(`sd-chip-${concept.id}`);
+      expect(chips).toHaveLength(conceptParts(concept).length);
+    }
   });
 
   it("marks only the sub-modules the server reports as done", async () => {
