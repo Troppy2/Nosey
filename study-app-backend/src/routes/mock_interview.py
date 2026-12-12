@@ -267,7 +267,7 @@ async def create_session(
     user: User = Depends(get_current_user),
 ) -> MockInterviewSessionResponse:
     await screen_user_input(user, "mock_interview", body.custom_company, body.jd_text)
-    stages = [s for s in body.stages if s in ("resume", "stage1", "stage2", "sysdesign", "stage3")]
+    stages = [s for s in body.stages if s in ("resume", "stage1", "stage2", "aicoding", "sysdesign", "stage3")]
     if not stages:
         stages = ["resume", "stage1", "stage2", "stage3"]
 

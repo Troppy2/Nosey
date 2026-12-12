@@ -68,6 +68,8 @@ class MockInterviewSession(Base, TimestampMixin):
     sysdesign_prompt: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     sysdesign_questions: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     sysdesign_result: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    aicoding_task: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    aicoding_result: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     # Full transcript of each voice round, JSON {"resume" | "stage2" | "stage3": [{role, content}]}.
     # Rewritten on every interviewer turn so connected apps can read how the user answered.
     transcripts: Mapped[Optional[str]] = mapped_column(Text, nullable=True)

@@ -1,8 +1,20 @@
+import json
 import random
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
+import pytest
+import pytest_asyncio
+from httpx import AsyncClient
+
+from src.database import get_session
+from src.dependencies import get_beta_user, get_current_user
+from src.limiter import limiter
+from src.main import app
+from src.models.mock_interview import MockInterviewSession
+from src.models.user import User
 from src.services.ai_coding_service import load_bank, pick_task, public
 
 _REFERENCE_FIXES = {
@@ -125,3 +137,64 @@ def test_tasks_fail_on_starter_and_pass_on_reference_fix(tmp_path: Path):
         overrides = _REFERENCE_FIXES[task["id"]]
         fixed_res = _run_task_tests(tmp_path / f"fixed_{idx}", task["files"], task["tests"], overrides=overrides)
         assert fixed_res.returncode == 0, f"{task['id']} failed on reference fix:\n{fixed_res.stderr}"
+
+
+@pytest_asyncio.fixture
+async def client(db_session_maker, monkeypatch):
+    session = db_session_maker()
+    user = User(email="aicoding@example.com", google_id="google-aicoding", is_beta=True)
+    session.add(user)
+    await session.commit()
+    row = MockInterviewSession(
+        user_id=user.id, company="google", level="mid",
+        stages_config=json.dumps(["aicoding", "sysdesign"]), status="pending",
+    )
+    session.add(row)
+    await session.commit()
+
+    monkeypatch.setattr(limiter, "enabled", False)
+
+    async def _override_session():
+        yield session
+
+    async def _override_user():
+        return user
+
+    app.dependency_overrides[get_session] = _override_session
+    app.dependency_overrides[get_current_user] = _override_user
+    app.dependency_overrides[get_beta_user] = _override_user
+    try:
+        async with AsyncClient(app=app, base_url="http://test") as http:
+            yield SimpleNamespace(
+                http=http, session=session, user=user, row=row,
+                base=f"/mock-interview/{row.id}/aicoding",
+            )
+    finally:
+        app.dependency_overrides.clear()
+        await session.close()
+
+
+@pytest.mark.asyncio
+async def test_task_is_picked_once_and_omits_tests_and_notes(client) -> None:
+    first = await client.http.post(f"{client.base}/task")
+    assert first.status_code == 200, first.text
+    data = first.json()
+    assert "tests" not in data
+    assert "notes" not in data
+    assert {"id", "title", "brief", "files"} <= set(data.keys())
+
+    again = await client.http.post(f"{client.base}/task")
+    assert again.status_code == 200
+    assert again.json() == data
+
+    await client.session.refresh(client.row)
+    assert json.loads(client.row.aicoding_task)["id"] == data["id"]
+
+
+@pytest.mark.asyncio
+async def test_task_route_requires_beta_user(client) -> None:
+    client.user.is_beta = False
+    await client.session.commit()
+    app.dependency_overrides.pop(get_beta_user, None)
+    res = await client.http.post(f"{client.base}/task")
+    assert res.status_code == 403
