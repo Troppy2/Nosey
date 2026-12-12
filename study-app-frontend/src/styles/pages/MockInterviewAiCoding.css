@@ -1,0 +1,75 @@
+.aicoding-page {
+  display: grid;
+  grid-template-columns: 1fr 380px;
+  gap: var(--space-4, 16px);
+  padding: var(--space-4, 16px);
+  min-height: calc(100vh - 64px);
+}
+
+.aicoding-left {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3, 12px);
+  min-width: 0;
+}
+
+.aicoding-tabs {
+  display: flex;
+  gap: var(--space-2, 8px);
+  flex-wrap: wrap;
+}
+
+.aicoding-tab {
+  padding: 6px 12px;
+  border-radius: var(--radius-sm, 6px);
+  border: 1px solid var(--border, #d0d7de);
+  background: var(--surface, #fff);
+  cursor: pointer;
+}
+
+.aicoding-tab[aria-selected="true"] {
+  background: var(--green-dark, #1a4d2e);
+  color: #fff;
+}
+
+.aicoding-editor {
+  flex: 1;
+  min-height: 360px;
+  border: 1px solid var(--border, #d0d7de);
+  border-radius: var(--radius-md, 8px);
+  overflow: hidden;
+}
+
+.aicoding-actions {
+  display: flex;
+  gap: var(--space-2, 8px);
+  align-items: center;
+}
+
+.aicoding-right {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3, 12px);
+  border: 1px solid var(--border, #d0d7de);
+  border-radius: var(--radius-md, 8px);
+  padding: var(--space-3, 12px);
+}
+
+.aicoding-messages {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2, 8px);
+}
+
+.aicoding-form {
+  display: flex;
+  gap: var(--space-2, 8px);
+}
+
+@media (max-width: 768px) {
+  .aicoding-page {
+    grid-template-columns: 1fr;
+  }
+}

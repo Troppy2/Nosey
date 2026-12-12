@@ -37,6 +37,7 @@ import MockInterviewSetup from "../pages/MockInterviewSetup";
 import MockInterviewResume from "../pages/MockInterviewResume";
 import MockInterviewStage1 from "../pages/MockInterviewStage1";
 import MockInterviewStage2 from "../pages/MockInterviewStage2";
+import MockInterviewAiCoding from "../pages/MockInterviewAiCoding";
 import MockInterviewSysDesign from "../pages/MockInterviewSysDesign";
 import MockInterviewStage3 from "../pages/MockInterviewStage3";
 import MockInterviewStage1Results from "../pages/MockInterviewStage1Results";
@@ -144,6 +145,7 @@ export default function App() {
           <Route path="/mock-interview/:sessionId/stage1" element={<MockInterviewStage1 />} />
           <Route path="/mock-interview/:sessionId/stage1-results" element={<MockInterviewStage1Results />} />
           <Route path="/mock-interview/:sessionId/stage2" element={<MockInterviewStage2 />} />
+          <Route path="/mock-interview/:sessionId/aicoding" element={<MockInterviewAiCoding />} />
           <Route path="/mock-interview/:sessionId/sysdesign" element={<MockInterviewSysDesign />} />
           <Route path="/mock-interview/:sessionId/stage3" element={<MockInterviewStage3 />} />
           <Route path="/mock-interview/:sessionId/summary" element={<MockInterviewSummary />} />

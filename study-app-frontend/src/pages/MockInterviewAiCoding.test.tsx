@@ -1,0 +1,75 @@
+import { describe, expect, it, vi, beforeEach } from "vitest";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+
+import MockInterviewAiCoding from "./MockInterviewAiCoding";
+
+const mockFetchTask = vi.fn();
+const mockSendMessage = vi.fn();
+const mockFetchTests = vi.fn();
+const mockSubmit = vi.fn();
+
+vi.mock("../lib/api", async () => {
+  const actual = await vi.importActual<typeof import("../lib/api")>("../lib/api");
+  return {
+    ...actual,
+    fetchAiCodingTask: (...args: unknown[]) => mockFetchTask(...args),
+    sendAiCodingMessage: (...args: unknown[]) => mockSendMessage(...args),
+    fetchAiCodingTests: (...args: unknown[]) => mockFetchTests(...args),
+    submitAiCoding: (...args: unknown[]) => mockSubmit(...args),
+  };
+});
+
+vi.mock("@monaco-editor/react", () => ({
+  default: ({ value, onChange }: { value?: string; onChange?: (v: string) => void }) => (
+    <textarea
+      data-testid="monaco-mock"
+      value={value ?? ""}
+      onChange={(e) => onChange?.(e.target.value)}
+    />
+  ),
+}));
+
+vi.mock("../lib/pyodideRunner", () => ({
+  runPythonInWorker: vi.fn().mockResolvedValue({ stdout: "Ran 2 tests\nOK", stderr: "", error: null }),
+}));
+
+describe("MockInterviewAiCoding", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockFetchTask.mockResolvedValue({
+      id: "rate_limiter_bug",
+      title: "Fix token bucket rate limiter",
+      brief: "Fix the bug in limiter.py.",
+      files: [
+        { name: "limiter.py", content: "class TokenBucket:\n    pass\n" },
+        { name: "middleware.py", content: "from limiter import TokenBucket\n" },
+      ],
+    });
+    mockSendMessage.mockResolvedValue({ reply: "Check last_check." });
+    mockFetchTests.mockResolvedValue({ tests: "import unittest\n" });
+    mockSubmit.mockResolvedValue({ verdict: "pass", summary: "Good.", rows: [] });
+  });
+
+  it("renders brief, file tabs, assistant chat, Run tests and Submit buttons", async () => {
+    render(
+      <MemoryRouter initialEntries={["/mock-interview/7/aicoding"]}>
+        <Routes>
+          <Route path="/mock-interview/:sessionId/aicoding" element={<MockInterviewAiCoding />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText("Fix token bucket rate limiter")).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "limiter.py" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "middleware.py" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /run tests/i })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /submit/i })).toBeTruthy();
+
+    fireEvent.change(screen.getByPlaceholderText(/ask the assistant/i), {
+      target: { value: "Why is allow() failing?" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /send/i }));
+    await waitFor(() => expect(screen.getByText("Check last_check.")).toBeTruthy());
+  });
+});
