@@ -216,7 +216,7 @@ async def test_message_returns_reply_and_releases_slot(client, monkeypatch) -> N
     seen_prompts: list[str] = []
     seen_screen: list[tuple] = []
 
-    def _screen(user, feature, *texts):
+    async def _screen(user, feature, *texts, **kwargs):
         seen_screen.append((user, feature, texts))
 
     async def _gate(db, user, feature):
@@ -242,7 +242,7 @@ async def test_message_returns_reply_and_releases_slot(client, monkeypatch) -> N
     assert res.status_code == 200, res.text
     assert res.json() == {"reply": "Try checking last_check."}
     assert seen_features == ["kojo_mock_ai"]
-    assert seen_screen == [(client.user, "kojo_mock_ai", ("Why is allow() returning True?",))]
+    assert seen_screen == [(client.user, "kojo_mock_ai", ("Why is allow() returning True?", "hi", "pass"))]
     assert _Slot.released == 1
     task = load_bank()[0]
     assert task["tests"] not in seen_prompts[0]

@@ -75,6 +75,11 @@ async def get_or_pick_task(
     return await _ensure_task(row, db)
 
 
+def _typed(body) -> list[str]:
+    """Everything the candidate can write that reaches the model."""
+    return [t.content for t in body.history if t.role == "user"] + [f.content for f in body.files]
+
+
 def _assistant_prompt(task: dict, body: AiCodingMessageRequest) -> str:
     files_txt = "\n\n".join(f"### {f.name}\n```python\n{f.content}\n```" for f in body.files)
     hist_txt = "\n".join(f"{t.role}: {t.content}" for t in body.history[-20:])
@@ -98,7 +103,7 @@ async def send_message(
 ):
     row = await _load_session(session_id, user, db)
     task = await _ensure_task(row, db)
-    screen_user_input(user, FEATURE, body.message)
+    await screen_user_input(user, FEATURE, body.message, *_typed(body))
     slot = await _kojo_gate(db, user, FEATURE)
     try:
         reply = await LLMService().call_kojo(_assistant_prompt(task, body))
@@ -150,12 +155,17 @@ async def submit_round(
     row = await _load_session(session_id, user, db)
     task = await _ensure_task(row, db)
     full = _full_task_for(task["id"])
+    # A finished round must not be lost to a "harmful" hit: it is flagged, not refused.
+    await screen_user_input(user, FEATURE, *_typed(body), block_harmful=False)
+    slot = await _kojo_gate(db, user, FEATURE)
     try:
         raw = await LLMService().complete_json_strongest(_grading_prompt(full, body))
         result = json.loads(raw)
         parsed = AiCodingSubmitResponse(**result)
     except (LLMException, ValueError, TypeError) as exc:
         raise HTTPException(status_code=503, detail="Grading unavailable") from exc
+    finally:
+        slot.release()
     row.aicoding_result = json.dumps(parsed.model_dump())
     await db.commit()
     return parsed
