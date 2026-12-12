@@ -37,7 +37,7 @@ def test_bank_entries_are_complete_and_unique() -> None:
     for p in bank:
         assert p["title"] and p["prompt"] and p["scope"] and p["reference"], p["id"]
         assert p["difficulty"] in (1, 2, 3)
-        assert "—" not in json.dumps(p, ensure_ascii=False)
+        assert "\u2014" not in json.dumps(p, ensure_ascii=False)
 
 
 @pytest.mark.parametrize("level,allowed", [("intern", {1, 2}), ("junior", {1, 2}), ("senior", {2, 3})])
