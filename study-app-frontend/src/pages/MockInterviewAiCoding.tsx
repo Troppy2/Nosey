@@ -8,6 +8,13 @@ import {
   sendAiCodingMessage,
   submitAiCoding,
 } from "../lib/api";
+import {
+  AI_CODING_RUNNER_FILENAME,
+  AI_CODING_RUNNER_MODULE,
+  MY_TESTS_FILENAME,
+  STARTER_MY_TESTS,
+  buildUnittestAdapter,
+} from "../lib/aiCodingHarness";
 import { runPythonMultiFile } from "../lib/pyodideRunner";
 import type { AiCodingHistoryTurn, AiCodingTask, AiCodingTaskFile } from "../lib/types";
 import "../styles/pages/MockInterviewAiCoding.css";
@@ -30,7 +37,8 @@ export default function MockInterviewAiCoding() {
     fetchAiCodingTask(id)
       .then((t) => {
         setTask(t);
-        setFiles(t.files);
+        const hasMine = t.files.some((f) => f.name === MY_TESTS_FILENAME);
+        setFiles(hasMine ? t.files : [...t.files, { name: MY_TESTS_FILENAME, content: STARTER_MY_TESTS }]);
       })
       .catch(() => {});
   }, [id]);
@@ -57,9 +65,13 @@ export default function MockInterviewAiCoding() {
 
   async function handleRunTests() {
     if (!files.length) return;
-    const filesMap = Object.fromEntries(files.map((f) => [f.name, f.content]));
-    const res = await runPythonMultiFile({ files: filesMap, testModule: files[0].name.replace(/\.py$/, "") });
-    setTestOutput(res.stdout || res.error || "Done.");
+    const filesMap = {
+      ...Object.fromEntries(files.map((f) => [f.name, f.content])),
+      [AI_CODING_RUNNER_FILENAME]: buildUnittestAdapter("test_mine"),
+    };
+    const res = await runPythonMultiFile({ files: filesMap, testModule: AI_CODING_RUNNER_MODULE });
+    const summary = res.cases.map((c) => `${c.passed ? "PASS" : "FAIL"} ${c.name}`).join("\n");
+    setTestOutput(summary || res.stdout || res.error || "Done.");
   }
 
   async function handleSubmit() {
@@ -70,14 +82,16 @@ export default function MockInterviewAiCoding() {
       const filesMap = {
         ...Object.fromEntries(files.map((f) => [f.name, f.content])),
         "test_task.py": tests,
+        [AI_CODING_RUNNER_FILENAME]: buildUnittestAdapter("test_task"),
       };
-      const run = await runPythonMultiFile({ files: filesMap, testModule: "test_task" });
-      const passed = run.error ? 0 : 1;
+      const run = await runPythonMultiFile({ files: filesMap, testModule: AI_CODING_RUNNER_MODULE });
+      const passed = run.cases.filter((c) => c.passed).length;
+      const total = run.cases.length;
       await submitAiCoding(id, {
         history,
         files,
         tests_passed: passed,
-        tests_total: 1,
+        tests_total: total,
         time_up: false,
       });
       navigate(`/mock-interview/${id}/summary`);

@@ -31,7 +31,10 @@ vi.mock("@monaco-editor/react", () => ({
 }));
 
 vi.mock("../lib/pyodideRunner", () => ({
-  runPythonMultiFile: vi.fn().mockResolvedValue({ stdout: "Ran 2 tests\nOK", stderr: "", error: null, passed: 2, total: 2 }),
+  runPythonMultiFile: vi.fn().mockResolvedValue({
+    stdout: "",
+    cases: [{ name: "test_1", passed: true }, { name: "test_2", passed: false }],
+  }),
 }));
 
 describe("MockInterviewAiCoding", () => {
@@ -63,6 +66,7 @@ describe("MockInterviewAiCoding", () => {
     expect(await screen.findByText("Fix token bucket rate limiter")).toBeTruthy();
     expect(screen.getByRole("tab", { name: "limiter.py" })).toBeTruthy();
     expect(screen.getByRole("tab", { name: "middleware.py" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "test_mine.py" })).toBeTruthy();
     expect(screen.getByRole("button", { name: /run tests/i })).toBeTruthy();
     expect(screen.getByRole("button", { name: /submit/i })).toBeTruthy();
 
