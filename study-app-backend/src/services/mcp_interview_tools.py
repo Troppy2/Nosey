@@ -63,7 +63,7 @@ MAX_LIST = 500
 MAX_TEST_CASES = 20
 MOCK_STAGES = ("resume", "stage1", "stage2", "sysdesign", "stage3")
 # Levels whose loop includes the system design round unless stages say otherwise.
-SYSDESIGN_LEVELS = ("mid", "senior")
+SYSDESIGN_LEVELS = ("intern", "junior", "mid", "senior")
 MOCK_STATUS_COMPLETE = "complete"
 BUILTIN_COMPANIES = ("google", "meta", "amazon", "apple", "microsoft", "netflix", "random")
 SD_SUB_MODULES = ("notes", "video", "visualizer", "project", "design", "quiz")
@@ -771,7 +771,7 @@ class CreateMockArgs(ToolArgs):
         default=None,
         description="resume = ATS resume screen + deep dive, stage1 = online assessment (coding), "
         "stage2 = technical interview, sysdesign = system design round, stage3 = behavioral. Run in this "
-        "order. Leave out for all of them (sysdesign only for mid and senior).",
+        "order. Leave out for all of them (system design included at every level).",
     )
     job_description: Optional[str] = Field(default=None, max_length=20_000, description="Custom company only.")
     role_focus: str = Field(default="", max_length=600, description="Custom only: what the company weighs.")

@@ -47,8 +47,8 @@ const DIFFICULTY_OPTIONS: TaxonomyDifficulty[] = ["Easy", "Medium", "Hard"];
 // Target seniority. Drives the difficulty mix of Stage 1 problems and how strict
 // the AI interviewer is across every stage. Internship is the default.
 const LEVEL_OPTIONS: { key: InterviewLevel; label: string; description: string }[] = [
-  { key: "intern", label: "Internship", description: "Easier problems, an encouraging interviewer" },
-  { key: "junior", label: "Junior / New Grad", description: "Standard new-grad bar" },
+  { key: "intern", label: "Internship", description: "Medium problems, a friendly interviewer" },
+  { key: "junior", label: "Junior / New Grad", description: "Medium to hard, edge cases expected" },
   { key: "mid", label: "Mid-Level", description: "Probing follow-ups, near-optimal expected" },
   { key: "senior", label: "Senior", description: "Hard problems, deep and rigorous" },
 ];
@@ -121,7 +121,7 @@ export default function MockInterviewSetup() {
   // System design follows the level until the user switches it themselves.
   const sysDesignTouched = useRef(false);
   useEffect(() => {
-    if (!sysDesignTouched.current) setSelectedStages((prev) => withSysDesignDefault(prev, selectedLevel));
+    if (!sysDesignTouched.current) setSelectedStages((prev) => withSysDesignDefault(prev));
   }, [selectedLevel]);
 
   function toggleStage(key: LoopStageKey) {

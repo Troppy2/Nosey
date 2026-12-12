@@ -47,8 +47,8 @@ _SECTION_LABELS = {
     "tradeoffs": "Trade-offs",
 }
 _LEVEL_GUIDE = {
-    "intern": "an intern: reward a sound, working design; do not expect deep scaling detail.",
-    "junior": "a junior engineer: expect a working design and some reasoning about scale.",
+    "intern": "an intern: expect a working design and some reasoning about scale.",
+    "junior": "a junior engineer: expect a working design, reasoning about scale and a few trade-offs.",
     "mid": "a mid-level engineer: expect sound scaling decisions with trade-offs.",
     "senior": "a senior engineer: expect them to lead the deep dives and weigh alternatives.",
     "staff": "a staff engineer: expect depth, breadth and clear judgment across the design.",

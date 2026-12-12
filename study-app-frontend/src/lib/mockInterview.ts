@@ -338,11 +338,8 @@ export function nextStageName(selectedStages: string[], current: LoopStageKey): 
 }
 
 /** System design is on for mid and senior loops, off for intern and junior. */
-export function withSysDesignDefault(selectedStages: string[], level: InterviewLevel): string[] {
-  const wanted = level === "mid" || level === "senior";
-  return LOOP_STAGES.map((s) => s.key).filter((key) =>
-    key === "sysdesign" ? wanted : selectedStages.includes(key),
-  );
+export function withSysDesignDefault(selectedStages: string[]): string[] {
+  return LOOP_STAGES.map((s) => s.key).filter((key) => key === "sysdesign" || selectedStages.includes(key));
 }
 
 /** Phases where the drawing matters enough to look at it along with an answer. */

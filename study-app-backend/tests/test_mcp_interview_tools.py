@@ -395,7 +395,7 @@ async def test_voice_round_transcripts_reach_the_connector(client, call) -> None
 
 async def test_system_design_stage_follows_the_level_and_takes_a_prompt_pool(client, call) -> None:  # noqa: F811
     intern = await call("create_mock_interview", {"company": "google"})
-    assert "sysdesign" not in intern["stages"]
+    assert intern["stages"] == ["resume", "stage1", "stage2", "sysdesign", "stage3"]
     mid = await call("create_mock_interview", {"company": "google", "level": "mid"})
     assert mid["stages"] == ["resume", "stage1", "stage2", "sysdesign", "stage3"]
 

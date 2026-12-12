@@ -454,8 +454,8 @@ function shuffled<T>(arr: T[]): T[] {
 // problems are drawn from the shared pool following this order, so a level that
 // prefers Easy still falls back to Medium/Hard when the pool lacks easy problems.
 const LEVEL_DIFFICULTY_ORDER: Record<InterviewLevel, InterviewProblem["difficulty"][]> = {
-  intern: ["Easy", "Medium", "Hard"],
-  junior: ["Medium", "Easy", "Hard"],
+  intern: ["Medium", "Easy", "Hard"],
+  junior: ["Medium", "Hard", "Easy"],
   mid: ["Medium", "Hard", "Easy"],
   senior: ["Hard", "Medium", "Easy"],
 };

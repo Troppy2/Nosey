@@ -102,20 +102,19 @@ _LEVEL_CONFIG = {
     "intern": {
         "label": "internship",
         "role": "software engineering intern",
-        "coding_difficulty": "Easy/Medium",
+        "coding_difficulty": "Medium",
         "rigor": (
-            "Be encouraging and supportive. Value correct, clear thinking over optimal "
-            "complexity. It is fine if the candidate needs hints; guide them. Do not expect "
-            "a perfect big-O answer."
+            "Hold a new-grad bar, in a friendly tone. Expect a working solution and a basic "
+            "complexity analysis. Offer a hint if they stall, but expect them to drive."
         ),
     },
     "junior": {
         "label": "new-grad / junior",
         "role": "junior software engineer",
-        "coding_difficulty": "Medium",
+        "coding_difficulty": "Medium/Hard",
         "rigor": (
-            "Hold a standard new-grad bar. Expect a working solution and a basic complexity "
-            "analysis. Offer a hint if they stall, but expect them to drive."
+            "Hold a high new-grad bar. Expect an efficient solution, correct complexity "
+            "analysis and edge cases handled without being asked. Hint only if they stall."
         ),
     },
     "mid": {

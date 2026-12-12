@@ -55,12 +55,8 @@ describe("resuming a run", () => {
 });
 
 describe("the system design default", () => {
-  it("is off for intern and junior, on for mid and senior, in loop order", () => {
-    const base = ["resume", "stage1", "stage2", "stage3"];
-    expect(withSysDesignDefault(base, "mid")).toEqual(ALL);
-    expect(withSysDesignDefault(base, "senior")).toEqual(ALL);
-    expect(withSysDesignDefault(ALL, "intern")).toEqual(base);
-    expect(withSysDesignDefault(ALL, "junior")).toEqual(base);
+  it("is on at every level, in loop order", () => {
+    expect(withSysDesignDefault(["resume", "stage1", "stage2", "stage3"])).toEqual(ALL);
   });
 });
 
