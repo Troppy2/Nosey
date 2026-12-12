@@ -3335,6 +3335,28 @@ export function ScratchPadModal({
   );
 }
 
+// ── Inline board: the canvas on the page itself, for the design interview ───
+
+export function ScratchPadBoard({
+  data,
+  onChange,
+  paperStyle = "graph",
+}: {
+  data: ScratchPadData;
+  onChange: (data: ScratchPadData) => void;
+  paperStyle?: PaperStyle;
+}) {
+  return (
+    <div className="scratchpad-board">
+      <CanvasSurface
+        strokes={data.strokes}
+        onStrokesChange={(strokes) => onChange({ version: 1, strokes })}
+        paperStyle={paperStyle}
+      />
+    </div>
+  );
+}
+
 // ── Trigger button, shown inline in the question card ───────────────────────
 
 type ScratchPadTriggerProps = {

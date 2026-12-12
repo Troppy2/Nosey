@@ -21,13 +21,16 @@ import type {
   MockCustomConfig,
   ResumeScreenResult,
   Stage1QuestionResult,
+  SysDesignPrompt,
+  SysDesignResult,
 } from "./types";
+import { LOOP_STAGES, type LoopStageKey } from "../data/mockInterviewLoop";
 
 // A company selection is one of the built-in keys or "custom" (built from a job
 // description). Kept as a union so localStorage snapshots survive both.
 export type MockCompany = CompanyKey | "custom";
 
-export type MockStageKey = "resume" | "stage1" | "stage2" | "stage3" | "summary";
+export type MockStageKey = LoopStageKey | "summary";
 
 export type ResumeProgress = {
   inputText: string;
@@ -111,6 +114,24 @@ export type Stage3Progress = {
   coveredGoals?: string[];
 };
 
+export type SysDesignProgress = {
+  messages: InterviewChatMessage[];
+  /** The typed design doc, one entry per framework phase. */
+  sections: Record<string, string>;
+  /** The whiteboard, serialized (ScratchPad format). */
+  pad: string;
+  /** The board as it was last sent to Kojo, so it is only re-sent when it changes. */
+  sentPad?: string;
+  prompt?: SysDesignPrompt | null;
+  coveredGoals?: string[];
+  followups?: number;
+  startedAt?: number;
+  pausedAt?: number | null;
+  timeUp?: boolean;
+  submitted?: boolean;
+  result?: SysDesignResult | null;
+};
+
 export type MockProgress = {
   sessionId: number;
   company: MockCompany;
@@ -122,6 +143,7 @@ export type MockProgress = {
   resume?: ResumeProgress;
   stage1?: Stage1Progress;
   stage2?: Stage2Progress;
+  sysdesign?: SysDesignProgress;
   stage3?: Stage3Progress;
 };
 
@@ -285,29 +307,62 @@ export function clearActiveMockSession(): void {
   }
 }
 
-// Routes the user to the correct page for a resumed session based on how far
-// the saved progress got.
+// ── Loop order ──────────────────────────────────────────────────────────────
+
+export function stageRoute(sessionId: number | string, stage: string): string {
+  return `/mock-interview/${sessionId}/${stage}`;
+}
+
+/** The chosen stage after `current`, or "summary". */
+function nextStageKey(selectedStages: string[], current: LoopStageKey): LoopStageKey | "summary" {
+  const after = LOOP_STAGES.slice(LOOP_STAGES.findIndex((s) => s.key === current) + 1);
+  return after.find((s) => selectedStages.includes(s.key))?.key ?? "summary";
+}
+
+export function nextStageRoute(sessionId: number | string, selectedStages: string[], current: LoopStageKey): string {
+  return stageRoute(sessionId, nextStageKey(selectedStages, current));
+}
+
+const STAGE_NAMES: Record<LoopStageKey | "summary", string> = {
+  resume: "the resume screen",
+  stage1: "the online assessment",
+  stage2: "the technical round",
+  sysdesign: "the system design round",
+  stage3: "the behavioral round",
+  summary: "your debrief",
+};
+
+/** What comes next, in words: "Moving to the behavioral round". */
+export function nextStageName(selectedStages: string[], current: LoopStageKey): string {
+  return STAGE_NAMES[nextStageKey(selectedStages, current)];
+}
+
+/** System design is on for mid and senior loops, off for intern and junior. */
+export function withSysDesignDefault(selectedStages: string[], level: InterviewLevel): string[] {
+  const wanted = level === "mid" || level === "senior";
+  return LOOP_STAGES.map((s) => s.key).filter((key) =>
+    key === "sysdesign" ? wanted : selectedStages.includes(key),
+  );
+}
+
+/** Phases where the drawing matters enough to look at it along with an answer. */
+const BOARD_PHASES = ["high_level", "deep_dive"];
+
+export function shouldSendBoard(currentPhase: string | null, pad: string, sentPad: string): boolean {
+  return Boolean(pad) && pad !== sentPad && BOARD_PHASES.includes(currentPhase ?? "");
+}
+
+// Routes the user to the first stage the saved progress has not finished.
 export function resumeRouteFor(progress: MockProgress): string {
-  const { sessionId, selectedStages, resume, stage1, stage2, stage3 } = progress;
-  if (selectedStages.includes("resume") && !resume?.completed) {
-    return `/mock-interview/${sessionId}/resume`;
-  }
-  if (selectedStages.includes("stage1") && !stage1?.submitted) {
-    return `/mock-interview/${sessionId}/stage1`;
-  }
-  if (selectedStages.includes("stage1") && stage1?.submitted && stage1?.results && !stage2 && !stage3) {
-    // Stage 1 graded but no later stage started yet.
-    if (selectedStages.includes("stage2")) return `/mock-interview/${sessionId}/stage2`;
-    if (selectedStages.includes("stage3")) return `/mock-interview/${sessionId}/stage3`;
-    return `/mock-interview/${sessionId}/summary`;
-  }
-  if (selectedStages.includes("stage2") && !stage2?.submitted) {
-    return `/mock-interview/${sessionId}/stage2`;
-  }
-  if (selectedStages.includes("stage3") && !stage3?.isDone) {
-    return `/mock-interview/${sessionId}/stage3`;
-  }
-  return `/mock-interview/${sessionId}/summary`;
+  const finished: Record<LoopStageKey, boolean> = {
+    resume: Boolean(progress.resume?.completed),
+    stage1: Boolean(progress.stage1?.submitted),
+    stage2: Boolean(progress.stage2?.submitted),
+    sysdesign: Boolean(progress.sysdesign?.submitted),
+    stage3: Boolean(progress.stage3?.isDone),
+  };
+  const open = LOOP_STAGES.find((s) => progress.selectedStages.includes(s.key) && !finished[s.key]);
+  return stageRoute(progress.sessionId, open?.key ?? "summary");
 }
 
 /** Longest single answer the interview rounds accept. Mirrors MAX_ANSWER_CHARS in the

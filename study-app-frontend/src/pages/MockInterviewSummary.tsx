@@ -8,6 +8,7 @@ import { COMPANY_OPTIONS, type CompanyKey } from "../data/mockInterviewProblems"
 import { clearActiveMockSession, type MockProgress } from "../lib/mockInterview";
 import { MockProgressGate } from "../components/MockProgressGate";
 import { MarkdownContent } from "../components/MarkdownContent";
+import { SdGradeResult } from "../components/SdGradeResult";
 import "../styles/components/mock-debrief.css";
 import { LOOP_STAGES, recommendationMeta, verdictMeta } from "../data/mockInterviewLoop";
 
@@ -138,6 +139,13 @@ function SummaryView({ stored }: { stored: MockProgress | null }) {
         </section>
       )}
 
+      {result.sysdesign_rows && result.sysdesign_rows.length > 0 && (
+        <section className="debrief-section">
+          <h2>System design</h2>
+          <SdGradeResult rows={result.sysdesign_rows} />
+        </section>
+      )}
+
       <section className="debrief-section">
         <h2>Recruiter debrief</h2>
         <div className="debrief-body">
@@ -159,6 +167,7 @@ const SKILLS = [
   { key: "problem_solving", label: "Problem solving" },
   { key: "communication", label: "Communication" },
   { key: "testing", label: "Testing and verification" },
+  { key: "system_design", label: "System design" },
 ];
 
 function hireTone(call: string): string {

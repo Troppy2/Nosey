@@ -74,6 +74,10 @@ import type {
   Stage2TurnEvent,
   CodingProblemInfo,
   Stage3MessageResponse,
+  SysDesignMessageResponse,
+  SysDesignPrompt,
+  SysDesignResult,
+  SysDesignTurnEvent,
   ProviderStatus,
   QuestionCreate,
   QuestionEditable,
@@ -2845,6 +2849,62 @@ export async function sendStage2Message(
       minutes_left: turn.minutesLeft ?? null,
       event: turn.event ?? null,
       followups_on_current: turn.followupsOnCurrent ?? 0,
+      provider,
+    }),
+  });
+}
+
+export async function fetchSysDesignPrompt(sessionId: number): Promise<SysDesignPrompt> {
+  return request<SysDesignPrompt>(`/mock-interview/${sessionId}/sysdesign/prompt`, { method: "POST" });
+}
+
+export async function sendSysDesignMessage(
+  sessionId: number,
+  turn: {
+    message: string | null;
+    history: InterviewChatMessage[];
+    coveredGoals: string[];
+    followupsOnCurrent: number;
+    sections: Record<string, string>;
+    imageB64?: string | null;
+    event?: SysDesignTurnEvent | null;
+    minutesLeft?: number | null;
+  },
+  provider?: string,
+): Promise<SysDesignMessageResponse> {
+  return request<SysDesignMessageResponse>(`/mock-interview/${sessionId}/sysdesign/message`, {
+    method: "POST",
+    body: JSON.stringify({
+      message: turn.message,
+      history: turn.history.slice(-200),
+      covered_goals: turn.coveredGoals,
+      followups_on_current: turn.followupsOnCurrent,
+      sections: turn.sections,
+      image_b64: turn.imageB64 ?? null,
+      event: turn.event ?? null,
+      minutes_left: turn.minutesLeft ?? null,
+      provider,
+    }),
+  });
+}
+
+export async function submitSysDesign(
+  sessionId: number,
+  round: {
+    history: InterviewChatMessage[];
+    sections: Record<string, string>;
+    imageB64?: string | null;
+    timeUp: boolean;
+  },
+  provider?: string,
+): Promise<SysDesignResult> {
+  return request<SysDesignResult>(`/mock-interview/${sessionId}/sysdesign/submit`, {
+    method: "POST",
+    body: JSON.stringify({
+      history: round.history.slice(-200),
+      sections: round.sections,
+      image_b64: round.imageB64 ?? null,
+      time_up: round.timeUp,
       provider,
     }),
   });

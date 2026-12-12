@@ -1,0 +1,107 @@
+/* The system design round's workspace inside VoiceRoom: notes beside a whiteboard. */
+.sysd-work {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(260px, 0.8fr) minmax(0, 1.2fr);
+  min-height: 0;
+  min-width: 0;
+}
+
+.sysd-notes {
+  overflow-y: auto;
+  padding: var(--space-6);
+  background: var(--white);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.sysd-notes h1 {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: var(--text-2xl);
+}
+
+.sysd-board {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  padding: var(--space-3);
+  gap: var(--space-2);
+  background: var(--white);
+}
+
+.sysd-board-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.sysd-board .scratchpad-board {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 320px;
+}
+
+.sysd-board .scratchpad-canvas-wrap {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* The notes/board switch only matters when the two cannot sit side by side. */
+.sysd-switch {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  .sysd-work {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto;
+  }
+
+  .sysd-switch {
+    display: flex;
+    gap: var(--space-2);
+    padding: var(--space-3);
+    background: var(--white);
+  }
+
+  .sysd-switch button {
+    flex: 1;
+    min-height: 44px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--white);
+    color: var(--ink);
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .sysd-switch button[aria-pressed="true"] {
+    background: var(--green-light);
+    font-weight: 600;
+  }
+
+  .sysd-notes {
+    border-right: 0;
+    max-height: 60vh;
+  }
+
+  .sysd-work--notes .sysd-board,
+  .sysd-work--board .sysd-notes {
+    display: none;
+  }
+
+  .sysd-board .scratchpad-board {
+    height: 60vh;
+  }
+}

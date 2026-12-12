@@ -1,7 +1,7 @@
 import { ChevronRightIcon } from "../icons";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import type { MockInterviewSession, Stage1GradeResponse, Stage1QuestionResult } from "../lib/types";
-import type { MockProgress } from "../lib/mockInterview";
+import { nextStageRoute, type MockProgress } from "../lib/mockInterview";
 import { MockProgressGate } from "../components/MockProgressGate";
 import { MockLoopTrack } from "../components/MockLoopRail";
 import { verdictMeta } from "../data/mockInterviewLoop";
@@ -60,12 +60,10 @@ function Stage1ResultsView({ stored }: { stored: MockProgress | null }) {
   const overallMeta = verdictMeta(overall);
   const passedCount = results.filter((r) => r.verdict === "strong" || r.verdict === "pass").length;
 
-  const hasLaterStage = selectedStages.includes("stage2") || selectedStages.includes("stage3");
+  const hasLaterStage = !nextStageRoute(sessionId!, selectedStages, "stage1").endsWith("/summary");
 
   function nextRoute() {
-    if (selectedStages.includes("stage2")) return `/mock-interview/${sessionId}/stage2`;
-    if (selectedStages.includes("stage3")) return `/mock-interview/${sessionId}/stage3`;
-    return `/mock-interview/${sessionId}/summary`;
+    return nextStageRoute(sessionId!, selectedStages, "stage1");
   }
 
   return (

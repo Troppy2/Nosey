@@ -1,6 +1,6 @@
 import { Loader2 } from "lucide-react";
 import { ArrowLeftIcon, BookIcon, CheckIcon, ChevronRightIcon, CloseIcon, PlusIcon, SparklesIcon } from "../icons";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   createMockInterviewSession,
@@ -30,12 +30,14 @@ import {
   loadMockProgress,
   resumeRouteFor,
   saveMockProgress,
+  stageRoute,
+  withSysDesignDefault,
   type MockCompany,
   type MockProgress,
 } from "../lib/mockInterview";
 import { MockLoopRail } from "../components/MockLoopRail";
 import { SavedResumeCard } from "../components/SavedResumeCard";
-import { formatLoopDuration, totalLoopMinutes, type LoopStageKey } from "../data/mockInterviewLoop";
+import { LOOP_STAGES, formatLoopDuration, totalLoopMinutes, type LoopStageKey } from "../data/mockInterviewLoop";
 import "../styles/components/mock-debrief.css";
 import "../styles/components/mock-setup.css";
 
@@ -116,7 +118,14 @@ export default function MockInterviewSetup() {
       : COMPANY_OPTIONS.find((c) => c.key === active.company)?.label ?? active.company
     : "";
 
+  // System design follows the level until the user switches it themselves.
+  const sysDesignTouched = useRef(false);
+  useEffect(() => {
+    if (!sysDesignTouched.current) setSelectedStages((prev) => withSysDesignDefault(prev, selectedLevel));
+  }, [selectedLevel]);
+
   function toggleStage(key: LoopStageKey) {
+    if (key === "sysdesign") sysDesignTouched.current = true;
     setSelectedStages((prev) =>
       prev.includes(key) ? prev.filter((s) => s !== key) : [...prev, key],
     );
@@ -324,13 +333,7 @@ export default function MockInterviewSetup() {
           ? { custom_company: customCompany, jd_text: jdText.trim(), custom_config: customConfig }
           : undefined,
       );
-      const firstStage = selectedStages.includes("resume")
-        ? "resume"
-        : selectedStages.includes("stage1")
-        ? "stage1"
-        : selectedStages.includes("stage2")
-        ? "stage2"
-        : "stage3";
+      const firstStage = LOOP_STAGES.find((stage) => selectedStages.includes(stage.key))!.key;
       // Seed an initial snapshot so a refresh immediately after starting still resumes.
       saveMockProgress({
         sessionId: session.id,
@@ -341,7 +344,7 @@ export default function MockInterviewSetup() {
         selectedStages,
         updatedAt: Date.now(),
       });
-      navigate(`/mock-interview/${session.id}/${firstStage}`, {
+      navigate(stageRoute(session.id, firstStage), {
         state: { session, selectedStages },
       });
     } catch (e: unknown) {

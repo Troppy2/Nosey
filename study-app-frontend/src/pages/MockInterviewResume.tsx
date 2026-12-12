@@ -5,7 +5,7 @@ import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { getSavedResume, screenResume, sendResumeGrillMessage } from "../lib/api";
 import type { InterviewChatMessage, MockInterviewSession, ResumeScreenResult, SavedResume } from "../lib/types";
 import { COMPANY_OPTIONS, type CompanyKey } from "../data/mockInterviewProblems";
-import { answerTooLong, loadMockProgress, saveMockProgress, type MockProgress, type MockCompany } from "../lib/mockInterview";
+import { answerTooLong, loadMockProgress, nextStageName, nextStageRoute, saveMockProgress, type MockProgress, type MockCompany } from "../lib/mockInterview";
 import { MockProgressGate } from "../components/MockProgressGate";
 import { VoiceRoom } from "../components/VoiceRoom";
 import { useInterviewerVoice } from "../lib/voice";
@@ -182,17 +182,11 @@ function ResumeScreenView({ stored }: { stored: MockProgress | null }) {
   }
 
   function nextLabel() {
-    if (selectedStages.includes("stage1")) return "the online assessment";
-    if (selectedStages.includes("stage2")) return "the technical round";
-    if (selectedStages.includes("stage3")) return "the behavioral round";
-    return "your debrief";
+    return nextStageName(selectedStages, "resume");
   }
 
   function nextRoute() {
-    if (selectedStages.includes("stage1")) return `/mock-interview/${sessionId}/stage1`;
-    if (selectedStages.includes("stage2")) return `/mock-interview/${sessionId}/stage2`;
-    if (selectedStages.includes("stage3")) return `/mock-interview/${sessionId}/stage3`;
-    return `/mock-interview/${sessionId}/summary`;
+    return nextStageRoute(sessionId!, selectedStages, "resume");
   }
 
   function pickMode(next: InputMode) {

@@ -1,0 +1,76 @@
+import { Link } from "react-router-dom";
+
+import { getConcept } from "../data/systemDesign";
+import { SD_RUBRIC, SD_VERDICT_LABELS } from "../data/systemDesign/rubric";
+import type { SdDesignRow, SdVerdict } from "../lib/types";
+import "../styles/components/sd-design.css";
+
+type Props = {
+  /** Leave out to show the rows alone (the debrief shows the verdict itself). */
+  score?: { verdict: SdVerdict; total: number; maxTotal: number; passed: boolean };
+  summary?: string;
+  rows: SdDesignRow[];
+};
+
+/** A design graded on the shared rubric, with the modules to revisit for weak rows. */
+export function SdGradeResult({ score, summary, rows }: Props) {
+  const weakRows = rows.filter((row) => row.verdict === "borderline" || row.verdict === "needs_work");
+  return (
+    <section className="sd-design-result" aria-label="Kojo's grade" aria-live="polite">
+      {score ? (
+        <header className="sd-design-result-head">
+          <span className={`mock-verdict-badge verdict-${score.verdict.replace("_", "-")}`}>
+            {SD_VERDICT_LABELS[score.verdict] ?? score.verdict}
+          </span>
+          <span className="sd-design-score">
+            {score.total} of {score.maxTotal}
+          </span>
+          <span className="small muted">
+            {score.passed ? "Passed" : "Not passed yet: no row at Needs work, and 14 or more points."}
+          </span>
+        </header>
+      ) : null}
+      {summary ? <p className="sd-design-summary">{summary}</p> : null}
+      <SdRubricRows rows={rows} />
+      {weakRows.length ? (
+        <div className="sd-design-revisit">
+          <h3>Revisit</h3>
+          <ul>
+            {weakRows.map((row) => {
+              const modules = (SD_RUBRIC.find((r) => r.id === row.id)?.modules ?? [])
+                .map((id) => getConcept(id))
+                .filter((concept) => concept !== null);
+              return (
+                <li key={row.id}>
+                  <span className="sd-design-row-label">{row.label}:</span>{" "}
+                  {modules.map((concept, index) => (
+                    <span key={concept.id}>
+                      {index ? ", " : ""}
+                      <Link to={`/system-design/${concept.id}`}>{concept.title}</Link>
+                    </span>
+                  ))}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+function SdRubricRows({ rows }: { rows: SdDesignRow[] }) {
+  return (
+    <ul className="sd-design-rows">
+      {rows.map((row) => (
+        <li key={row.id} className="sd-design-row">
+          <span className="sd-design-row-label">{row.label}</span>
+          <span className={`mock-verdict-badge verdict-${row.verdict.replace("_", "-")}`}>
+            {SD_VERDICT_LABELS[row.verdict] ?? row.verdict}
+          </span>
+          <span className="sd-design-row-note">{row.note}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}

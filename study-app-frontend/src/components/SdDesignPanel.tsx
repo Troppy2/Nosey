@@ -1,8 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
-
-import { getConcept } from "../data/systemDesign";
-import { SD_DESIGN_SECTIONS, SD_RUBRIC, SD_VERDICT_LABELS } from "../data/systemDesign/rubric";
+import { SD_DESIGN_SECTIONS } from "../data/systemDesign/rubric";
 import type { DesignExercise } from "../data/systemDesign/types";
 import { getSystemDesignDesign, gradeSystemDesignDesign, scopeKey } from "../lib/api";
 import type { SdDesignAttempt } from "../lib/types";
@@ -10,6 +7,7 @@ import { Button } from "./Button";
 import { TextArea } from "./Field";
 import { InlineLoading } from "./Loaders";
 import { MarkdownContent } from "./MarkdownContent";
+import { SdGradeResult } from "./SdGradeResult";
 import {
   ScratchPadTrigger,
   emptyScratchPad,
@@ -156,7 +154,6 @@ export function SdDesignPanel({ conceptId, design, done, onGraded }: Props) {
     }
   }
 
-  const weakRows = attempt?.rows.filter((row) => row.verdict === "needs_work" || row.verdict === "borderline") ?? [];
 
   return (
     <div className="sd-design">
@@ -210,54 +207,11 @@ export function SdDesignPanel({ conceptId, design, done, onGraded }: Props) {
       </div>
 
       {attempt ? (
-        <section className="sd-design-result" aria-label="Kojo's grade" aria-live="polite">
-          <header className="sd-design-result-head">
-            <span className={`mock-verdict-badge verdict-${attempt.verdict.replace("_", "-")}`}>
-              {SD_VERDICT_LABELS[attempt.verdict] ?? attempt.verdict}
-            </span>
-            <span className="sd-design-score">
-              {attempt.total} of {attempt.maxTotal}
-            </span>
-            <span className="small muted">
-              {attempt.passed ? "Passed" : "Not passed yet: no row at Needs work, and 14 or more points."}
-            </span>
-          </header>
-          {attempt.summary ? <p className="sd-design-summary">{attempt.summary}</p> : null}
-          <ul className="sd-design-rows">
-            {attempt.rows.map((row) => (
-              <li key={row.id} className="sd-design-row">
-                <span className="sd-design-row-label">{row.label}</span>
-                <span className={`mock-verdict-badge verdict-${row.verdict.replace("_", "-")}`}>
-                  {SD_VERDICT_LABELS[row.verdict] ?? row.verdict}
-                </span>
-                <span className="sd-design-row-note">{row.note}</span>
-              </li>
-            ))}
-          </ul>
-          {weakRows.length ? (
-            <div className="sd-design-revisit">
-              <h3>Revisit</h3>
-              <ul>
-                {weakRows.map((row) => {
-                  const modules = (SD_RUBRIC.find((r) => r.id === row.id)?.modules ?? [])
-                    .map((id) => getConcept(id))
-                    .filter((concept) => concept !== null);
-                  return (
-                    <li key={row.id}>
-                      <span className="sd-design-row-label">{row.label}:</span>{" "}
-                      {modules.map((concept, index) => (
-                        <span key={concept.id}>
-                          {index ? ", " : ""}
-                          <Link to={`/system-design/${concept.id}`}>{concept.title}</Link>
-                        </span>
-                      ))}
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          ) : null}
-        </section>
+        <SdGradeResult
+          score={attempt}
+          summary={attempt.summary}
+          rows={attempt.rows}
+        />
       ) : null}
 
       {attempts > 0 ? (

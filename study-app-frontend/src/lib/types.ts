@@ -1115,6 +1115,8 @@ export type MockInterviewSession = {
   stage2_submission?: string | null;
   stage3_script?: string | null;
   stage3_answers?: string | null;
+  sysdesign_prompt?: string | null;
+  sysdesign_result?: string | null;
   overall_feedback?: string | null;
   // Cloud-synced snapshot of the whole run (a serialized MockProgress) plus when it
   // was last pushed. The client keeps localStorage as its fast path and takes
@@ -1221,6 +1223,33 @@ export type Stage2MessageResponse = {
   followups_on_current?: number;
 };
 
+/** The system design round's problem. The reference design never leaves the server. */
+export type SysDesignPrompt = {
+  id: string;
+  title: string;
+  prompt: string;
+  scope: string;
+};
+
+export type SysDesignTurnEvent = "take_a_look" | "checkpoint" | "time_up" | "nudge";
+
+export type SysDesignMessageResponse = {
+  reply: string;
+  is_done: boolean;
+  covered_goals: string[];
+  followups_on_current: number;
+  saw_drawing: boolean;
+};
+
+export type SysDesignResult = {
+  feedback: string;
+  verdict: SdVerdict;
+  rows: SdDesignRow[];
+  total: number;
+  max_total: number;
+  passed: boolean;
+};
+
 export type Stage2TurnEvent = "hint" | "nudge" | "time_up";
 
 export type Stage3MessageResponse = {
@@ -1236,6 +1265,8 @@ export type MockInterviewFinishResponse = {
   stage1_verdict?: string | null;
   stage2_verdict?: string | null;
   stage3_verdict?: string | null;
+  sysdesign_verdict?: string | null;
+  sysdesign_rows?: SdDesignRow[] | null;
   hiring_recommendation: string;
   skill_ratings?: Record<string, string> | null;
 };

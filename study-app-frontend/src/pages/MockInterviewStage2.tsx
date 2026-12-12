@@ -9,6 +9,8 @@ import { COMPANY_OPTIONS, type CompanyKey } from "../data/mockInterviewProblems"
 import {
   answerTooLong,
   loadMockProgress,
+  nextStageName,
+  nextStageRoute,
   saveMockProgress,
   sendableHistory,
   type MockProgress,
@@ -378,8 +380,7 @@ function Stage2Runner({ stored }: { stored: MockProgress | null }) {
   }
 
   function nextRoute() {
-    if (selectedStages.includes("stage3")) return `/mock-interview/${sessionId}/stage3`;
-    return `/mock-interview/${sessionId}/summary`;
+    return nextStageRoute(sessionId!, selectedStages, "stage2");
   }
 
   if (!started) {
@@ -599,7 +600,7 @@ function Stage2Runner({ stored }: { stored: MockProgress | null }) {
         voice={voice}
         workspace={workspace}
         headerExtra={headerExtra}
-        nextLabel={selectedStages.includes("stage3") ? "the behavioral round" : "your debrief"}
+        nextLabel={nextStageName(selectedStages, "stage2")}
         onAdvance={() => navigate(nextRoute(), { state: { session: state?.session, selectedStages } })}
         doneAction={
           <button
