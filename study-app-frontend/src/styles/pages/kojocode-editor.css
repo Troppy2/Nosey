@@ -42,6 +42,10 @@
 .lc-run-group > .lc-run-btn:hover:enabled { background: var(--white); }
 .lc-run-group > .lc-submit-btn { background: var(--accent-positive); color: var(--white); }
 .lc-run-group > .lc-submit-btn:hover:enabled { background: var(--accent-positive-strong); }
+.lc-run-group > .lc-mark-done-btn { background: transparent; color: var(--ink); }
+.lc-run-group > .lc-mark-done-btn:hover:enabled { background: var(--white); }
+.lc-run-group > .lc-mark-done-btn.lc-toolbar-btn--done { border-color: color-mix(in srgb, var(--accent-positive) 40%, transparent); background: var(--accent-positive-tint); color: var(--accent-positive-strong); }
+.lc-run-group > .lc-mark-done-btn.lc-toolbar-btn--done:hover:enabled { background: var(--accent-positive-tint); }
 .lc-run-group > .button:disabled { opacity: 0.55; cursor: not-allowed; }
 .lc-run-group > .lc-submit-btn .loader { border-color: color-mix(in srgb, var(--white) 35%, transparent); border-top-color: var(--white); }
 .lc-docked .lc-run-group > .button:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }

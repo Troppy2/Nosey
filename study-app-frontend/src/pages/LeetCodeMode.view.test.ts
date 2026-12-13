@@ -1,8 +1,42 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { loadSavedView, normalizeCodeWorkspace, saveView } from "./LeetCodeMode";
+import { loadSavedView, MarkDoneButton, normalizeCodeWorkspace, saveView } from "./LeetCodeMode";
 
 afterEach(() => sessionStorage.clear());
+
+describe("Mark done button", () => {
+  const render = (solved: boolean, pendingBank: boolean) => {
+    const onToggle = vi.fn();
+    const onBankDone = vi.fn();
+    const { props } = MarkDoneButton({ solved, pendingBank, onToggle, onBankDone });
+    return { props, onToggle, onBankDone };
+  };
+
+  it("offers to mark an unsolved problem done", () => {
+    const { props, onToggle } = render(false, false);
+    expect(props["aria-label"]).toBe("Mark done");
+    expect(props.children).toBe("Mark done");
+    props.onClick();
+    expect(onToggle).toHaveBeenCalledOnce();
+  });
+
+  it("offers to undo a solved problem", () => {
+    const { props, onToggle } = render(true, false);
+    expect(props["aria-label"]).toBe("Mark incomplete");
+    expect(props.children).toBe("Done");
+    expect(props.className).toContain("lc-toolbar-btn--done");
+    props.onClick();
+    expect(onToggle).toHaveBeenCalledOnce();
+  });
+
+  it("completes the bank run instead of toggling when one is pending", () => {
+    const { props, onToggle, onBankDone } = render(true, true);
+    expect(props.children).toBe("Done in bank");
+    props.onClick();
+    expect(onBankDone).toHaveBeenCalledOnce();
+    expect(onToggle).not.toHaveBeenCalled();
+  });
+});
 
 describe("KojoCode view survives a reload", () => {
   it("restores the screen the user was on", () => {

@@ -2119,6 +2119,38 @@ function RemindersCard({
   );
 }
 
+// One Mark done control for both editor layouts, so they can't drift.
+export function MarkDoneButton({ className = "", solved, pendingBank, onToggle, onBankDone }: {
+  className?: string;
+  solved: boolean;
+  pendingBank: boolean;
+  onToggle: () => void;
+  onBankDone: () => void;
+}) {
+  if (pendingBank) {
+    return (
+      <Button
+        className={`lc-toolbar-btn ${className}`}
+        icon={<Circle size={16} />}
+        onClick={onBankDone}
+        aria-label="Mark done in bank"
+      >
+        Done in bank
+      </Button>
+    );
+  }
+  return (
+    <Button
+      className={`lc-toolbar-btn ${solved ? "lc-toolbar-btn--done" : ""} ${className}`}
+      icon={solved ? <CheckCircleIcon size={16} /> : <Circle size={16} />}
+      onClick={onToggle}
+      aria-label={solved ? "Mark incomplete" : "Mark done"}
+    >
+      {solved ? "Done" : "Mark done"}
+    </Button>
+  );
+}
+
 export default function LeetCodeMode() {
   const {
     generationProvider,
@@ -4792,6 +4824,19 @@ export default function LeetCodeMode() {
       .catch(() => {
         fetchLCPrepBanks().then(setPrepBanks).catch(() => {});
       });
+  }
+
+  function renderMarkDoneButton(problem: Problem, className = "") {
+    const solved = Boolean(progress[problem.slug]);
+    return (
+      <MarkDoneButton
+        className={className}
+        solved={solved}
+        pendingBank={solved && Boolean(pendingBankRun(problem.slug))}
+        onToggle={() => toggleProgress(problem)}
+        onBankDone={() => applyBankCompletion(problem.slug, true)}
+      />
+    );
   }
 
   function handleDeleteCodeTab(tabId: string) {
@@ -7655,18 +7700,7 @@ export default function LeetCodeMode() {
               <TrailWriteup stepId={trail.stepId} title={currentProblem.title} code={trailWriteup.code} onDone={finishTrailStep} />
             ) : null}
 
-            {progress[currentProblem.slug] && pendingBankRun(currentProblem.slug) ? (
-              // Solved before it joined a bank: done globally, still cold in the bank.
-              <button type="button" className="lc-toolbar-btn" onClick={() => applyBankCompletion(currentProblem.slug, true)} aria-label="Mark done in bank">
-                <Circle size={16} />
-                <span className="lc-tb-label">Done in bank</span>
-              </button>
-            ) : (
-              <button type="button" className={progress[currentProblem.slug] ? "lc-toolbar-btn lc-toolbar-btn--done" : "lc-toolbar-btn"} onClick={() => toggleProgress(currentProblem)} aria-label={progress[currentProblem.slug] ? "Mark incomplete" : "Mark done"}>
-                {progress[currentProblem.slug] ? <CheckCircleIcon size={16} /> : <Circle size={16} />}
-                <span className="lc-tb-label">{progress[currentProblem.slug] ? "Done" : "Mark done"}</span>
-              </button>
-            )}
+            {renderMarkDoneButton(currentProblem)}
           </div>
 
           <div className="lc-toolbar-cluster" data-cluster="timer" aria-label="Timer">
@@ -8606,6 +8640,7 @@ export default function LeetCodeMode() {
               >
                 Submit
               </Button>
+              {renderMarkDoneButton(currentProblem, "lc-mark-done-btn")}
             </div>
             <div className="lc-dock-tools">
               {fightOverlays}
@@ -8784,28 +8819,7 @@ export default function LeetCodeMode() {
                 </>
               ) : null}
 
-              {progress[currentProblem.slug] && pendingBankRun(currentProblem.slug) ? (
-                // Solved before it joined a bank: done globally, still cold in the bank.
-                <button
-                  type="button"
-                  className="lc-toolbar-btn"
-                  onClick={() => applyBankCompletion(currentProblem.slug, true)}
-                  aria-label="Mark done in bank"
-                >
-                  <Circle size={16} />
-                  <span className="lc-tb-label">Done in bank</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className={progress[currentProblem.slug] ? "lc-toolbar-btn lc-toolbar-btn--done" : "lc-toolbar-btn"}
-                  onClick={() => toggleProgress(currentProblem)}
-                  aria-label={progress[currentProblem.slug] ? "Mark incomplete" : "Mark done"}
-                >
-                  {progress[currentProblem.slug] ? <CheckCircleIcon size={16} /> : <Circle size={16} />}
-                  <span className="lc-tb-label">{progress[currentProblem.slug] ? "Done" : "Mark done"}</span>
-                </button>
-              )}
+
             </div>
           ),
           Testcase: (
