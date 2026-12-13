@@ -22,6 +22,19 @@ _WORK_IMAGE_MAX_DECODED_BYTES = 1_500_000
 _WORK_IMAGE_MAX_COUNT = 60
 _WORK_IMAGE_TOTAL_DECODED_BUDGET = 16_000_000
 _PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+WORK_IMAGE_MAX_B64_CHARS = _WORK_IMAGE_MAX_B64_CHARS
+
+
+def check_work_image(value: str) -> None:
+    """Raise ValueError unless ``value`` is a base64 PNG within the size cap."""
+    try:
+        decoded = base64.b64decode(value, validate=True)
+    except Exception as exc:
+        raise ValueError("The scratch-pad drawing was not valid base64") from exc
+    if len(decoded) > _WORK_IMAGE_MAX_DECODED_BYTES:
+        raise ValueError("The scratch-pad drawing is too large")
+    if not decoded.startswith(_PNG_MAGIC):
+        raise ValueError("Scratch-pad drawings must be PNG images")
 
 
 class SubmittedAnswer(BaseModel):

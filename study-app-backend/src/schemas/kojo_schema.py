@@ -3,7 +3,9 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from src.schemas.attempt_schema import WORK_IMAGE_MAX_B64_CHARS, check_work_image
 
 
 class KojoMessageDTO(BaseModel):
@@ -117,6 +119,19 @@ class GeneralChatRequest(BaseModel):
     test_id: Optional[int] = Field(default=None, description="In-test Kojo: the Nosey test being taken. Sent with question_id.")
     question_id: Optional[int] = Field(default=None, description="In-test Kojo: the current question. The backend loads it (ownership checked) and applies the in-test tutor rules: no answer, no confirm/deny, no option elimination.")
     tools: Optional[bool] = Field(default=False, description="Kojo tools (GH #205): let Kojo read and act on the account. Beta only, plain study chat only; ignored otherwise.")
+    work_image: Optional[str] = Field(default=None, max_length=WORK_IMAGE_MAX_B64_CHARS, description="In-test Kojo: the scratch pad as a base64 PNG, read with the free OCR engine. Ignored without question_id; never stored.")
+
+    @field_validator("work_image")
+    @classmethod
+    def validate_work_image(cls, value: Optional[str]) -> Optional[str]:
+        if value:
+            check_work_image(value)
+        return value
+
+
+class KojoTestConversationDTO(BaseModel):
+    """The chat linked to a practice test, if it has one."""
+    conversation_id: Optional[int] = None
 
 
 class RegenerateRequest(BaseModel):

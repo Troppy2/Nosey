@@ -835,6 +835,8 @@ export type KojoChatResponse = {
 export type KojoTestRef = {
   testId: ID;
   questionId: ID;
+  /** The question's scratch pad as a base64 PNG, read server-side with free OCR. */
+  workImage?: string | null;
 };
 
 export type KojoClearResponse = {

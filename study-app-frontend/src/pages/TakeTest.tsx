@@ -42,6 +42,17 @@ import { toast } from "../lib/toast";
 import "../styles/pages/take-test.css";
 import type { AnswerInput, DraftAttemptAnswer, KojoTestRef, Question, SubmittedAnswer, TestTake } from "../lib/types";
 
+const PAD_KOJO_INSTRUCTION =
+  "The student is working this out on a scratch pad. Walk them through the current part by counterexample: " +
+  "take a tempting wrong approach or assumption for this part, give a small concrete case where it breaks, " +
+  "and ask them what has to change. One step per reply, then wait. Start from what is on their scratch pad " +
+  "when there is something, and ask if a line looks misread. Never give the final answer.";
+const PAD_KOJO_SUGGESTIONS = [
+  "Walk me through this part with a counterexample",
+  "Where does the obvious approach break?",
+  "I'm stuck on the first step",
+];
+
 // Monaco ids that differ from the lowercased display name. Monaco has no OCaml
 // grammar, so it borrows F# (same ML family) for highlighting.
 // Backoff between draft autosave retries (GH #137).
@@ -215,11 +226,44 @@ export default function TakeTest() {
     return `Question the student is working on:\n${currentQuestion.question_text}`;
   }
 
+  // The newest ink of one question's pad, for Kojo to read.
+  function padWorkImage(questionId: number): string | null {
+    flushScratchPads();
+    const strokes = workStrokesRef.current[questionId];
+    const image = strokes ? exportScratchPadPng(strokes) : null;
+    // Over the server's cap the message would be refused, so send it without the drawing.
+    return image && image.length <= 2_000_000 ? image : null;
+  }
+
+  // Kojo inside the scratch pad: tied to the part whose pad is open, which the
+  // backend loads (with the problem's setup) from these ids.
+  function padKojo(item: Question) {
+    return (
+      <KojoHelpChat
+        embedded
+        testId={numericTestId}
+        storageKey={`test:${numericTestId}`}
+        subtitle={item.group ? `Part ${item.part_label ?? "?"} of this problem` : "This question"}
+        buildContext={() => fullQuestionText(item)}
+        buildTestRef={() => ({ testId: numericTestId, questionId: item.id, workImage: padWorkImage(item.id) })}
+        customInstruction={PAD_KOJO_INSTRUCTION}
+        provider={generationProvider}
+        strictness={kojoStrictness}
+        contractNote="Kojo won't solve this for you."
+        emptyTitle="Stuck on this part?"
+        emptySub="Kojo reads the whole problem and what you've written on this pad."
+        suggestions={PAD_KOJO_SUGGESTIONS}
+      />
+    );
+  }
+
   // The backend loads the current question itself from these ids (ownership
   // checked) and applies the in-test tutor rules, so they cannot be talked away.
   function buildTestKojoRef(): KojoTestRef | null {
     const currentQuestion = test?.questions[index];
-    return currentQuestion ? { testId: numericTestId, questionId: currentQuestion.id } : null;
+    return currentQuestion
+      ? { testId: numericTestId, questionId: currentQuestion.id, workImage: padWorkImage(currentQuestion.id) }
+      : null;
   }
 
   useEffect(() => {
@@ -268,7 +312,7 @@ export default function TakeTest() {
         return;
       }
       // Do not navigate questions out from under an open scratch pad.
-      if (event.target instanceof Element && event.target.closest(".scratchpad-modal")) {
+      if (event.target instanceof Element && event.target.closest(".scratchpad-backdrop")) {
         return;
       }
       if (event.key === "ArrowRight") {
@@ -935,6 +979,7 @@ export default function TakeTest() {
             onChange={(data) => changeWork(item.id, data)}
             paperStyle={paperStyle}
             onPaperStyleChange={changePaperStyle}
+            help={betaMode ? padKojo(item) : undefined}
           />
         ) : null}
       </>
@@ -1327,6 +1372,7 @@ export default function TakeTest() {
 
       {kojoOpen && test && (
         <KojoHelpChat
+          testId={numericTestId}
           storageKey={`test:${numericTestId}`}
           subtitle={test.title}
           onClose={() => setKojoOpen(false)}

@@ -277,11 +277,19 @@ def _candidate_ocr_engines(requested: Optional[str]) -> list[str]:
     return keyed or ["claude"]
 
 
+# Engines with a free tier, for features that must never cost per call.
+_FREE_ENGINES = frozenset({"gemini"})
+
+
 class OcrService:
     """Stateless. No constructor state, matching every other service here."""
 
     async def transcribe(
-        self, image_b64: str, engine: Optional[str] = None, media_type: str = "image/png"
+        self,
+        image_b64: str,
+        engine: Optional[str] = None,
+        media_type: str = "image/png",
+        free_only: bool = False,
     ) -> Optional[OcrResult]:
         """Transcribe one scratch-pad drawing, or return None on any failure.
 
@@ -296,7 +304,10 @@ class OcrService:
         # read the page better; if none does, the first low read is returned
         # and the caller decides what low legibility means (GH #149).
         best_low: Optional[OcrResult] = None
-        for name in _candidate_ocr_engines(engine):
+        candidates = _candidate_ocr_engines(engine)
+        if free_only:
+            candidates = [name for name in candidates if name in _FREE_ENGINES]
+        for name in candidates:
             try:
                 result = await _OCR_ENGINES[name](image_b64, media_type)
             except Exception as exc:

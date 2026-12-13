@@ -339,6 +339,17 @@ class TestRepository(BaseRepository[Test]):
         )
         return await self.session.scalar(stmt)
 
+    async def list_group_parts(self, group_id: int) -> list[Question]:
+        """Every part of one multi-part problem, in order. Callers check
+        ownership through a part they already loaded."""
+        stmt = (
+            select(Question)
+            .where(Question.group_id == group_id)
+            .options(*_QUESTION_WITH_ANSWERS)
+            .order_by(Question.display_order, Question.id)
+        )
+        return list((await self.session.scalars(stmt)).all())
+
     async def get_group_owned(self, group_id: int, test_id: int, user_id: int) -> Optional[QuestionGroup]:
         stmt = (
             select(QuestionGroup)

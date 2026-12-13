@@ -290,7 +290,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
       const body = await response.json();
       if (body?.detail !== undefined) message = formatApiErrorDetail(body.detail);
     } catch { /* ignore parse errors */ }
-    throw new Error(message);
+    throw Object.assign(new Error(message), { status: response.status });
   }
 
   if (response.status === 204 || response.headers.get("content-length") === "0") {
@@ -1408,6 +1408,7 @@ export async function kojoChatGeneralStream(
   if (testRef) {
     body.test_id = testRef.testId;
     body.question_id = testRef.questionId;
+    if (testRef.workImage) body.work_image = testRef.workImage;
   }
   if (typeof handlers === "object" && handlers.reasoning) body.reasoning = true;
   if (typeof handlers === "object" && handlers.tools) body.tools = true;
@@ -1485,6 +1486,24 @@ export async function fetchKojoConversationById(conversationId: number): Promise
   }
 }
 
+function nullWhenMissing(error: unknown): null {
+  if ((error as { status?: number }).status === 404) return null;
+  throw error;
+}
+
+/** Like fetchKojoConversationById, but only "it does not exist" is null. A failed
+ * request throws, so a caller never replaces a chat it merely could not load. */
+export async function findKojoConversation(conversationId: number): Promise<KojoConversation | null> {
+  return request<KojoConversation>(`/kojo/conversations/${conversationId}`).catch(nullWhenMissing);
+}
+
+/** The chat already holding this test's Kojo turns, on any device. */
+export async function fetchTestKojoConversationId(testId: number): Promise<number | null> {
+  return request<{ conversation_id: number | null }>(`/kojo/tests/${testId}/conversation`)
+    .then((data) => data.conversation_id)
+    .catch(nullWhenMissing);
+}
+
 export async function deleteKojoConversation(conversationId: number): Promise<void> {
   await request(`/kojo/conversations/${conversationId}`, { method: "DELETE" });
 }
@@ -1537,6 +1556,7 @@ export async function kojoChatGeneral(
   if (testRef) {
     body.test_id = testRef.testId;
     body.question_id = testRef.questionId;
+    if (testRef.workImage) body.work_image = testRef.workImage;
   }
   return request<KojoChatResponse>(`/kojo/conversations/${conversationId}/chat`, {
     method: "POST",

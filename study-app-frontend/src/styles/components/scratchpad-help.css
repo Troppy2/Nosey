@@ -1,0 +1,103 @@
+/* Kojo beside the scratch pad: the chat keeps a fixed column and the pad takes
+   the rest, so the question, the drawing and the walkthrough stay in view. */
+
+.button.scratchpad-help-toggle {
+  align-self: flex-start;
+  min-height: 44px;
+  padding-block: 0;
+  white-space: nowrap;
+}
+.scratchpad-help-toggle > span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.scratchpad-help-toggle svg {
+  width: 22px;
+  height: 22px;
+}
+
+.scratchpad-backdrop.scratchpad-backdrop--help {
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  /* Solid: the test page showing through the gaps read as clutter. */
+  background: var(--green-light);
+}
+
+.scratchpad-help {
+  flex: 0 0 clamp(320px, 32vw, 460px);
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  background: var(--white);
+}
+
+/* The chat is normally a fixed side drawer; here it fills its column. */
+.scratchpad-help .kojo-panel {
+  position: relative;
+  inset: auto;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  border: 0;
+  box-shadow: none;
+  transform: none;
+  animation: none;
+}
+
+/* Three classes: beats every saved pad size, including full screen. */
+.scratchpad-backdrop--help .scratchpad-modal.scratchpad-modal {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  width: auto;
+  height: auto;
+  max-width: 1200px;
+  max-height: none;
+  border-radius: var(--radius-lg);
+}
+.scratchpad-backdrop--help .scratchpad-resize-handle {
+  display: none;
+}
+
+/* Phone shell (same query as lib/useMobileShell.ts): question and drawing on
+   top, Kojo below. Tools and repeated headings step aside so both are usable;
+   "Hide Kojo" brings them back. */
+@media (max-width: 760px), (hover: none) and (pointer: coarse) and (max-device-width: 1100px) {
+  .scratchpad-backdrop.scratchpad-backdrop--help {
+    flex-direction: column-reverse;
+    gap: 0;
+    padding: 0;
+  }
+  .scratchpad-help {
+    flex: 1 1 0;
+    border-radius: 0;
+  }
+  .scratchpad-backdrop--help .scratchpad-modal.scratchpad-modal {
+    flex: 0 0 46%;
+    width: 100%;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border-radius: 0;
+  }
+  .scratchpad-backdrop--help .scratchpad-question-text {
+    max-height: 11dvh;
+    overflow-y: auto;
+  }
+  /* The usual canvas floors (legacy/19) would spill past this short card. */
+  .scratchpad-backdrop--help .scratchpad-modal .scratchpad-canvas-wrap,
+  .scratchpad-backdrop--help .scratchpad-modal .scratchpad-canvas-container {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+  .scratchpad-backdrop--help :is(.scratchpad-header-main .eyebrow, .scratchpad-annotate-bar, .scratchpad-paper-picker,
+    .scratchpad-canvas-toolbar, .scratchpad-style-bar, .scratchpad-edge-grip),
+  .scratchpad-help :is(.kojo-header, .lc-kojo-contract, .kojo-input-footer) {
+    display: none;
+  }
+}

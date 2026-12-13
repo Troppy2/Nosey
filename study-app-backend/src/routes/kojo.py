@@ -33,6 +33,7 @@ from src.schemas.kojo_schema import (
     KojoConversationSummaryDTO,
     KojoMemoryDTO,
     KojoRestoreResponse,
+    KojoTestConversationDTO,
     RegenerateRequest,
     RenameConversationRequest,
     TestBlueprintRequest,
@@ -41,6 +42,7 @@ from src.schemas.kojo_schema import (
 from src.limiter import limiter
 from src.services.kojo_service import KojoService
 from src.services.llm_service import LLMService
+from src.services.pad_work import read_pad_work
 from src.services.memory_service import MemoryService, is_stale
 from src.services.quota_service import KojoSlot, QuotaService
 from src.utils.exceptions import LLMException, ResourceNotFoundException, ValidationException
@@ -63,6 +65,29 @@ async def _kojo_gate(session: AsyncSession, user: User, feature: str) -> KojoSlo
     slot = await QuotaService().acquire_kojo(session, user)
     bind_usage(user.id, feature)
     return slot
+
+
+async def _read_pad_work(session: AsyncSession, user: User, body: GeneralChatRequest) -> str | None:
+    """In-test Kojo: read the drawing sent with this turn. None: none was sent.
+
+    Call after the quota gate, which also attributes the OCR tokens.
+    """
+    if not body.work_image or body.question_id is None:
+        return None
+    await session.commit()  # no transaction held across the vision call (GH #169)
+    text = await read_pad_work(body.work_image)
+    await screen_user_input(user, "kojo_general", text)  # GH #173: before the chat model sees it
+    return text
+
+
+@router.get("/tests/{test_id}/conversation", response_model=KojoTestConversationDTO)
+async def get_test_conversation(
+    test_id: int,
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(get_current_user),
+) -> KojoTestConversationDTO:
+    conversation_id = await KojoService().find_test_conversation(user.id, test_id, session)
+    return KojoTestConversationDTO(conversation_id=conversation_id)
 
 
 @router.get("/providers/status")
@@ -457,6 +482,7 @@ async def general_chat(
     try:
         _t0 = time.monotonic()
         try:
+            work_text = await _read_pad_work(session, user, body)
             result = await KojoService().general_chat(
                 user_id=user.id,
                 conversation_id=conversation_id,
@@ -468,6 +494,7 @@ async def general_chat(
                 interviewer_mode=body.interviewer_mode,
                 test_id=body.test_id,
                 question_id=body.question_id,
+                work_text=work_text,
                 session=session,
             )
             try:
@@ -508,6 +535,11 @@ async def general_chat_stream(
         and body.test_id is None and body.question_id is None and not (body.context or "").strip()
     )
     tools_user = user if tools_on else None
+    try:
+        work_text = await _read_pad_work(session, user, body)
+    except BaseException:
+        slot.release()  # the stream that would release it never starts
+        raise
 
     async def event_stream() -> AsyncIterator[str]:
         bind_usage(user.id, "kojo_general")
@@ -529,6 +561,7 @@ async def general_chat_stream(
                 question_id=body.question_id,
                 session=session,
                 tools_user=tools_user,
+                work_text=work_text,
             ):
                 yield _sse(event)
         except ResourceNotFoundException as exc:

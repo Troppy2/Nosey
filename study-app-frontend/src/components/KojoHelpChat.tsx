@@ -3,10 +3,11 @@ import { Lock, Maximize2, Minimize2, Send } from "lucide-react";
 import { AlertIcon, ArrowDownIcon, CloseIcon, SparklesIcon } from "../icons";
 import KojoMascot from "./KojoMascot";
 import { KojoHintCarousel } from "./KojoHintCarousel";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   createGeneralKojoConversation,
-  fetchKojoConversationById,
+  fetchTestKojoConversationId,
+  findKojoConversation,
   kojoChatGeneral,
   kojoChatGeneralStream,
   scopeKey,
@@ -26,6 +27,8 @@ export interface KojoHelpChatProps {
   subtitle: string;
   embedded?: boolean;
   onClose?: () => void;
+  /** In-test Kojo: reopen the chat the server has for this test. */
+  testId?: number;
   /** Ephemeral per-turn grounding (problem statement + code, or the current
    * test question) sent alongside each message but never persisted as a
    * visible chat bubble. */
@@ -52,6 +55,14 @@ export interface KojoHelpChatProps {
   emptySub?: string;
 }
 
+function readDraft(key: string): string {
+  try {
+    return localStorage.getItem(key) ?? "";
+  } catch {
+    return "";
+  }
+}
+
 const DEFAULT_SUGGESTIONS = [
   "Explain what this is really asking",
   "Give me a hint without the full answer",
@@ -63,6 +74,7 @@ export function KojoHelpChat({
   subtitle,
   embedded = false,
   onClose,
+  testId,
   buildContext,
   buildTestRef,
   customInstruction,
@@ -80,13 +92,23 @@ export function KojoHelpChat({
 }: KojoHelpChatProps) {
   const [conversationId, setConversationId] = useState<number | null>(null);
   const [messages, setMessages] = useState<KojoMessage[]>([]);
-  const [input, setInput] = useState("");
+  const [input, setInputState] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [loadingThread, setLoadingThread] = useState(true);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const threadKey = scopeKey(`nosey_kojo_thread_${storageKey}`);
+  const draftKey = scopeKey(`nosey_kojo_draft_${storageKey}`);
+
+  // Unsent text survives closing the chat, the page or the browser.
+  function setInput(value: string) {
+    setInputState(value);
+    try {
+      if (value) localStorage.setItem(draftKey, value);
+      else localStorage.removeItem(draftKey);
+    } catch { /* storage full or blocked: the text just is not kept */ }
+  }
 
   // Auto-scroll + "scroll to latest" button state. Watches `loadingThread` so
   // the bottom snaps to once the conversation history finishes loading.
@@ -94,33 +116,32 @@ export function KojoHelpChat({
     deps: [messages, isLoading, loadingThread, conversationId],
   });
 
-  // Resolve (or create) the conversation backing this context. Only the
-  // conversation id pointer lives in localStorage; the messages themselves
-  // live server-side, so history survives navigating away and back.
+  // Resolve (or create) the conversation backing this context. A test's chat is
+  // found on the server; otherwise a conversation id pointer in localStorage
+  // names it. A new one is created only when neither exists.
   useEffect(() => {
     let cancelled = false;
     async function loadOrCreate() {
       setLoadingThread(true);
       setError(null);
-      const savedId = Number(localStorage.getItem(threadKey) || "");
-      const existing = savedId ? await fetchKojoConversationById(savedId) : null;
-
-      if (existing) {
+      setConversationId(null);
+      setMessages([]);
+      const draft = readDraft(draftKey);
+      setInputState(draft);
+      try {
+        const savedId = Number(localStorage.getItem(threadKey) || "");
+        const linkedId = testId ? await fetchTestKojoConversationId(testId) : null;
+        let existing = linkedId ? await findKojoConversation(linkedId) : null;
+        if (!existing && savedId && savedId !== linkedId) existing = await findKojoConversation(savedId);
+        const id = existing ? existing.id : (await createGeneralKojoConversation()).id;
+        // A superseded load must not repoint the saved chat.
         if (cancelled) return;
-        setConversationId(existing.id);
-        setMessages(existing.messages);
-        if (existing.messages.length === 0 && initialDraft) setInput(initialDraft);
-      } else {
-        try {
-          const summary = await createGeneralKojoConversation();
-          localStorage.setItem(threadKey, String(summary.id));
-          if (cancelled) return;
-          setConversationId(summary.id);
-          setMessages([]);
-          if (initialDraft) setInput(initialDraft);
-        } catch (err) {
-          if (!cancelled) setError(err instanceof Error ? err.message : "Could not start a Kojo chat.");
-        }
+        localStorage.setItem(threadKey, String(id));
+        setConversationId(id);
+        setMessages(existing?.messages ?? []);
+        if (!existing?.messages.length && initialDraft && !draft) setInputState(initialDraft);
+      } catch {
+        if (!cancelled) setError("Kojo couldn't open this chat. Close Kojo and open it again to retry.");
       }
       if (!cancelled) setLoadingThread(false);
     }
@@ -134,6 +155,14 @@ export function KojoHelpChat({
   useEffect(() => {
     if (!embedded && !loadingThread) inputRef.current?.focus();
   }, [embedded, loadingThread]);
+
+  // Fit the composer to its text, typed or restored.
+  useLayoutEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    if (input) el.style.height = `${Math.min(el.scrollHeight, 180)}px`;
+  }, [input, loadingThread]);
 
   useEffect(() => {
     if (embedded) return;
@@ -163,7 +192,6 @@ export function KojoHelpChat({
     };
     setMessages((prev) => [...prev, userMsg]);
     setInput("");
-    if (inputRef.current) inputRef.current.style.height = "auto";
     setIsLoading(true);
     setError(null);
 
@@ -217,7 +245,9 @@ export function KojoHelpChat({
       ]);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Kojo failed to respond. Try again.");
-      setMessages((prev) => prev.filter((m) => m.id !== tempId));
+      // Not sent: hand the text back rather than lose it.
+      setMessages((prev) => prev.filter((m) => m.id !== tempId && m.id !== userMsg.id));
+      setInput(messageText);
     } finally {
       setIsLoading(false);
       inputRef.current?.focus();
@@ -233,9 +263,6 @@ export function KojoHelpChat({
 
   function handleInputChange(e: React.ChangeEvent<HTMLTextAreaElement>) {
     setInput(e.target.value);
-    const el = e.target;
-    el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 180)}px`;
   }
 
   return (

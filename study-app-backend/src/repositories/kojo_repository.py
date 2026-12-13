@@ -12,6 +12,7 @@ from src.models.kojo_action_card import KojoActionCard
 from src.models.kojo_conversation import KojoConversation
 from src.models.kojo_message import KojoMessage
 from src.models.note import Note
+from src.models.question import Question
 from src.models.test import Test
 from src.repositories.base_repository import BaseRepository
 
@@ -61,6 +62,30 @@ class KojoRepository(BaseRepository[KojoConversation]):
         )
         result = await self.session.execute(stmt)
         return list(result.scalars().all())
+
+    async def find_test_conversation_id(self, user_id: int, test_id: int) -> Optional[int]:
+        """The chat holding this test's in-test Kojo turns, newest turn first.
+
+        Every in-test answer stores its question as ``q:<id>``, so the link
+        lives with the messages and survives a cleared browser or new device.
+        """
+        question_ids = await self.session.scalars(
+            select(Question.id)
+            .join(Test, Test.id == Question.test_id)
+            .join(Folder, Folder.id == Test.folder_id)
+            .where(Test.id == test_id, Folder.user_id == user_id)
+        )
+        keys = [f"q:{question_id}" for question_id in question_ids.all()]
+        if not keys:
+            return None
+        stmt = (
+            select(KojoMessage.conversation_id)
+            .join(KojoConversation, KojoConversation.id == KojoMessage.conversation_id)
+            .where(KojoConversation.user_id == user_id, KojoMessage.tutor_problem.in_(keys))
+            .order_by(KojoMessage.id.desc())
+            .limit(1)
+        )
+        return await self.session.scalar(stmt)
 
     async def create_conversation(self, user_id: int, folder_id: int) -> KojoConversation:
         conversation = KojoConversation(user_id=user_id, folder_id=folder_id)

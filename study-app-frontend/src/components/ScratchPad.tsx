@@ -41,6 +41,9 @@ import {
 } from "../lib/textToInk";
 import { MarkdownContent } from "./MarkdownContent";
 import { PracticeTypePanel } from "./PracticeTypePanel";
+import { Button } from "./Button";
+import KojoMascot from "./KojoMascot";
+import "../styles/components/scratchpad-help.css";
 import "../styles/components/scratchpad-question.css";
 import "../styles/components/scratchpad-camera.css";
 
@@ -3029,6 +3032,7 @@ type ScratchPadModalProps = {
     value: string;
     onChange: (value: string) => void;
   };
+  help?: ReactNode;
 };
 
 type SizeState = "comfortable" | "large" | "full";
@@ -3041,7 +3045,10 @@ export function ScratchPadModal({
   onPaperStyleChange,
   onClose,
   typing,
+  help,
 }: ScratchPadModalProps) {
+  const [helpOpen, setHelpOpen] = useState(false);
+  const showHelp = help != null && helpOpen;
   const [tab, setTab] = useState<"type" | "draw">(typing ? "type" : "draw");
   const showTyping = typing != null && tab === "type";
   const [size, setSize] = useState<SizeState>(
@@ -3129,7 +3136,9 @@ export function ScratchPadModal({
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") onClose();
+      // Escape while typing to Kojo must not throw away the whole pad view.
+      if (e.key !== "Escape" || (e.target instanceof Element && e.target.closest(".scratchpad-help"))) return;
+      onClose();
     }
     window.addEventListener("keydown", onKey);
     // Body scroll lock while the modal is open.
@@ -3176,11 +3185,20 @@ export function ScratchPadModal({
     dragRef.current = null;
   }
 
-  const sizeStyle = customSize ? { width: `${customSize.w}px`, height: `${customSize.h}px` } : undefined;
+  // With Kojo open the pad fills whatever the chat leaves, so saved sizes wait.
+  const sizeStyle = customSize && !showHelp ? { width: `${customSize.w}px`, height: `${customSize.h}px` } : undefined;
   const sizeClass = customSize ? "" : `scratchpad-modal--${size}`;
 
   return (
-    <div className="modal-backdrop scratchpad-backdrop" onMouseDown={onClose}>
+    <div
+      className={`modal-backdrop scratchpad-backdrop${showHelp ? " scratchpad-backdrop--help" : ""}`}
+      onMouseDown={onClose}
+    >
+      {showHelp ? (
+        <aside className="scratchpad-help" onMouseDown={(e) => e.stopPropagation()}>
+          {help}
+        </aside>
+      ) : null}
       <div
         ref={cardRef}
         className={`modal-card scratchpad-modal ${sizeClass}${focus ? " scratchpad-modal--focus" : ""}`}
@@ -3234,34 +3252,51 @@ export function ScratchPadModal({
             </div>
           </div>
           <div className="scratchpad-header-actions">
+            {help != null ? (
+              <Button
+                type="button"
+                variant="secondary"
+                className="scratchpad-help-toggle"
+                onClick={() => setHelpOpen((open) => !open)}
+                aria-expanded={showHelp}
+              >
+                <KojoMascot state="idle" />
+                {showHelp ? "Hide Kojo" : "Ask Kojo"}
+              </Button>
+            ) : null}
             <div className="scratchpad-size-buttons" role="group" aria-label="Scratch pad size">
-              <button
-                type="button"
-                className={size === "comfortable" && !customSize ? "is-active" : ""}
-                onClick={() => changeSize("comfortable")}
-                aria-label="Comfortable size"
-                title="Comfortable"
-              >
-                <Minimize2 size={14} />
-              </button>
-              <button
-                type="button"
-                className={size === "large" && !customSize ? "is-active" : ""}
-                onClick={() => changeSize("large")}
-                aria-label="Large size"
-                title="Large"
-              >
-                <Maximize2 size={14} />
-              </button>
-              <button
-                type="button"
-                className={size === "full" && !customSize ? "is-active" : ""}
-                onClick={() => changeSize("full")}
-                aria-label="Full screen"
-                title="Full screen"
-              >
-                <ChevronDownIcon size={14} style={{ transform: "rotate(45deg)" }} />
-              </button>
+              {/* Beside Kojo the pad fills what is left, so sizes would do nothing. */}
+              {showHelp ? null : (
+                <>
+                <button
+                  type="button"
+                  className={size === "comfortable" && !customSize ? "is-active" : ""}
+                  onClick={() => changeSize("comfortable")}
+                  aria-label="Comfortable size"
+                  title="Comfortable"
+                >
+                  <Minimize2 size={14} />
+                </button>
+                <button
+                  type="button"
+                  className={size === "large" && !customSize ? "is-active" : ""}
+                  onClick={() => changeSize("large")}
+                  aria-label="Large size"
+                  title="Large"
+                >
+                  <Maximize2 size={14} />
+                </button>
+                <button
+                  type="button"
+                  className={size === "full" && !customSize ? "is-active" : ""}
+                  onClick={() => changeSize("full")}
+                  aria-label="Full screen"
+                  title="Full screen"
+                >
+                  <ChevronDownIcon size={14} style={{ transform: "rotate(45deg)" }} />
+                </button>
+                </>
+              )}
               <button
                 type="button"
                 className={focus ? "is-active" : ""}
@@ -3360,6 +3395,8 @@ export function ScratchPadBoard({
 // ── Trigger button, shown inline in the question card ───────────────────────
 
 type ScratchPadTriggerProps = {
+  /** Chat shown beside the canvas, behind an "Ask Kojo" toggle. */
+  help?: ReactNode;
   questionText: string;
   data: ScratchPadData;
   onChange: (data: ScratchPadData) => void;
@@ -3367,7 +3404,7 @@ type ScratchPadTriggerProps = {
   onPaperStyleChange: (style: PaperStyle) => void;
 };
 
-export function ScratchPadTrigger({ questionText, data, onChange, paperStyle, onPaperStyleChange }: ScratchPadTriggerProps) {
+export function ScratchPadTrigger({ questionText, data, onChange, paperStyle, onPaperStyleChange, help }: ScratchPadTriggerProps) {
   const [open, setOpen] = useState(false);
   const hasWork = !isScratchPadEmpty(data);
 
@@ -3387,6 +3424,7 @@ export function ScratchPadTrigger({ questionText, data, onChange, paperStyle, on
               paperStyle={paperStyle}
               onPaperStyleChange={onPaperStyleChange}
               onClose={() => setOpen(false)}
+              help={help}
             />,
             document.body,
           )
