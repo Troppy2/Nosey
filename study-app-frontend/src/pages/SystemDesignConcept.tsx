@@ -21,6 +21,7 @@ import type {
   SystemDesignProgressEntry,
   SystemDesignQuizResult,
 } from "../lib/types";
+import { splitLessonBlocks } from "./LearningModuleLesson";
 import { SD_EMPTY_PROGRESS, doneCount, isSubModuleDone, subModulesOf } from "./SystemDesign";
 
 /** Written answers this short are not an attempt at the question. */
@@ -335,7 +336,11 @@ export default function SystemDesignConcept() {
         </header>
 
         <div className="sd-notes">
-          <MarkdownContent content={stripLeadingHeading(concept.notes)} enableCodeCopy />
+          {splitLessonBlocks(stripLeadingHeading(concept.notes)).map((block, index) => (
+            <div key={index} className="lm-lesson-block">
+              <MarkdownContent content={block} enableCodeCopy />
+            </div>
+          ))}
         </div>
 
         <div className="sd-panel-foot">

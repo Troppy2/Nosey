@@ -891,13 +891,9 @@ a.sd-chip.is-done:hover {
   border-top: 1px solid var(--green-light);
 }
 
-/* A measure, not a column width: the panel is wide, the prose is not. */
-.sd-notes > * {
-  max-width: 68ch;
-}
-
+/* Matches a learning module article: full panel width, .lm-lesson-block spacing. */
 .sd-notes {
-  line-height: 1.7;
+  line-height: 1.6;
 }
 
 .sd-audio-controls {
