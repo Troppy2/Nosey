@@ -6,6 +6,7 @@ from datetime import datetime
 from sqlalchemy import (
     Boolean,
     DateTime,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -332,6 +333,47 @@ class LCTestRun(Base):
 
     def __repr__(self) -> str:
         return f"LCTestRun(user_id={self.user_id!r}, slug={self.problem_slug!r}, passed={self.passed!r})"
+
+
+class LCSubmission(Base):
+    """One Submit in the KojoCode editor, kept so the Submissions tab shows its result,
+    code and Kojo's feedback on any device. The newest 10 per (user, problem) are kept.
+    lc_test_runs stays the scorer's table; test_run_id links the row this Submit wrote."""
+
+    __tablename__ = "lc_submissions"
+    __table_args__ = (Index("ix_lc_submissions_user_slug_created", "user_id", "problem_slug", "created_at"),)
+
+    id: Mapped[int] = mapped_column(BIGINT_ID, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        BIGINT_ID, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    problem_slug: Mapped[str] = mapped_column(String(200), nullable=False)
+    test_run_id: Mapped[Optional[int]] = mapped_column(
+        BIGINT_ID, ForeignKey("lc_test_runs.id", ondelete="SET NULL"), nullable=True
+    )
+    passed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # The label the editor shows ("Accepted", "Wrong answer", "Runtime error", ...).
+    verdict: Mapped[str] = mapped_column(String(80), nullable=False)
+    cases_passed: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    cases_total: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    runtime_ms: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    elapsed_ms: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    # The runner result the editor showed (JSON, each case clipped by the client).
+    result: Mapped[str] = mapped_column(Text, nullable=False)
+    # Part C (hidden tests): replays the exact failing case.
+    hidden_seed: Mapped[Optional[int]] = mapped_column(BIGINT_ID, nullable=True)
+    code: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    language: Mapped[str] = mapped_column(String(20), nullable=False, default="python")
+    # Written by /leetcode/grade itself, so it lands even if the page closed mid-grade.
+    feedback: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    user: Mapped[User] = relationship("User", back_populates="lc_submissions")
+
+    def __repr__(self) -> str:
+        return f"LCSubmission(user_id={self.user_id!r}, slug={self.problem_slug!r}, verdict={self.verdict!r})"
 
 
 class LCSolutionArticle(Base, TimestampMixin):

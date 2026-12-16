@@ -25,6 +25,7 @@ if TYPE_CHECKING:
         LCSolutionArticle,
         LCStreakChallenge,
         LCStruggleEvent,
+        LCSubmission,
         LCTestRun,
     )
     from src.models.job_description import UserJobDescription
@@ -164,6 +165,9 @@ class User(Base, TimestampMixin):
     )
     lc_test_runs: Mapped[list[LCTestRun]] = relationship(
         "LCTestRun", back_populates="user", cascade="all, delete-orphan"
+    )
+    lc_submissions: Mapped[list[LCSubmission]] = relationship(
+        "LCSubmission", back_populates="user", cascade="all, delete-orphan"
     )
     lc_solution_articles: Mapped[list[LCSolutionArticle]] = relationship(
         "LCSolutionArticle", back_populates="user", cascade="all, delete-orphan"

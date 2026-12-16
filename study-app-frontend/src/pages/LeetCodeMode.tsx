@@ -16,7 +16,7 @@ import KojoMascot from "../components/KojoMascot";
 import type { ComponentType, CSSProperties } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MarkdownContent } from "../components/MarkdownContent";
-import { EditorRunResult } from "../components/EditorRunResult";
+import { EditorRunResult, resultTitle } from "../components/EditorRunResult";
 import { EditorTestCases } from "../components/EditorTestCases";
 import { EditorDock } from "../components/EditorDock";
 import { EditorDialog } from "../components/EditorDialog";
@@ -29,7 +29,7 @@ import { ProblemTimer } from "../components/ProblemTimer";
 import { countdown, loadTimer, saveTimer, type ProblemTimer as TimerState } from "../lib/problemTimer";
 import { EditorStatusBar, type CursorSource } from "../components/EditorStatusBar";
 import { defineEditorThemes, EDITOR_COLORS, editorThemeFor, type EditorColor } from "../lib/monacoTheme";
-import { addSubmission, setSubmissionFeedback } from "../lib/submissionLog";
+import { addSubmission, setSubmissionFeedback, type SubmissionRecord } from "../lib/submissionLog";
 import { InlineLoading, LoadingNotice, Spinner } from "../components/Loaders";
 import { SkeletonList } from "../components/Skeletons";
 import { ConfirmModal } from "../components/ConfirmModal";
@@ -86,6 +86,7 @@ import {
   fetchLCWeakness,
   fetchLCScores,
   postLCTestRun,
+  createLCSubmission,
   fetchLCPrepBanks,
   createLCPrepBank,
   deleteLCPrepBank,
@@ -2427,7 +2428,7 @@ export default function LeetCodeMode() {
   // The mounted code editor, for the tabbed editor's status bar (cursor position).
   const [cursorSource, setCursorSource] = useState<CursorSource | null>(null);
   // The submit made on this visit, opened in the Submissions tab.
-  const [latestSubmit, setLatestSubmit] = useState<{ slug: string; at: string; ok: boolean } | null>(null);
+  const [latestSubmit, setLatestSubmit] = useState<{ slug: string; at: string; ok: boolean; id?: number } | null>(null);
   // A submit's test cases are running (grading comes after and shows in the result).
   const [submitRunning, setSubmitRunning] = useState(false);
   // When the open problem was opened, for "Time spent" on a submission.
@@ -4563,6 +4564,7 @@ export default function LeetCodeMode() {
       // A submit keeps its own record (result, runtime, time spent, later Kojo's feedback)
       // so the Submissions tab can show it after later runs replace Test result.
       let submittedAt: string | null = null;
+      let submittedRecord: SubmissionRecord | null = null;
       if (!preview) {
         const opened = openedAtRef.current;
         const record = addSubmission(problemAtRun.slug, {
@@ -4571,6 +4573,7 @@ export default function LeetCodeMode() {
           elapsedMs: opened?.slug === problemAtRun.slug ? Date.now() - opened.at : undefined,
         });
         submittedAt = record.at;
+        submittedRecord = record;
         setLatestSubmit({ slug: problemAtRun.slug, at: record.at, ok: result.ok });
       }
       setSubmitRunning(false);
@@ -4591,16 +4594,44 @@ export default function LeetCodeMode() {
         return result;
       }
 
+      // Signed in, the Submit is saved on the server (result, code, and later Kojo's
+      // feedback, which /grade writes onto it), so the Submissions tab shows it on any
+      // device. That call also logs the scorer's run; guests only log the run.
+      let submissionId: number | null = null;
       if (result.cases?.length) {
         const customForGrade = customProblems.find((cp) => cp.slug === problemAtRun.slug);
-        void postLCTestRun(
-          problemAtRun.slug,
-          customForGrade?.topic || problemAtRun.categoryId,
-          problemAtRun.difficulty,
-          result.ok,
-          resolveProblemSubtopic(problemAtRun.slug),
-          interviewRealism,
-        ).then(() => setHistoryRevision(v => v + 1));
+        const topic = customForGrade?.topic || problemAtRun.categoryId;
+        const subtopic = resolveProblemSubtopic(problemAtRun.slug);
+        const logRun = () =>
+          postLCTestRun(problemAtRun.slug, topic, problemAtRun.difficulty, result.ok, subtopic, interviewRealism);
+        if (!isGuestSession() && submittedRecord) {
+          const saved = submittedRecord;
+          try {
+            const created = await createLCSubmission({
+              problem_slug: problemAtRun.slug,
+              topic,
+              subtopic: subtopic ?? null,
+              difficulty: problemAtRun.difficulty,
+              passed: result.ok,
+              grade_skipped: interviewRealism,
+              verdict: resultTitle(shown, "submit").slice(0, 80),
+              cases_passed: result.cases.filter((item) => item.passed).length,
+              cases_total: result.cases.length,
+              runtime_ms: result.runtime_ms ?? null,
+              elapsed_ms: saved.elapsedMs ?? null,
+              result: saved.result,
+              code: codeToRun.slice(0, 20000),
+            });
+            submissionId = created.id;
+            setLatestSubmit((prev) => (prev && prev.at === saved.at ? { ...prev, id: created.id } : prev));
+          } catch {
+            // Not saved: the scorer still needs its run, and the feedback shows for this visit only.
+            await logRun();
+          }
+          setHistoryRevision((v) => v + 1);
+        } else {
+          void logRun().then(() => setHistoryRevision((v) => v + 1));
+        }
       }
 
       // Interview realism: a real interviewer never tells you the bug or the fix, so Kojo
@@ -4628,6 +4659,7 @@ export default function LeetCodeMode() {
             generationProvider,
             customForGrade?.description || undefined,
             resolveProblemSubtopic(problemAtRun.slug),
+            submissionId,
           );
           setGradeFeedback(grade.feedback);
           saveGradeFeedback(problemAtRun.slug, grade.feedback);
@@ -9073,6 +9105,7 @@ export default function LeetCodeMode() {
               slug={currentProblem.slug}
               revision={historyRevision}
               latestAt={latestSubmit?.slug === currentProblem.slug ? latestSubmit.at : null}
+              latestId={latestSubmit?.slug === currentProblem.slug ? latestSubmit.id ?? null : null}
               running={submitRunning}
               grading={gradeLoading}
               gradeError={gradeError}
