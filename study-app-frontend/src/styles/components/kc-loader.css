@@ -1,0 +1,95 @@
+.kc-loader {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-5) var(--space-3);
+  text-align: center;
+  color: var(--ink);
+  font-size: var(--text-sm);
+}
+.kc-loader > span:not(.kc-glyph) { color: var(--muted); }
+.kc-loader .kc-glyph { font-size: 48px; color: var(--green-dark); }
+
+/* Sized in em so one drawing serves both the button and the panel. */
+.kc-glyph {
+  display: inline-flex;
+  flex: none;
+  width: 1em;
+  height: 1em;
+  font-size: 16px;
+}
+
+/* Tests: four cases passing one after another. */
+.kc-glyph--tests { flex-wrap: wrap; align-content: space-between; justify-content: space-between; }
+.kc-glyph--tests i {
+  width: 0.44em;
+  height: 0.44em;
+  border-radius: 0.1em;
+  background: currentColor;
+  animation: kc-pass 1.2s ease-in-out infinite;
+}
+.kc-glyph--tests i:nth-child(2) { animation-delay: 0.15s; }
+.kc-glyph--tests i:nth-child(4) { animation-delay: 0.3s; }
+.kc-glyph--tests i:nth-child(3) { animation-delay: 0.45s; }
+
+/* Write and review: four lines of code. */
+.kc-glyph--write,
+.kc-glyph--review { flex-direction: column; justify-content: space-between; padding: 0.08em 0; }
+.kc-glyph--write i,
+.kc-glyph--review i {
+  height: 0.13em;
+  border-radius: 1em;
+  background: currentColor;
+  transform-origin: left;
+}
+.kc-glyph--write i:nth-child(1), .kc-glyph--review i:nth-child(1) { width: 70%; }
+.kc-glyph--write i:nth-child(2), .kc-glyph--review i:nth-child(2) { width: 80%; margin-left: 20%; }
+.kc-glyph--write i:nth-child(3), .kc-glyph--review i:nth-child(3) { width: 55%; margin-left: 20%; }
+.kc-glyph--write i:nth-child(4), .kc-glyph--review i:nth-child(4) { width: 40%; }
+
+/* Write: lines get typed out in order. */
+.kc-glyph--write i { animation: kc-type 2s steps(8) infinite both; }
+.kc-glyph--write i:nth-child(2) { animation-delay: 0.25s; }
+.kc-glyph--write i:nth-child(3) { animation-delay: 0.5s; }
+.kc-glyph--write i:nth-child(4) { animation-delay: 0.75s; }
+
+/* Review: the reading position moves down the code. */
+.kc-glyph--review i { animation: kc-read 1.6s ease-in-out infinite; }
+.kc-glyph--review i:nth-child(2) { animation-delay: 0.4s; }
+.kc-glyph--review i:nth-child(3) { animation-delay: 0.8s; }
+.kc-glyph--review i:nth-child(4) { animation-delay: 1.2s; }
+
+/* Curve: a growth curve being plotted. */
+.kc-glyph svg {
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.kc-curve { stroke-dasharray: 1; animation: kc-plot 1.6s ease-in-out infinite; }
+
+@keyframes kc-pass {
+  0%, 100% { opacity: 0.2; transform: scale(0.8); }
+  40% { opacity: 1; transform: scale(1); }
+}
+@keyframes kc-type {
+  0% { transform: scaleX(0); }
+  35%, 85% { transform: scaleX(1); opacity: 1; }
+  100% { transform: scaleX(1); opacity: 0; }
+}
+@keyframes kc-read {
+  0%, 50%, 100% { opacity: 0.25; }
+  20% { opacity: 1; }
+}
+@keyframes kc-plot {
+  0% { stroke-dashoffset: 1; }
+  70%, 100% { stroke-dashoffset: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kc-glyph i,
+  .kc-curve { animation: none; }
+}

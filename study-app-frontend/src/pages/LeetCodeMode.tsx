@@ -30,7 +30,7 @@ import { countdown, loadTimer, saveTimer, type ProblemTimer as TimerState } from
 import { EditorStatusBar, type CursorSource } from "../components/EditorStatusBar";
 import { defineEditorThemes, EDITOR_COLORS, editorThemeFor, type EditorColor } from "../lib/monacoTheme";
 import { addSubmission, setSubmissionFeedback, type SubmissionRecord } from "../lib/submissionLog";
-import { InlineLoading, LoadingNotice, Spinner } from "../components/Loaders";
+import { KcGlyph, KcLoader } from "../components/KcLoader";
 import { SkeletonList } from "../components/Skeletons";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { Button } from "../components/Button";
@@ -1812,7 +1812,7 @@ function StreakRescueCard({
             back up at <strong>{restored} days</strong>.
           </p>
           <button type="button" className="lc-rescue-action" onClick={onBuild} disabled={loading}>
-            {loading ? <Loader2 size={16} className="spin" /> : <Flame size={16} />}
+            {loading ? <KcGlyph kind="write" /> : <Flame size={16} />}
             {loading ? "Building your rescue problem..." : "Save my streak"}
           </button>
         </>
@@ -1940,7 +1940,7 @@ function DailyPracticeCard({
               onClick={onGenerate}
               disabled={dailyLoading}
             >
-              {dailyLoading ? <Loader2 size={15} className="spin" /> : <SparklesIcon size={15} />}
+              {dailyLoading ? <KcGlyph kind="write" /> : <SparklesIcon size={15} />}
               {dailyLoading ? "Generating today's problem..." : "Generate today's question"}
             </button>
           )}
@@ -5800,7 +5800,7 @@ export default function LeetCodeMode() {
             />
             {aiError ? <div className="kojo-error"><AlertIcon size={14} /><span>{aiError}</span></div> : null}
             <button type="button" className="button lc-custom-ai-btn" onClick={() => void runCustomAiGenerate()} disabled={aiLoading}>
-              {aiLoading ? <Loader2 size={15} className="spin" /> : <SparklesIcon size={15} />}
+              {aiLoading ? <KcGlyph kind="write" /> : <SparklesIcon size={15} />}
               {aiLoading ? "Generating…" : "Generate with AI"}
             </button>
           </div>
@@ -6564,7 +6564,7 @@ export default function LeetCodeMode() {
                   onClick={() => void startKojoPracticeSession()}
                   disabled={practiceTopics.size === 0 || practiceKojoLoading}
                 >
-                  <SparklesIcon size={16} />
+                  {practiceKojoLoading ? <KcGlyph kind="write" /> : <SparklesIcon size={16} />}
                   {practiceKojoLoading ? `Creating ${practiceKojoProgress ?? ""}...` : "Create with Kojo"}
                 </button>
               </div>
@@ -6937,7 +6937,7 @@ export default function LeetCodeMode() {
                           onClick={() => void handleCreateWithKojoForBank(selectedBank.id as number)}
                           disabled={bankAddTopics.size === 0 || bankKojoLoading}
                         >
-                          <SparklesIcon size={16} />
+                          {bankKojoLoading ? <KcGlyph kind="write" /> : <SparklesIcon size={16} />}
                           {bankKojoLoading ? `Creating ${bankKojoProgress ?? ""}...` : "Create with Kojo"}
                         </button>
                       </div>
@@ -7720,7 +7720,7 @@ export default function LeetCodeMode() {
               disabled={!runnable || runnerLoading || trailBusy}
               aria-label="Run code"
             >
-              {runnerLoading ? <Loader2 size={16} className="spin" /> : <Play size={16} />}
+              {runnerLoading ? <KcGlyph kind="tests" /> : <Play size={16} />}
               <span className="lc-tb-label">Run code</span>
             </button>
             {trail ? (
@@ -8014,10 +8014,10 @@ export default function LeetCodeMode() {
             ) : null}
 
             {gradeLoading ? (
-              <LoadingNotice
-                compact
+              <KcLoader
+                kind="review"
                 title="Kojo is grading your submission"
-                estimate="Reading your solution and checking the approach. About 15 seconds."
+                note="Reading your solution and checking the approach. About 15 seconds."
                 slowNote="Still reading. A long solution takes Kojo longer to work through."
                 slowAfterMs={18000}
               />
@@ -8275,7 +8275,7 @@ export default function LeetCodeMode() {
                   >
                     {complexityLoading ? (
                       <>
-                        <Loader2 size={15} className="lc-complexity-spin" /> Kojo is checking
+                        <KcGlyph kind="curve" /> Kojo is checking
                       </>
                     ) : complexityResult ? (
                       "Re-check"
@@ -8667,7 +8667,7 @@ export default function LeetCodeMode() {
                 disabled={!runnable || runnerLoading}
                 aria-keyshortcuts="Control+'"
                 title={`Run the test cases (${mod}+')`}
-                icon={runnerLoading && runKind === "run" ? <Spinner size="sm" label="Running" /> : <PlayIcon size={15} />}
+                icon={runnerLoading && runKind === "run" ? <KcGlyph kind="tests" /> : <PlayIcon size={15} />}
                 onClick={run}
               >
                 Run
@@ -8677,7 +8677,7 @@ export default function LeetCodeMode() {
                 disabled={!runnable || runnerLoading || trailBusy}
                 aria-keyshortcuts="Control+Enter"
                 title={`Submit for Kojo's feedback (${mod}+Enter)`}
-                icon={runnerLoading && runKind === "submit" ? <Spinner size="sm" label="Submitting" /> : <UploadIcon size={15} />}
+                icon={runnerLoading && runKind === "submit" ? <KcGlyph kind="tests" /> : <UploadIcon size={15} />}
                 onClick={() => void submit()}
               >
                 Submit
@@ -8882,7 +8882,7 @@ export default function LeetCodeMode() {
           "Test result": (
             <div aria-live="polite">
               {runnerLoading && !runnerResult ? (
-                <InlineLoading label="Running tests" />
+                <KcLoader kind="tests" title={runKind === "submit" ? "Submitting" : "Running tests"} />
               ) : !runnerResult ? (
                 <EmptyState icon={<CodeIcon size={22} />} title="Ready when you are" body="Run your code to check the test cases. Submit when you are ready for feedback." />
               ) : null}{" "}
@@ -8939,7 +8939,7 @@ export default function LeetCodeMode() {
               >
                 {complexityLoading ? (
                   <>
-                    <Loader2 size={15} className="lc-complexity-spin" /> Kojo is checking
+                    <KcGlyph kind="curve" /> Kojo is checking
                   </>
                 ) : complexityResult ? (
                   "Re-check"
@@ -9049,7 +9049,7 @@ export default function LeetCodeMode() {
               <div className="lc-editor-surface">
                 <Editor
                   height="100%"
-                  loading={<InlineLoading label="Opening code editor" />}
+                  loading={<KcLoader kind="write" title="Opening code editor" />}
                   defaultLanguage="python"
                   // Each (problem, tab) gets its own Monaco model via `path`, seeded with
                   // `defaultValue`, so every file tab keeps its own undo history and the caret
