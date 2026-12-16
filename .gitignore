@@ -71,4 +71,7 @@ scripts/
 AGENTS.md
 
 # Local design previews, screenshots and benchmark output (never deployed)
+study-app-backend/benchmarks/local/
+# Kanmuru agent runner config and run archives (local tool)
+.kanmuru/
 design-previews/
