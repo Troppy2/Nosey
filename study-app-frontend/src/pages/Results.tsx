@@ -784,6 +784,12 @@ function ReviewItem({
   const drawnOnly = isReadFromDrawing(answer.user_answer, transcript);
   const trimmed = drawnOnly && answer.user_answer.trim() !== transcript;
   const sections = answer.feedback_sections ?? null;
+  const guest = isGuestSession();
+  // An open remake hides the key and keeps only the "what to fix" hint. Some
+  // grades have no hint (keyword fallback, older reply shapes), which left the
+  // card with no feedback at all: say where the feedback is instead.
+  const keyHidden = Boolean(answer.remake_available) && !answer.remake_status;
+  const nothingShown = keyHidden && !sections?.what_to_fix?.trim() && !answer.feedback?.trim();
   // A math answer that is right with a note was flagged by the grader for a
   // flaw in the work, not for a doubtful answer key: the note explains it.
   const keyDoubt = answer.flagged_uncertain && !(sections && answer.is_math && gradeState(answer, sections) === "check");
@@ -859,7 +865,16 @@ function ReviewItem({
               </ClampedBox>
             </div>
           ) : null}
-          {sections ? (
+          {nothingShown ? (
+            <div className="math-explanation">
+              <span>Feedback</span>
+              <p className="rm-feedback-hidden">
+                {guest
+                  ? "Kojo's feedback and the answer open when you show the answer."
+                  : "Kojo's feedback and the answer open after your remake, or when you show the answer."}
+              </p>
+            </div>
+          ) : sections ? (
             <GradeFeedback answer={answer} sections={sections} />
           ) : (
             <div className="math-explanation">
@@ -867,7 +882,7 @@ function ReviewItem({
               <MarkdownContent content={answer.feedback ?? "No feedback returned for this answer."} />
             </div>
           )}
-          {!isGuestSession() ? <RemakePanel answer={answer} attemptId={attemptId} onUpdated={onRemade} /> : null}
+          <RemakePanel answer={answer} attemptId={attemptId} onUpdated={onRemade} revealOnly={guest} />
           {reasoning && !sections ? (
             <div className="answer-reasoning">
               <button

@@ -284,3 +284,9 @@
   font-size: var(--text-sm);
   font-weight: 600;
 }
+
+/* Results: a wrong answer whose key is hidden by an open remake and that has no
+   "what to fix" hint. Says where the feedback is instead of showing nothing. */
+.review-detail p.rm-feedback-hidden {
+  color: var(--muted);
+}

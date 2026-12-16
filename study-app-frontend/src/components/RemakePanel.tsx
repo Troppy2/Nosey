@@ -20,6 +20,8 @@ type Props = {
   answer: AnswerResult;
   attemptId: number;
   onUpdated: (response: RemakeResponse) => void;
+  /** Guests cannot remake, but still need "Show answer" to see Kojo's feedback. */
+  revealOnly?: boolean;
 };
 
 function isObjective(answer: AnswerResult): boolean {
@@ -119,7 +121,7 @@ const REMAKE_STAGES: ProgressStage[] = [
 /** Quiz remakes on Results (spec-quiz-remakes.md, layout B): one remake per
  * wrong answer for half credit, "Show answer" to give it up, and one appeal
  * after a remake that got no credit. */
-export function RemakePanel({ answer, attemptId, onUpdated }: Props) {
+export function RemakePanel({ answer, attemptId, onUpdated, revealOnly = false }: Props) {
   const objective = isObjective(answer);
   const canDraw = Boolean(answer.work_transcript) && !objective;
   const [open, setOpen] = useState(false);
@@ -284,6 +286,19 @@ export function RemakePanel({ answer, attemptId, onUpdated }: Props) {
   }
 
   if (!answer.remake_available) return null;
+
+  // Nothing to give up without a remake, so no confirm.
+  if (revealOnly) {
+    return (
+      <section className="rm rm--offer" aria-label="Answer">
+        <div className="rm-actions">
+          <Button variant="secondary" onClick={() => void reveal()} disabled={busy !== null}>
+            {busy === "reveal" ? "Showing" : "Show answer"}
+          </Button>
+        </div>
+      </section>
+    );
+  }
 
   // ── Open remake ────────────────────────────────────────────────────────
   if (!open) {
