@@ -567,3 +567,49 @@ async def test_drafts_and_results_are_readable(client, seeded, db_session_maker)
     answer = result["answers"][0]
     assert answer["user_answer"] == "water moves" and answer["feedback"] == "Mention the membrane."
     assert "work_strokes" not in answer
+
+
+@pytest.mark.parametrize(
+    "requested,allowed",
+    [
+        ("http://127.0.0.1:55335/callback", True),
+        ("http://127.0.0.1:61000/callback", True),
+        ("http://127.0.0.1/callback", True),
+        ("http://localhost:61000/callback", False),
+        ("https://127.0.0.1:61000/callback", False),
+        ("http://127.0.0.1:61000/other", False),
+        ("http://127.0.0.1:61000/callback?next=1", False),
+        ("http://127.0.0.1:61000/callback#x", False),
+        ("http://127.0.0.1:80.evil.example/callback", False),
+        ("http://127.0.0.1:1@evil.example/callback", False),
+        ("http://evil.example\\@127.0.0.1:61000/callback", False),
+        ("http://127.0.0.1.evil.example:61000/callback", False),
+    ],
+)
+async def test_loopback_redirect_may_change_port_only(requested: str, allowed: bool) -> None:
+    from src.services.mcp_oauth_service import redirect_matches
+
+    assert redirect_matches("http://127.0.0.1:55335/callback", requested) is allowed
+
+
+async def test_other_redirects_still_match_exactly() -> None:
+    from src.services.mcp_oauth_service import redirect_matches
+
+    assert not redirect_matches("https://claude.ai/cb", "https://claude.ai:8443/cb")
+    assert redirect_matches("http://[::1]:5000/cb", "http://[::1]:6000/cb")
+
+
+async def test_app_reconnects_on_a_new_loopback_port(client) -> None:
+    reg = (await client.post("/oauth/register", json={"redirect_uris": ["http://127.0.0.1:55335/callback"]})).json()
+    res = await client.get(
+        "/oauth/authorize",
+        params={
+            "response_type": "code",
+            "client_id": reg["client_id"],
+            "redirect_uri": "http://127.0.0.1:61000/callback",
+            "code_challenge": _pkce()[1],
+            "code_challenge_method": "S256",
+        },
+        follow_redirects=False,
+    )
+    assert res.status_code in (302, 303, 307)
