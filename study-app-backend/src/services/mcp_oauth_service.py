@@ -116,6 +116,32 @@ def validate_redirect_uri(uri: str) -> None:
     raise OAuthError("invalid_redirect_uri", f"Redirect URI scheme '{scheme}' is not allowed.")
 
 
+def redirect_matches(registered: str, requested: str) -> bool:
+    """Exact, except that an http loopback redirect may use any port.
+
+    RFC 8252 section 7.3: an app on the user's own computer (OpenCode, Claude
+    Code) listens on whatever port is free that day but keeps the client_id it
+    registered. Scheme, host, path and query must still be identical.
+    """
+    if requested == registered:
+        return True
+    old = urlsplit(registered)
+    if old.scheme != "http" or old.hostname not in _LOOPBACK_HOSTS:
+        return False
+    try:
+        validate_redirect_uri(requested)
+    except OAuthError:
+        return False
+    new = urlsplit(requested)
+    host = f"[{old.hostname}]" if ":" in old.hostname else old.hostname
+    return (
+        new.scheme == "http"
+        # Nothing but the host and a numeric port: no userinfo, no look-alike suffix.
+        and re.fullmatch(re.escape(host) + r"(:[0-9]{1,5})?", new.netloc) is not None
+        and (new.path, new.query) == (old.path, old.query)
+    )
+
+
 def redirect_with(redirect_uri: str, params: dict[str, Optional[str]]) -> str:
     query = urlencode({k: v for k, v in params.items() if v is not None})
     separator = "&" if "?" in redirect_uri else "?"
@@ -187,7 +213,7 @@ class McpOAuthService:
         client = await self.get_client(session, client_id)
         if client is None:
             raise OAuthError("invalid_client", "Unknown client_id. Register the app again.")
-        if not redirect_uri or redirect_uri not in json.loads(client.redirect_uris):
+        if not redirect_uri or not any(redirect_matches(uri, redirect_uri) for uri in json.loads(client.redirect_uris)):
             raise OAuthError("invalid_request", "redirect_uri does not match a registered redirect URI.")
         return client
 
