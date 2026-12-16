@@ -1,5 +1,6 @@
 export const tabs = [
   "Description",
+  "Similar",
   "Solutions",
   "Kojo",
   "Notes",
@@ -39,7 +40,7 @@ export function initialLayout(): Layout {
       id: "columns",
       axis: "row",
       ratio: 0.42,
-      a: panel("left", tabs.slice(0, 5)),
+      a: panel("left", tabs.slice(0, 6)),
       b: {
         kind: "split",
         id: "rows",
@@ -257,9 +258,18 @@ export function reduceLayout(state: Layout, action: Action): Layout {
   });
   return root ? { root, max } : state;
 }
+/** A tab added after a layout was saved joins the pane holding its neighbour, so old
+ * layouts keep their pane sizes instead of failing validation and resetting. */
+function addMissingTab(root: Node, tab: Tab, after: Tab) {
+  const all = panels(root);
+  if (all.some((p) => Array.isArray(p.tabs) && p.tabs.includes(tab))) return;
+  const home = all.find((p) => Array.isArray(p.tabs) && p.tabs.includes(after));
+  if (home) home.tabs.splice(home.tabs.indexOf(after) + 1, 0, tab);
+}
 export function readLayout(raw: string | null): Layout {
   try {
     const layout = JSON.parse(raw ?? "null") as Layout;
+    if (layout?.root) addMissingTab(layout.root, "Similar", "Description");
     const ids = new Set<string>();
     const seen = new Set<Tab>();
     function valid(n: Node): boolean {

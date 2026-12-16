@@ -1,13 +1,13 @@
 import { createPortal } from "react-dom";
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from "react";
 import { CodingLock } from "./Tab";
-import { DescriptionIcon, SolutionsIcon, ChatIcon, NotebookIcon, HistoryIcon, CodeIcon, TestcaseIcon, TerminalIcon, ComplexityIcon, ChevronDownIcon } from "../icons";
+import { DescriptionIcon, SolutionsIcon, ChatIcon, NotebookIcon, HistoryIcon, CodeIcon, TestcaseIcon, TerminalIcon, ComplexityIcon, ChevronDownIcon, ProblemListIcon } from "../icons";
 import { scopeKey } from "../lib/api";
 import { useMobileShell } from "../lib/useMobileShell";
 import { initialLayout, isFolded, panels, readFixedLayout, reduceLayout, tabs, type Action, type Tab, type Panel, type Node } from "../lib/editorLayout";
 import "../styles/components/editor-dock.css";
-const icons = { Description: DescriptionIcon, Solutions: SolutionsIcon, Kojo: ChatIcon, Notes: NotebookIcon, Submissions: HistoryIcon, Code: CodeIcon, Testcase: TestcaseIcon, "Test result": TerminalIcon, Complexity: ComplexityIcon };
-const phoneTabs: Tab[] = ["Description", "Code", "Testcase", "Test result", "Solutions", "Kojo", "Notes", "Submissions", "Complexity"];
+const icons = { Description: DescriptionIcon, Similar: ProblemListIcon, Solutions: SolutionsIcon, Kojo: ChatIcon, Notes: NotebookIcon, Submissions: HistoryIcon, Code: CodeIcon, Testcase: TestcaseIcon, "Test result": TerminalIcon, Complexity: ComplexityIcon };
+const phoneTabs: Tab[] = ["Description", "Similar", "Code", "Testcase", "Test result", "Solutions", "Kojo", "Notes", "Submissions", "Complexity"];
 function panelName(panel: Panel) { return panel.tabs[0] + " panel"; }
 const tabName = (tab: Tab) => (tab === "Testcase" ? "Test cases" : tab);
 /** More shows the selected tab's name when it is hidden, so reserve room for the longest. */

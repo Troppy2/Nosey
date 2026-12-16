@@ -1,0 +1,62 @@
+/* KojoCode "Similar" dock tab (components/SimilarProblems.tsx). */
+.lc-similar {
+  padding: var(--space-4);
+}
+
+.lc-similar-skill {
+  margin: 0 0 var(--space-3);
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.lc-similar-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--border);
+}
+
+.lc-similar-list li {
+  border-bottom: 1px solid var(--border);
+}
+
+.lc-similar-row {
+  display: grid;
+  grid-template-columns: 6.5rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 48px;
+  padding: var(--space-2) var(--space-2);
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--transition-fast);
+}
+
+.lc-similar-row:hover,
+.lc-similar-row:focus-visible {
+  background: var(--green-lightest);
+}
+
+.lc-similar-label {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.lc-similar-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 480px) {
+  .lc-similar-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .lc-similar-label {
+    grid-column: 1 / -1;
+  }
+}

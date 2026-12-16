@@ -23,6 +23,7 @@ import { EditorDialog } from "../components/EditorDialog";
 import { editorRunError, errorMessage } from "../lib/editorFeedback";
 import { EmptyState } from "../components/EmptyState";
 import { EditorNotes, EditorSolutions } from "../components/EditorStudyTabs";
+import { SimilarProblems } from "../components/SimilarProblems";
 import { EditorSubmissions } from "../components/EditorSubmissions";
 import { ProblemTimer } from "../components/ProblemTimer";
 import { countdown, loadTimer, saveTimer, type ProblemTimer as TimerState } from "../lib/problemTimer";
@@ -8514,6 +8515,15 @@ export default function LeetCodeMode() {
           // A fight round never shows an answer: Solutions and Kojo wait for the fight.
           // Before a Run (and in the streak challenge) the tab opens for the lesson notes;
           // only the approaches stay locked (solutionLock below).
+          Similar: trail?.kind === "fight"
+            ? "Similar problems open after the fight."
+            : assistsLocked
+            ? drillLock
+            : isStreakChallengeProblem
+              ? "Similar problems open after the streak challenge."
+              : interviewRealism
+                ? "Turn off interview realism to see similar problems."
+                : undefined,
           Solutions: trail?.kind === "fight"
             ? "Solutions open after the fight."
             : assistsLocked
@@ -9067,6 +9077,14 @@ export default function LeetCodeMode() {
               grading={gradeLoading}
               gradeError={gradeError}
               extras={submissionExtras}
+            />
+          ),
+          Similar: (
+            <SimilarProblems
+              slug={currentProblem.slug}
+              solved={progress}
+              hasAttempted={hasAttempted}
+              onOpen={openProblem}
             />
           ),
           Solutions: (

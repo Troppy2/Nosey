@@ -116,4 +116,14 @@ describe("editor layout", () => {
     const all = JSON.parse(JSON.stringify(both).replace(/"collapsed":false/g, '"collapsed":true'));
     expect(panels(readFixedLayout(JSON.stringify(all)).root).map((p) => p.collapsed)).toEqual([true, false, false]);
   });
+  it("keeps the split sizes of a layout saved before the Similar tab existed", () => {
+    const old = reduceLayout(initialLayout(), {type:"resize",id:"columns",ratio:0.33});
+    const raw = JSON.stringify(old).replace('"Similar",', "");
+    expect(raw).not.toContain("Similar");
+    const read = readLayout(raw);
+    expect(read.root.kind === "split" && read.root.ratio).toBe(0.33);
+    expect(panels(read.root)[0].tabs.slice(0, 2)).toEqual(["Description", "Similar"]);
+    const fixed = readFixedLayout(raw);
+    expect(fixed.root.kind === "split" && fixed.root.ratio).toBe(0.33);
+  });
 });

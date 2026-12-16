@@ -38,7 +38,7 @@ it("reorders tabs inside their pane with Alt and arrow keys", () => {
   render(<EditorDock toolbar={() => null} contents={contents} locks={{}} />);
   fireEvent.keyDown(screen.getByRole("tab", {name:"Notes"}), {key:"ArrowLeft",altKey:true});
   const left=screen.getByRole("tablist",{name:"Description panel tabs"});
-  expect(Array.from(left.querySelectorAll('[role="tab"]')).map((tab) => tab.textContent)).toEqual(["Description","Solutions","Notes","Kojo","Submissions"]);
+  expect(Array.from(left.querySelectorAll('[role="tab"]')).map((tab) => tab.textContent)).toEqual(["Description","Similar","Solutions","Notes","Kojo","Submissions"]);
 });
 
 it("keeps answer tabs in place and presents the unlock reason instead of their contents", () => {
