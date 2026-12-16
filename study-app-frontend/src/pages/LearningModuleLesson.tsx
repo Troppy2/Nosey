@@ -258,7 +258,7 @@ type SpeechState = "idle" | "playing" | "paused";
 
 // m:ss for the player readout. Rounds down so the clock never shows a total
 // the narration has not reached yet.
-function formatClock(seconds: number): string {
+export function formatClock(seconds: number): string {
   const safe = Number.isFinite(seconds) && seconds > 0 ? Math.floor(seconds) : 0;
   return `${Math.floor(safe / 60)}:${String(safe % 60).padStart(2, "0")}`;
 }
@@ -296,7 +296,7 @@ function maxRateFor(voice: SpeechSynthesisVoice | null): number {
 }
 const RATE_STEP = 0.05;
 // Trailing zeros dropped, so 1.7 reads "1.7x" and 1 reads "1x".
-function formatRate(rate: number): string {
+export function formatRate(rate: number): string {
   return `${Number(rate.toFixed(2))}x`;
 }
 

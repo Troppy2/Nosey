@@ -378,11 +378,10 @@ describe("SystemDesignConcept layout", () => {
     expect(headings).toHaveLength(1);
   });
 
-  it("hides the read-aloud transport until something is playing", async () => {
+  it("shows the docked player with a seek bar for the notes", async () => {
     renderConcept();
-    await screen.findByRole("button", { name: /read aloud/i });
-    expect(screen.queryByRole("button", { name: /^forward$/i })).toBeNull();
-    expect(screen.queryByRole("button", { name: /^stop$/i })).toBeNull();
+    await screen.findByRole("button", { name: /play narration/i });
+    expect(screen.getByRole("slider", { name: /seek position/i })).toBeTruthy();
   });
 
   it("swaps Mark as read for a done flag and an undo", async () => {

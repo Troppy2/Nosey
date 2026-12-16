@@ -1,14 +1,13 @@
-import { Pause, Play, Square } from "lucide-react";
 import { ArrowLeftIcon, CheckIcon } from "../icons";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
 
 import { Button } from "../components/Button";
 import { MarkdownContent } from "../components/MarkdownContent";
+import { NotesPlayer } from "../components/NotesPlayer";
 import { SdDesignPanel } from "../components/SdDesignPanel";
 import { SdFlagModal } from "../components/SdFlagModal";
-import { markdownToSpeech, speechCapability, splitForSpeech } from "../components/episodeSpeech";
-import { cancelNarration, NARRATION_VOICE, prefetchNarration, speakNarration } from "../lib/narration";
+import { speechCapability } from "../components/episodeSpeech";
 import { useConcept } from "../data/systemDesign/useConcept";
 import {
   getSystemDesignProgress,
@@ -34,91 +33,6 @@ const MIN_FRQ_CHARS = 40;
  */
 export function stripLeadingHeading(markdown: string): string {
   return markdown.replace(/^\s*#\s+[^\n]*\n+/, "");
-}
-
-/** Play/pause/stop over the narration voice, one chunk at a time. */
-function useReadAloud(markdown: string) {
-  const capability = useMemo(() => speechCapability(), []);
-  const chunks = useMemo(() => splitForSpeech(markdownToSpeech(markdown)), [markdown]);
-  const [speaking, setSpeaking] = useState(false);
-  const [paused, setPaused] = useState(false);
-  const indexRef = useRef(0);
-  const chunksRef = useRef(chunks);
-  chunksRef.current = chunks;
-  // Each play bumps this so a clip that ends after a stop or skip does nothing.
-  const sessionRef = useRef(0);
-
-  const stop = useCallback(() => {
-    sessionRef.current += 1;
-    cancelNarration();
-    indexRef.current = 0;
-    setSpeaking(false);
-    setPaused(false);
-  }, []);
-
-  useEffect(() => stop, [stop]);
-
-  const speakFrom = useCallback((start: number) => {
-    sessionRef.current += 1;
-    const session = sessionRef.current;
-    indexRef.current = start;
-    setSpeaking(true);
-    setPaused(false);
-    const next = () => {
-      if (sessionRef.current !== session) return;
-      const text = chunksRef.current[indexRef.current];
-      if (text === undefined) {
-        // Deliberately does NOT mark the notes read. Completion is the
-        // learner's explicit claim, never something audio playback asserts.
-        setSpeaking(false);
-        setPaused(false);
-        indexRef.current = 0;
-        return;
-      }
-      prefetchNarration(chunksRef.current[indexRef.current + 1], NARRATION_VOICE);
-      speakNarration({
-        text,
-        voice: NARRATION_VOICE,
-        rate: 1,
-        onEnd: () => {
-          indexRef.current += 1;
-          next();
-        },
-        onError: () => {
-          if (sessionRef.current === session) {
-            setSpeaking(false);
-            setPaused(false);
-          }
-        },
-      });
-    };
-    next();
-  }, []);
-
-  // Pause stops the clip; resume replays the current chunk.
-  const toggle = useCallback(() => {
-    if (!speaking) {
-      speakFrom(0);
-      return;
-    }
-    if (paused) {
-      speakFrom(indexRef.current);
-    } else {
-      sessionRef.current += 1;
-      cancelNarration();
-      setPaused(true);
-    }
-  }, [paused, speakFrom, speaking]);
-
-  const skip = useCallback(
-    (delta: number) => {
-      const next = Math.min(Math.max(indexRef.current + delta, 0), Math.max(chunks.length - 1, 0));
-      speakFrom(next);
-    },
-    [chunks.length, speakFrom],
-  );
-
-  return { capability, chunks, speaking, paused, toggle, stop, skip };
 }
 
 export default function SystemDesignConcept() {
@@ -154,7 +68,7 @@ export default function SystemDesignConcept() {
     void refreshProgress();
   }, [betaMode, concept, refreshProgress]);
 
-  const readAloud = useReadAloud(concept?.notes ?? "");
+  const speech = useMemo(() => speechCapability(), []);
 
   const mark = useCallback(
     async (subModule: SystemDesignClientSubModule, done: boolean) => {
@@ -248,7 +162,7 @@ export default function SystemDesignConcept() {
   const complete = doneCount(entry, subModules) === subModules.length;
 
   return (
-    <div className="page page-narrow sd-page">
+    <div className={`page page-narrow sd-page${speech.usable ? " lm-lesson-page is-docked" : ""}`}>
       <header className="page-header mode-header">
         <Link
           className="flash-back-btn"
@@ -305,33 +219,8 @@ export default function SystemDesignConcept() {
       <section className="sd-panel" id="sd-panel-notes">
         <header className="sd-panel-head">
           <h2>Notes</h2>
-          {readAloud.capability.usable ? (
-            <div className="sd-audio-controls">
-              <button type="button" className="sd-audio-btn" onClick={readAloud.toggle}>
-                {readAloud.speaking && !readAloud.paused ? <Pause size={14} /> : <Play size={14} />}
-                {readAloud.speaking && !readAloud.paused ? "Pause" : "Read aloud"}
-              </button>
-              {/* Transport appears only once there is something to move through,
-                  rather than three greyed-out buttons sitting there at rest. */}
-              {readAloud.speaking ? (
-                <>
-                  <button type="button" className="sd-audio-btn" onClick={() => readAloud.skip(-1)}>
-                    Back
-                  </button>
-                  <button type="button" className="sd-audio-btn" onClick={() => readAloud.skip(1)}>
-                    Forward
-                  </button>
-                  <button type="button" className="sd-audio-btn" onClick={readAloud.stop}>
-                    <Square size={14} />
-                    Stop
-                  </button>
-                </>
-              ) : null}
-            </div>
-          ) : (
-            <span className="small muted">
-              {readAloud.capability.reason ?? "Read-aloud is unavailable in this browser."}
-            </span>
+          {speech.usable ? null : (
+            <span className="small muted">{speech.reason ?? "Read-aloud is unavailable in this browser."}</span>
           )}
         </header>
 
@@ -371,6 +260,8 @@ export default function SystemDesignConcept() {
           )}
         </div>
       </section>
+
+      {speech.usable ? <NotesPlayer key={concept.id} markdown={concept.notes} hideAfterId="sd-panel-video" /> : null}
 
       <section className="sd-panel" id="sd-panel-video">
         <header className="sd-panel-head">
