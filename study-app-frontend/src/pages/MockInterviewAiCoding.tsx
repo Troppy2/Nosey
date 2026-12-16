@@ -27,7 +27,14 @@ import {
 } from "../lib/mockInterview";
 import { runPythonMultiFile } from "../lib/pyodideRunner";
 import type { AiCodingHistoryTurn, AiCodingTask, AiCodingTaskFile } from "../lib/types";
+import { MarkdownContent } from "../components/MarkdownContent";
+import { InlineLoading } from "../components/Loaders";
+import { Skeleton, SkeletonText } from "../components/Skeletons";
+import { defineEditorThemes, editorThemeFor } from "../lib/monacoTheme";
 import "../styles/pages/MockInterviewAiCoding.css";
+
+type Pane = "task" | "code" | "tests" | "chat";
+const PANE_LABELS: Record<Pane, string> = { task: "Task", code: "Code", tests: "Tests", chat: "Assistant" };
 
 const ROUND_MS = 45 * 60 * 1000;
 
@@ -54,6 +61,9 @@ export default function MockInterviewAiCoding() {
   const [history, setHistory] = useState<AiCodingHistoryTurn[]>(() => saved?.history ?? []);
   const [draft, setDraft] = useState("");
   const [testOutput, setTestOutput] = useState("");
+  const [testResults, setTestResults] = useState<{ name: string; passed: boolean }[] | null>(null);
+  const [pane, setPane] = useState<Pane>("code");
+  const [cursor, setCursor] = useState({ line: 1, col: 1 });
   const [busy, setBusy] = useState(false);
   const [submitted, setSubmitted] = useState(() => saved?.submitted ?? false);
   const [startedAt, setStartedAt] = useState<number>(() => saved?.startedAt ?? Date.now());
@@ -145,8 +155,9 @@ export default function MockInterviewAiCoding() {
       [AI_CODING_RUNNER_FILENAME]: buildUnittestAdapter("test_mine"),
     };
     const res = await runPythonMultiFile({ files: filesMap, testModule: AI_CODING_RUNNER_MODULE });
-    const summary = res.cases.map((c) => `${c.passed ? "PASS" : "FAIL"} ${c.name}`).join("\n");
-    setTestOutput(summary || res.stdout || res.error || "Done.");
+    setTestResults(res.cases.map((c) => ({ name: c.name, passed: c.passed })));
+    setTestOutput(res.cases.length ? "" : res.stdout || res.error || "Done.");
+    setPane("tests");
   }
 
   async function handleSubmit() {
@@ -191,78 +202,170 @@ export default function MockInterviewAiCoding() {
 
   if (!task) {
     return (
-      <div className="aicoding-page" role="status" aria-busy="true">
-        <div className="aicoding-loading">Loading</div>
+      <div className="aic aic--loading" role="status" aria-busy="true" aria-label="Loading the task">
+        <div className="aic-title"><Skeleton width="220px" height="16px" /></div>
+        <div className="aic-body">
+          <div className="aic-explorer"><SkeletonText lines={4} /></div>
+          <div className="aic-center"><SkeletonText lines={10} /></div>
+          <div className="aic-chat"><SkeletonText lines={3} /></div>
+        </div>
       </div>
     );
   }
 
-  return (
-    <div className="aicoding-page">
-      <div className="aicoding-left">
-        <h2>{task?.title ?? "Loading task..."}</h2>
-        <p>{task?.brief ?? ""}</p>
-        <div className="aicoding-tabs" role="tablist">
-          {files.map((f, i) => (
-            <button
-              key={f.name}
-              type="button"
-              role="tab"
-              aria-selected={i === activeIdx}
-              className="aicoding-tab"
-              onClick={() => setActiveIdx(i)}
-            >
-              {f.name}
-            </button>
-          ))}
-        </div>
-        <div className="aicoding-editor">
-          <Editor
-            height="100%"
-            language="python"
-            value={activeFile?.content ?? ""}
-            onChange={(val) => updateFile(val ?? "")}
-          />
-        </div>
-        <div className="aicoding-actions">
-          <span className="voice-clock" aria-label={`${formatClock(remainingMs)} left`}>
-            {formatClock(remainingMs)} left
-          </span>
-          <Button type="button" variant="secondary" onClick={pause} disabled={busy || paused || submitted}>
-            Pause
-          </Button>
-          <Button type="button" variant="secondary" onClick={handleRunTests} disabled={busy || paused}>
-            Run tests
-          </Button>
-          <Button type="button" variant="primary" onClick={handleSubmit} disabled={busy || paused}>
-            Submit
-          </Button>
-        </div>
-        {testOutput && <pre>{testOutput}</pre>}
-      </div>
-      {paused && <MockPauseOverlay onResume={resume} />}
+  const results = testResults ?? [];
+  const passing = results.filter((r) => r.passed).length;
 
-      <aside className="aicoding-right">
-        <h3>The assistant</h3>
-        <div className="aicoding-messages">
-          {history.map((turn, idx) => (
-            <div key={idx}>
-              <strong>{turn.role === "user" ? "You" : "The assistant"}:</strong> {turn.content}
+  return (
+    <div className={`aic aic--pane-${pane}`}>
+      <header className="aic-title">
+        <h1>{task.title}</h1>
+        <span className="aic-subtitle">Assisted coding round</span>
+      </header>
+
+      <div className="aic-actions">
+        <Button type="button" variant="secondary" onClick={pause} disabled={busy || paused || submitted}>
+          Pause
+        </Button>
+        <Button type="button" variant="secondary" onClick={handleRunTests} disabled={busy || paused}>
+          Run tests
+        </Button>
+        <Button type="button" variant="primary" onClick={handleSubmit} disabled={busy || paused}>
+          Submit
+        </Button>
+      </div>
+
+      <nav className="aic-panes" aria-label="Panes">
+        {(["task", "code", "tests", "chat"] as const).map((p) => (
+          <button key={p} type="button" className="aic-pane-btn" aria-pressed={pane === p} onClick={() => setPane(p)}>
+            {PANE_LABELS[p]}
+          </button>
+        ))}
+      </nav>
+
+      <div className="aic-body">
+        <aside className="aic-explorer" aria-label="Task and files">
+          <h2 className="aic-section">Task</h2>
+          <p className="aic-brief">{task.brief}</p>
+          <h2 className="aic-section">Files</h2>
+          <ul className="aic-files">
+            {files.map((f, i) => (
+              <li key={f.name}>
+                <button
+                  type="button"
+                  className="aic-file"
+                  aria-current={i === activeIdx ? "true" : undefined}
+                  onClick={() => {
+                    setActiveIdx(i);
+                    setPane("code");
+                  }}
+                >
+                  {f.name}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </aside>
+
+        <section className="aic-center">
+          <div className="aic-tabs" role="tablist" aria-label="Open files">
+            {files.map((f, i) => (
+              <button
+                key={f.name}
+                type="button"
+                role="tab"
+                aria-selected={i === activeIdx}
+                className="aic-tab"
+                onClick={() => setActiveIdx(i)}
+              >
+                {f.name}
+              </button>
+            ))}
+          </div>
+          <div className="aic-editor">
+            <Editor
+              height="100%"
+              language="python"
+              beforeMount={defineEditorThemes}
+              theme={editorThemeFor("light")}
+              value={activeFile?.content ?? ""}
+              onChange={(val) => updateFile(val ?? "")}
+              onMount={(editor) => {
+                editor.onDidChangeCursorPosition((e) => setCursor({ line: e.position.lineNumber, col: e.position.column }));
+              }}
+              options={{ minimap: { enabled: false }, fontSize: 13, scrollBeyondLastLine: false, automaticLayout: true, tabSize: 4 }}
+            />
+          </div>
+          <div className="aic-terminal" aria-label="Terminal">
+            <div className="aic-terminal-head">Terminal</div>
+            <div className="aic-terminal-body" aria-live="polite">
+              {testResults === null ? (
+                <span className="aic-muted">{testOutput || "Run tests to see results from test_mine.py."}</span>
+              ) : (
+                <>
+                  <div className="aic-muted">$ python -m unittest test_mine</div>
+                  {results.map((r) => (
+                    <div key={r.name}>
+                      <span className={r.passed ? "aic-pass" : "aic-fail"}>{r.passed ? "PASS" : "FAIL"}</span> {r.name}
+                    </div>
+                  ))}
+                  {!results.length ? <pre className="aic-raw">{testOutput}</pre> : null}
+                </>
+              )}
             </div>
-          ))}
-        </div>
-        <form className="aicoding-form" onSubmit={handleSend}>
-          <input
-            type="text"
-            placeholder="Ask the assistant..."
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-          />
-          <Button type="submit" variant="primary" disabled={busy}>
-            Send
-          </Button>
-        </form>
-      </aside>
+          </div>
+        </section>
+
+        <aside className="aic-chat" aria-label="Assistant">
+          <div className="aic-chat-head">Assistant</div>
+          <div className="aic-messages">
+            {history.length === 0 ? (
+              <p className="aic-muted aic-chat-empty">Ask about the code, the bug or how to test it.</p>
+            ) : null}
+            {history.map((turn, idx) =>
+              turn.role === "user" ? (
+                <div key={idx} className="aic-msg aic-msg--me">{turn.content}</div>
+              ) : (
+                <div key={idx} className="aic-msg aic-msg--bot">
+                  <MarkdownContent content={turn.content} />
+                </div>
+              ),
+            )}
+            {busy && draft ? <div className="aic-msg aic-msg--bot"><InlineLoading label="Thinking" /></div> : null}
+          </div>
+          <form className="aic-compose" onSubmit={handleSend}>
+            <textarea
+              placeholder="Ask the assistant"
+              aria-label="Message the assistant"
+              value={draft}
+              rows={3}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  e.currentTarget.form?.requestSubmit();
+                }
+              }}
+            />
+            <div className="aic-compose-row">
+              <span className="aic-muted">Enter to send, Shift+Enter for a new line</span>
+              <Button type="submit" variant="primary" disabled={busy}>
+                Send
+              </Button>
+            </div>
+          </form>
+        </aside>
+      </div>
+
+      <footer className="aic-status">
+        <span>Python</span>
+        <span className="aic-status-cursor">Ln {cursor.line}, Col {cursor.col}</span>
+        <span className="aic-status-spacer" />
+        {testResults ? <span>{passing} of {results.length} tests passing</span> : null}
+        <span className="aic-clock" aria-label={`${formatClock(remainingMs)} left`}>{formatClock(remainingMs)} left</span>
+      </footer>
+
+      {paused && <MockPauseOverlay onResume={resume} />}
     </div>
   );
 }
