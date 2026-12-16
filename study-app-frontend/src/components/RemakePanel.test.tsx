@@ -3,6 +3,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AnswerResult } from "../lib/types";
 import { RemakePanel } from "./RemakePanel";
 
+const reveal = vi.hoisted(() => vi.fn());
+vi.mock("../lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/api")>()),
+  revealAnswer: reveal,
+}));
+
 afterEach(cleanup);
 
 function answer(extra: Partial<AnswerResult>): AnswerResult {
@@ -55,5 +61,16 @@ describe("RemakePanel", () => {
       <RemakePanel answer={answer({ remake_available: false, answer_revealed: true })} attemptId={1} onUpdated={vi.fn()} />,
     );
     expect(container.innerHTML).toBe("");
+  });
+
+  it("gives guests show-answer only, without a confirm", async () => {
+    const onUpdated = vi.fn();
+    reveal.mockResolvedValueOnce({ answer: answer({ answer_revealed: true, remake_available: false }) });
+    render(<RemakePanel answer={answer({})} attemptId={3} onUpdated={onUpdated} revealOnly />);
+    expect(screen.queryByText("Remake for half credit")).toBeNull();
+    fireEvent.click(screen.getByText("Show answer"));
+    expect(screen.queryByText("Show the answer?")).toBeNull();
+    await vi.waitFor(() => expect(onUpdated).toHaveBeenCalled());
+    expect(reveal).toHaveBeenCalledWith(3, 7);
   });
 });
