@@ -41,6 +41,25 @@
 .lc-sub-detail > .lc-sub-feedback {
   margin: 0;
 }
+.lc-sub-detail > .lc-sub-code {
+  margin: 0;
+  min-width: 0;
+}
+/* The collapsible body is a grid with an auto track: without this a long line widens
+   the whole pane instead of scrolling inside the code block. */
+.lc-sub-code .settings-collapsible-body {
+  grid-template-columns: minmax(0, 1fr);
+}
+.lc-sub-code .kojo-markdown {
+  min-width: 0;
+}
+.lc-sub-code .kojo-code-block {
+  /* The light Kojo chat block, not the shared default dark one. Same mirror as
+     .lc-kojocode-body and .pt-writeup-code. */
+  border-color: var(--border);
+  background: color-mix(in srgb, var(--green-dark) 10%, transparent);
+  color: var(--ink);
+}
 .lc-sub-feedback .lc-grade-feedback-header > span {
   text-transform: none;
   letter-spacing: normal;

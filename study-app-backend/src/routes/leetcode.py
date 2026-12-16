@@ -32,6 +32,7 @@ from src.models.lc_sync import (
     LCWalkthroughAudio,
 )
 from src.models.user import User
+from src.routes.leetcode_submissions import save_submission_feedback
 from src.schemas.leetcode_schema import (
     LCCustomProblemListResponse,
     LCLessonNote,
@@ -207,6 +208,11 @@ async def grade_leetcode_submission(
     session: AsyncSession = Depends(get_session),
     user: User = Depends(get_current_user),
 ) -> LeetCodeGradeResponse:
+    user_id = user.id
+    provider = resolve_request_provider(user, body.provider)
+    # Neon drops idle-in-transaction connections: end the auth lookup's transaction
+    # before the LLM call, and write afterwards in a fresh short one (rules-gotchas).
+    await session.commit()
     try:
         result = await LeetCodeService().grade(
             title_slug=body.title_slug,
@@ -214,7 +220,7 @@ async def grade_leetcode_submission(
             user_code=body.user_code,
             test_results=body.test_results,
             all_passed=body.all_passed,
-            provider=resolve_request_provider(user, body.provider),
+            provider=provider,
             statement=body.statement,
         )
     except ResourceNotFoundException as exc:
@@ -222,11 +228,14 @@ async def grade_leetcode_submission(
     except LLMException as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
+    # Saved on the submission here, not by the browser, so it lands even when the page
+    # closed mid-grade and shows on every device.
+    await save_submission_feedback(session, user_id, body.submission_id, result.feedback)
     # Only a failed grade is a struggle signal, not every grade call.
     if not body.all_passed:
         session.add(
             LCStruggleEvent(
-                user_id=user.id,
+                user_id=user_id,
                 topic=body.topic,
                 subtopic=body.subtopic,
                 event_type=EVENT_FAILED_GRADE,

@@ -1602,6 +1602,8 @@ export async function gradeLeetCodeSubmission(
   provider?: string,
   statement?: string,
   subtopic?: string | null,
+  /** The saved Submit: the server writes Kojo's feedback onto it. */
+  submissionId?: number | null,
 ): Promise<LeetCodeGradeResponse> {
   const body: Record<string, unknown> = {
     title_slug: titleSlug,
@@ -1614,6 +1616,7 @@ export async function gradeLeetCodeSubmission(
   if (provider) body.provider = provider;
   if (statement) body.statement = statement;
   if (subtopic) body.subtopic = subtopic;
+  if (submissionId != null) body.submission_id = submissionId;
   return request<LeetCodeGradeResponse>("/leetcode/grade", {
     method: "POST",
     body: JSON.stringify(body),
@@ -2453,6 +2456,33 @@ export function fetchProblemLessons(slug: string) {
 
 export function listLCTestRuns(slug: string) {
   return request<import("./types").LCTestRunSummary[]>(`/leetcode/test-runs/${encodeURIComponent(slug)}`);
+}
+
+/** Saves a Submit (result, code) and writes its scorer run, returning the new id for /grade. */
+export function createLCSubmission(body: {
+  problem_slug: string;
+  topic: string;
+  subtopic: string | null;
+  difficulty: string;
+  passed: boolean;
+  grade_skipped: boolean;
+  verdict: string;
+  cases_passed: number;
+  cases_total: number;
+  runtime_ms: number | null;
+  elapsed_ms: number | null;
+  result: import("./pyodideRunner").RunnerResult;
+  code: string;
+}) {
+  return request<{ id: number }>("/leetcode/submissions", { method: "POST", body: JSON.stringify(body) });
+}
+
+export function listLCSubmissions(slug: string) {
+  return request<import("./types").LCSubmissionSummary[]>(`/leetcode/submissions/${encodeURIComponent(slug)}`);
+}
+
+export function getLCSubmission(slug: string, id: number) {
+  return request<import("./types").LCSubmissionDetail>(`/leetcode/submissions/${encodeURIComponent(slug)}/${id}`);
 }
 
 export async function postLCTestRun(

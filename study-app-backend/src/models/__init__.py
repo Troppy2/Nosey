@@ -27,6 +27,7 @@ from src.models.lc_sync import (
     LCLectureRequest,
     LCStreakChallenge,
     LCStruggleEvent,
+    LCSubmission,
 )
 from src.models.learning_module import LearningModule, LearningTrack
 from src.models.llm_token_usage import LLMTokenUsage
@@ -98,6 +99,7 @@ __all__ = [
     "LCLectureRequest",
     "LCStreakChallenge",
     "LCStruggleEvent",
+    "LCSubmission",
     "LearningModule",
     "LearningTrack",
     "LLMTokenUsage",

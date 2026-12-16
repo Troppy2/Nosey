@@ -65,6 +65,8 @@ class LeetCodeGradeRequest(BaseModel):
     topic: str = Field(..., min_length=1, max_length=120)
     # Finer technique under the topic (e.g. "BFS"), for subtopic-level weakness.
     subtopic: Optional[str] = Field(default=None, max_length=120)
+    # The saved Submit this grade belongs to: /grade writes the feedback onto it.
+    submission_id: Optional[int] = Field(default=None)
 
 
 class LeetCodeGradeResponse(BaseModel):
@@ -542,3 +544,52 @@ class LCDrillScheduleResponse(BaseModel):
     next_due_at: str
     added_from: str
     completed_at: Optional[str] = None
+
+
+# The runner result JSON the editor showed. The client clips each case to 2 KB; this
+# caps the whole thing so one row cannot grow without bound.
+LC_SUBMISSION_RESULT_MAX = 60_000
+
+
+class LCSubmissionCreate(BaseModel):
+    """One Submit. Also writes the scorer's lc_test_runs row (replaces /test-run for Submits)."""
+
+    problem_slug: str = Field(..., min_length=1, max_length=200)
+    topic: str = Field(..., min_length=1, max_length=120)
+    subtopic: Optional[str] = Field(default=None, max_length=120)
+    difficulty: str = Field(default="unknown", max_length=20)
+    passed: bool = Field(default=False)
+    # Interview realism skips Kojo's grade, so a failed run logs its struggle signal here.
+    grade_skipped: bool = Field(default=False)
+    verdict: str = Field(..., min_length=1, max_length=80)
+    cases_passed: int = Field(default=0, ge=0, le=10_000)
+    cases_total: int = Field(default=0, ge=0, le=10_000)
+    runtime_ms: Optional[float] = Field(default=None, ge=0)
+    elapsed_ms: Optional[int] = Field(default=None, ge=0)
+    result: dict
+    code: str = Field(default="", max_length=20000)
+    language: str = Field(default="python", max_length=20)
+
+
+class LCSubmissionCreated(BaseModel):
+    id: int
+
+
+class LCSubmissionSummary(BaseModel):
+    id: int
+    test_run_id: Optional[int] = None
+    passed: bool
+    verdict: str
+    cases_passed: int
+    cases_total: int
+    runtime_ms: Optional[float] = None
+    elapsed_ms: Optional[int] = None
+    created_at: datetime
+    has_feedback: bool
+
+
+class LCSubmissionDetail(LCSubmissionSummary):
+    result: dict
+    code: str
+    language: str
+    feedback: Optional[str] = None

@@ -1619,6 +1619,26 @@ export type SolutionWalkthrough = {
   complexity_say: string;
 };
 export type LCTestRunSummary = { id: number; passed: boolean; run_at: string };
+/** A Submit saved on the server (newest 10 per problem), so its feedback shows on any device. */
+export type LCSubmissionSummary = {
+  id: number;
+  /** The scorer row this Submit wrote, so legacy time-matched rows can skip it. */
+  test_run_id: number | null;
+  passed: boolean;
+  verdict: string;
+  cases_passed: number;
+  cases_total: number;
+  runtime_ms: number | null;
+  elapsed_ms: number | null;
+  created_at: string;
+  has_feedback: boolean;
+};
+export type LCSubmissionDetail = LCSubmissionSummary & {
+  result: import("./pyodideRunner").RunnerResult;
+  code: string;
+  language: string;
+  feedback: string | null;
+};
 /** Kojo's notes for one Pattern Trails path a problem belongs to (Solutions tab). */
 export type LCLessonNote = {
   path_slug: string;
