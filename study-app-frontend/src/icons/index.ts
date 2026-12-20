@@ -86,3 +86,5 @@ export { TrailIcon } from "./TrailIcon";
 export { YarnIcon } from "./YarnIcon";
 // Scratch pad fit button (option A, approved 2026-12-04).
 export { FitIcon } from "./FitIcon";
+// Scratch pad shapes tool (option B, approved 2026-12-20).
+export { ShapesIcon } from "./ShapesIcon";

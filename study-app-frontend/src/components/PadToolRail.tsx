@@ -1,6 +1,6 @@
 import { BoxSelect, Clipboard, ClipboardPaste, Eraser, Hand, Highlighter, ImageDown, LassoSelect, ZoomIn, ZoomOut } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { CopyIcon, FitIcon, GraphIcon, MathIcon, PencilIcon, PlusIcon, TrashIcon, UndoIcon } from "../icons";
+import { CopyIcon, FitIcon, MathIcon, PencilIcon, PlusIcon, ShapesIcon, TrashIcon, UndoIcon } from "../icons";
 import type { ShapeId } from "../lib/padShapes";
 import { PadShapeTray } from "./PadShapeTray";
 import { Button } from "./Button";
@@ -332,7 +332,7 @@ export function PadToolRail({ layout, tool, shapeId, labelText, selectMode, pref
           <Eraser size={22} />
         </RailButton>
         <RailButton label="Shapes" active={tool === "shapes"} onClick={() => pickTool("shapes")}>
-          <GraphIcon size={22} />
+          <ShapesIcon size={22} />
         </RailButton>
         <RailButton label="Select" active={tool === "select"} onClick={() => pickTool("select")}>
           <SelectIcon size={22} />
