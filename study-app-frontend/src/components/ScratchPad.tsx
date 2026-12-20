@@ -1,6 +1,6 @@
-import { Highlighter, Maximize2, Minimize2, PanelTopClose, PanelTopOpen } from "lucide-react";
+import { Highlighter } from "lucide-react";
 import { UndoIcon } from "../icons";
-import { ChevronDownIcon, CloseIcon, PencilIcon, TrashIcon } from "../icons";
+import { ChevronDownIcon, ChevronUpIcon, CloseIcon, MaximizeIcon, PencilIcon, RestoreIcon, TrashIcon } from "../icons";
 import {
   PadToolRail,
   PAD_HIGHLIGHT_COLORS,
@@ -52,6 +52,7 @@ import { PracticeTypePanel } from "./PracticeTypePanel";
 import { Button } from "./Button";
 import KojoMascot from "./KojoMascot";
 import "../styles/components/scratchpad-help.css";
+import "../styles/components/scratchpad-header.css";
 import "../styles/components/scratchpad-question.css";
 import "../styles/components/scratchpad-camera.css";
 
@@ -2989,9 +2990,15 @@ export function ScratchPadModal({
   const [size, setSize] = useState<SizeState>(
     () => (localStorage.getItem(scopeKey("nosey_scratchpad_size")) as SizeState | null) ?? "comfortable",
   );
-  // Focus hides the question and paper rows so the canvas takes nearly the
-  // whole screen. The question is one click away on the same button.
-  const [focus, setFocus] = useState<boolean>(() => localStorage.getItem(scopeKey("nosey_scratchpad_focus")) === "1");
+  // The chevron folds the question away so the canvas gets the room. The
+  // pref key keeps its old name so a saved choice survives.
+  const [questionHidden, setQuestionHidden] = useState<boolean>(
+    () => localStorage.getItem(scopeKey("nosey_scratchpad_focus")) === "1",
+  );
+  // No question text and nothing marked on it: there is no header body to show.
+  const hasQuestion = questionText.trim().length > 0;
+  // Where the full screen button returns to.
+  const windowSizeRef = useRef<SizeState>(size === "full" ? "comfortable" : size);
   const cardRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{ startX: number; startY: number; startW: number; startH: number } | null>(null);
   const [customSize, setCustomSize] = useState<{ w: number; h: number } | null>(null);
@@ -3085,15 +3092,24 @@ export function ScratchPadModal({
     };
   }, [onClose]);
 
-  function toggleFocus() {
-    const next = !focus;
-    setFocus(next);
-    localStorage.setItem(scopeKey("nosey_scratchpad_focus"), next ? "1" : "0");
-    // Focus only means something at full size.
-    if (next) changeSize("full");
+  function toggleQuestion() {
+    const next = !questionHidden;
+    setQuestionHidden(next);
+    if (next) setAnnotating(false);
+    try {
+      localStorage.setItem(scopeKey("nosey_scratchpad_focus"), next ? "1" : "0");
+    } catch {
+      /* storage blocked: the choice just does not persist */
+    }
+  }
+
+  const isFullScreen = size === "full" && !customSize;
+  function toggleFullScreen() {
+    changeSize(isFullScreen ? windowSizeRef.current : "full");
   }
 
   function changeSize(next: SizeState) {
+    if (next !== "full") windowSizeRef.current = next;
     setSize(next);
     setCustomSize(null);
     localStorage.setItem(scopeKey("nosey_scratchpad_size"), next);
@@ -3136,7 +3152,7 @@ export function ScratchPadModal({
       ) : null}
       <div
         ref={cardRef}
-        className={`modal-card scratchpad-modal ${sizeClass}${focus ? " scratchpad-modal--focus" : ""}`}
+        className={`modal-card scratchpad-modal ${sizeClass}${questionHidden || !hasQuestion ? " scratchpad-modal--no-question" : ""}`}
         style={sizeStyle}
         role="dialog"
         aria-modal="true"
@@ -3145,46 +3161,65 @@ export function ScratchPadModal({
       >
         <div className="scratchpad-header">
           <div className="scratchpad-header-main">
-            <span className="eyebrow">
-              <PencilIcon size={13} /> Scratch pad
-            </span>
-            <div
-              ref={questionRef}
-              className={`scratchpad-question-text${annotating ? " is-annotating" : ""}`}
-              style={questionMaxH != null && !annotating ? { maxHeight: `${questionMaxH}px`, overflowY: "auto" } : undefined}
-            >
-              <QuestionAnnotator
-                questionKey={questionText}
-                content={questionNode}
-                active={annotating}
-                look={look}
-                strokes={annotations}
-                width={marks.width}
-                onLock={(width) => setMarks({ width, strokes: annotations })}
-                onStrokesChange={setAnnotations}
-              />
-            </div>
-            <div className="scratchpad-annotate-bar">
-              <button
-                type="button"
-                className={annotating ? "is-active" : ""}
-                onClick={toggleAnnotating}
-                aria-pressed={annotating}
-                title="Mark up the question with the pen or highlighter picked below"
-              >
-                <Highlighter size={13} /> {annotating ? "Done annotating" : "Annotate question"}
-              </button>
-              {annotations.length > 0 ? (
-                <>
-                  <button type="button" onClick={() => setAnnotations(annotations.slice(0, -1))} title="Undo last mark">
-                    <UndoIcon size={13} /> Undo
-                  </button>
-                  <button type="button" onClick={() => setAnnotations([])} title="Clear all marks on the question">
-                    <TrashIcon size={13} /> Clear
-                  </button>
-                </>
+            <div className="scratchpad-header-title">
+              <span className="eyebrow">
+                <PencilIcon size={13} /> Scratch pad
+              </span>
+              {hasQuestion ? (
+                <button
+                  type="button"
+                  className="scratchpad-question-toggle"
+                  onClick={toggleQuestion}
+                  aria-expanded={!questionHidden}
+                  aria-label={questionHidden ? "Show the question" : "Hide the question"}
+                  title={questionHidden ? "Show the question" : "Hide the question"}
+                >
+                  Question
+                  {questionHidden ? <ChevronDownIcon size={14} /> : <ChevronUpIcon size={14} />}
+                </button>
               ) : null}
             </div>
+            {hasQuestion && !questionHidden ? (
+              <>
+                <div
+                  ref={questionRef}
+                  className={`scratchpad-question-text${annotating ? " is-annotating" : ""}`}
+                  style={questionMaxH != null && !annotating ? { maxHeight: `${questionMaxH}px`, overflowY: "auto" } : undefined}
+                >
+                  <QuestionAnnotator
+                    questionKey={questionText}
+                    content={questionNode}
+                    active={annotating}
+                    look={look}
+                    strokes={annotations}
+                    width={marks.width}
+                    onLock={(width) => setMarks({ width, strokes: annotations })}
+                    onStrokesChange={setAnnotations}
+                  />
+                </div>
+                <div className="scratchpad-annotate-bar">
+                  <button
+                    type="button"
+                    className={annotating ? "is-active" : ""}
+                    onClick={toggleAnnotating}
+                    aria-pressed={annotating}
+                    title="Mark up the question with the pen or highlighter picked below"
+                  >
+                    <Highlighter size={13} /> {annotating ? "Done annotating" : "Annotate question"}
+                  </button>
+                  {annotations.length > 0 ? (
+                    <>
+                      <button type="button" onClick={() => setAnnotations(annotations.slice(0, -1))} title="Undo last mark">
+                        <UndoIcon size={13} /> Undo
+                      </button>
+                      <button type="button" onClick={() => setAnnotations([])} title="Clear all marks on the question">
+                        <TrashIcon size={13} /> Clear
+                      </button>
+                    </>
+                  ) : null}
+                </div>
+              </>
+            ) : null}
           </div>
           <div className="scratchpad-header-actions">
             {help != null ? (
@@ -3199,50 +3234,19 @@ export function ScratchPadModal({
                 {showHelp ? "Hide Kojo" : "Ask Kojo"}
               </Button>
             ) : null}
-            <div className="scratchpad-size-buttons" role="group" aria-label="Scratch pad size">
-              {/* Beside Kojo the pad fills what is left, so sizes would do nothing. */}
-              {showHelp ? null : (
-                <>
-                <button
-                  type="button"
-                  className={size === "comfortable" && !customSize ? "is-active" : ""}
-                  onClick={() => changeSize("comfortable")}
-                  aria-label="Comfortable size"
-                  title="Comfortable"
-                >
-                  <Minimize2 size={14} />
-                </button>
-                <button
-                  type="button"
-                  className={size === "large" && !customSize ? "is-active" : ""}
-                  onClick={() => changeSize("large")}
-                  aria-label="Large size"
-                  title="Large"
-                >
-                  <Maximize2 size={14} />
-                </button>
-                <button
-                  type="button"
-                  className={size === "full" && !customSize ? "is-active" : ""}
-                  onClick={() => changeSize("full")}
-                  aria-label="Full screen"
-                  title="Full screen"
-                >
-                  <ChevronDownIcon size={14} style={{ transform: "rotate(45deg)" }} />
-                </button>
-                </>
-              )}
+            {/* Beside Kojo the pad fills what is left, so full screen would do nothing. */}
+            {showHelp ? null : (
               <button
                 type="button"
-                className={focus ? "is-active" : ""}
-                onClick={toggleFocus}
-                aria-pressed={focus}
-                aria-label={focus ? "Show the question" : "Use the whole screen for writing"}
-                title={focus ? "Show the question" : "Whole screen: hide the question and paper rows"}
+                className="scratchpad-minimize"
+                onClick={toggleFullScreen}
+                aria-pressed={isFullScreen}
+                aria-label={isFullScreen ? "Exit full screen" : "Full screen"}
+                title={isFullScreen ? "Exit full screen" : "Full screen"}
               >
-                {focus ? <PanelTopOpen size={14} /> : <PanelTopClose size={14} />}
+                {isFullScreen ? <RestoreIcon size={16} /> : <MaximizeIcon size={16} />}
               </button>
-            </div>
+            )}
             <button type="button" className="scratchpad-minimize" onClick={onClose} aria-label="Minimize scratch pad">
               <CloseIcon size={18} />
             </button>

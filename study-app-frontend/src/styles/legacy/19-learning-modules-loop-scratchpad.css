@@ -1137,16 +1137,13 @@
   padding: 0;
 }
 
-/* Focus: the question and paper rows are hidden so the canvas fills the screen. */
-.scratchpad-modal--focus {
-  gap: 0.35rem;
-  padding: 0.5rem 0.75rem 0.5rem;
+/* No question to show (folded away, or the pad has none): the header shrinks
+   to one row and the canvas takes the room. See components/scratchpad-header.css. */
+.scratchpad-modal--no-question {
+  gap: 0.5rem;
+  padding: 0.65rem 0.85rem 0.85rem;
 }
-.scratchpad-modal--focus .scratchpad-question-text,
-.scratchpad-modal--focus .scratchpad-paper-picker {
-  display: none;
-}
-.scratchpad-modal--focus .scratchpad-header {
+.scratchpad-modal--no-question .scratchpad-header {
   align-items: center;
 }
 
@@ -1190,32 +1187,6 @@
   align-items: center;
   gap: 0.5rem;
   flex: none;
-}
-.scratchpad-size-buttons {
-  display: inline-flex;
-  gap: 0.2rem;
-  border: 1px solid var(--green-light-mid);
-  border-radius: var(--radius-md);
-  padding: 0.15rem;
-}
-.scratchpad-size-buttons button {
-  display: grid;
-  place-items: center;
-  width: 1.75rem;
-  height: 1.75rem;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-}
-.scratchpad-size-buttons button.is-active {
-  background: var(--green-dark);
-  color: var(--white);
-}
-.scratchpad-size-buttons button:focus-visible {
-  outline: 2px solid var(--green-dark);
-  outline-offset: 1px;
 }
 .scratchpad-minimize {
   display: grid;
