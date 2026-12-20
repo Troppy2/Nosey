@@ -114,6 +114,8 @@ describe("MockInterviewAiCoding", () => {
       </MemoryRouter>,
     );
     expect(await screen.findByText(/45:00 left|44:59 left/)).toBeTruthy();
+    // Pause stays disabled while the page is busy; wait for it instead of racing a slow runner.
+    await waitFor(() => expect((screen.getByRole("button", { name: /pause/i }) as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(screen.getByRole("button", { name: /pause/i }));
     expect(screen.getByRole("button", { name: /resume/i })).toBeTruthy();
   });
