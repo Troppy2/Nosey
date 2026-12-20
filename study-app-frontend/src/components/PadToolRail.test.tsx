@@ -19,7 +19,7 @@ const prefs: PadRailPrefs = {
 function actions(): PadRailActions {
   const fns = {} as Record<string, unknown>;
   for (const key of [
-    "chooseTool", "setColor", "setWidth", "setHlColor", "setHlWidth", "setEraseMode", "setEraserPx", "setStraighten",
+    "chooseTool", "chooseShape", "setLabelText", "setColor", "setWidth", "setHlColor", "setHlWidth", "setEraseMode", "setEraserPx", "setStraighten",
     "savePreset", "applyPreset", "deletePreset", "undo", "redo", "clear", "paste", "copy", "copyPicture", "calculate",
     "duplicate", "deleteSelection", "zoomIn", "zoomOut", "zoomReset", "fit", "toggleFinger",
   ]) fns[key] = vi.fn();
@@ -32,6 +32,8 @@ function renderRail(overrides: Partial<React.ComponentProps<typeof PadToolRail>>
     <PadToolRail
       layout="side"
       tool="pen"
+      shapeId="rect"
+      labelText=""
       selectMode="lasso"
       prefs={prefs}
       limits={{ penWidth: [1, 10], hlWidth: [8, 32], eraser: [6, 64], zoom: [0.1, 8] }}
@@ -106,5 +108,16 @@ describe("PadToolRail", () => {
     expect(a.savePreset).toHaveBeenCalledWith("pen");
     fireEvent.click(screen.getByRole("button", { name: "Use preset 1" }));
     expect(a.applyPreset).toHaveBeenCalledWith("pen", 0);
+  });
+
+  it("opens the shapes tray, picks a shape and shows the label field for text", () => {
+    const a = renderRail({ tool: "shapes" });
+    fireEvent.click(screen.getByRole("tab", { name: "System" }));
+    fireEvent.click(screen.getByRole("button", { name: /Database/ }));
+    expect(a.chooseShape).toHaveBeenCalledWith("database");
+    cleanup();
+    const b = renderRail({ tool: "shapes", shapeId: "text" });
+    fireEvent.change(screen.getByLabelText("Label"), { target: { value: "API" } });
+    expect(b.setLabelText).toHaveBeenCalledWith("API");
   });
 });
