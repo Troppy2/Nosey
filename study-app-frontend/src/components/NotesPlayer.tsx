@@ -1,9 +1,11 @@
 import { Pause, Play } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 
-import { RetryIcon } from "../icons";
+import { RetryIcon, SpeakerIcon } from "../icons";
 import { cancelNarration, NARRATION_VOICE, prefetchNarration, speakNarration } from "../lib/narration";
 import { scopeKey } from "../lib/api";
+import { maxRateForVoice, useNarrationVoice } from "../lib/useNarrationVoice";
+import "../styles/components/notes-voice.css";
 import { useMobileShell } from "../lib/useMobileShell";
 import { easeChunkProgress, formatClock, formatRate } from "../pages/LearningModuleLesson";
 import { markdownToSpeech, splitForSpeech } from "./episodeSpeech";
@@ -43,6 +45,10 @@ export function NotesPlayer({ markdown, hideAfterId }: { markdown: string; hideA
   const [dragPos, setDragPos] = useState<number | null>(null);
   const [rate, setRate] = useState(savedRate);
   const [speedOpen, setSpeedOpen] = useState(false);
+  const [voiceOpen, setVoiceOpen] = useState(false);
+  const voiceBoxRef = useRef<HTMLDivElement | null>(null);
+  const { supported: deviceVoices, options: voiceOptions, voiceURI, voice, voiceRef, select: saveVoice } = useNarrationVoice();
+  const rateMax = maxRateForVoice(voice);
   const [pastArticle, setPastArticle] = useState(false);
   const speedRef = useRef<HTMLDivElement | null>(null);
   const rateRef = useRef(rate);
@@ -76,6 +82,7 @@ export function NotesPlayer({ markdown, hideAfterId }: { markdown: string; hideA
         speakNarration({
           text,
           voice: NARRATION_VOICE,
+          deviceVoice: voiceRef.current,
           rate: rateRef.current,
           onEnd: () => speak(index + 1),
           onError: () => {
@@ -85,7 +92,7 @@ export function NotesPlayer({ markdown, hideAfterId }: { markdown: string; hideA
       };
       speak(start);
     },
-    [chunks],
+    [chunks, voiceRef],
   );
 
   const secondsFor = (words: number) => ((words / 170) * 60) / rate;
@@ -116,6 +123,34 @@ export function NotesPlayer({ markdown, hideAfterId }: { markdown: string; hideA
     };
   }, [hideAfterId]);
 
+  // A saved 3x carried onto a voice that tops out at 2x would show a speed nobody hears.
+  useEffect(() => {
+    if (rate <= rateMax) return;
+    setRate(rateMax);
+    rateRef.current = rateMax;
+    try {
+      localStorage.setItem(scopeKey(RATE_KEY), String(rateMax));
+    } catch {
+      // Losing the preference is not worth an error.
+    }
+  }, [rate, rateMax]);
+
+  useEffect(() => {
+    if (!voiceOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (!voiceBoxRef.current?.contains(e.target as Node)) setVoiceOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setVoiceOpen(false);
+    };
+    window.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [voiceOpen]);
+
   useEffect(() => {
     if (!speedOpen) return;
     const onPointerDown = (e: PointerEvent) => {
@@ -142,7 +177,7 @@ export function NotesPlayer({ markdown, hideAfterId }: { markdown: string; hideA
   }
 
   function changeRate(value: number, commit: boolean) {
-    const next = Math.min(RATE_MAX, Math.max(RATE_MIN, value));
+    const next = Math.min(rateMax, Math.max(RATE_MIN, value));
     setRate(next);
     rateRef.current = next;
     try {
@@ -151,6 +186,26 @@ export function NotesPlayer({ markdown, hideAfterId }: { markdown: string; hideA
       // Losing the preference is not worth an error.
     }
     if (commit && playing) playFrom(pos);
+  }
+
+  function pickVoice(uri: string) {
+    const chosen = voiceOptions.find((v) => v.voiceURI === uri) ?? null;
+    // playFrom reads this ref, and state would only update after the restart.
+    voiceRef.current = chosen;
+    saveVoice(uri);
+    // Like a speed change: restart the current chunk so the new voice is heard now.
+    if (playing) playFrom(pos);
+  }
+
+  // A short line in the chosen device voice. The Nosey voice is not previewed: that would ask the server for a new clip.
+  function previewVoice() {
+    stop();
+    speakNarration({
+      text: "This is how the notes will sound.",
+      voice: NARRATION_VOICE,
+      deviceVoice: voiceRef.current,
+      rate: rateRef.current,
+    });
   }
 
   if (chunks.length === 0) return null;
@@ -208,11 +263,58 @@ export function NotesPlayer({ markdown, hideAfterId }: { markdown: string; hideA
             <RetryIcon size={15} />
           </button>
         ) : null}
+        {deviceVoices ? (
+          <div className="lm-dock-speed lm-dock-voice" ref={voiceBoxRef}>
+            <button
+              className={`lm-dock-voice-btn ${voiceOpen ? "is-open" : ""}`}
+              type="button"
+              onClick={() => {
+                setSpeedOpen(false);
+                setVoiceOpen((open) => !open);
+              }}
+              aria-expanded={voiceOpen}
+              aria-haspopup="dialog"
+              aria-label={`Narration voice: ${voice ? voice.name : "Nosey voice"}. Change voice.`}
+              title="Voice"
+            >
+              <SpeakerIcon size={16} />
+            </button>
+            {voiceOpen ? (
+              <div className="lm-dock-voice-pop" role="dialog" aria-label="Narration voice">
+                <div className="lm-dock-speed-head">
+                  <span>Voice</span>
+                  <button className="lm-dock-speed-reset" type="button" onClick={previewVoice} disabled={!voice}>
+                    Preview
+                  </button>
+                </div>
+                <ul className="lm-dock-voice-list" role="listbox" aria-label="Narration voice">
+                  {[{ voiceURI: "", name: "Nosey voice", lang: "AI" }, ...voiceOptions].map((option) => (
+                    <li key={option.voiceURI || "nosey"} role="presentation">
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected={voiceURI === option.voiceURI}
+                        className={voiceURI === option.voiceURI ? "is-active" : ""}
+                        onClick={() => pickVoice(option.voiceURI)}
+                      >
+                        <span>{option.name}</span>
+                        <small>{option.voiceURI ? option.lang : "AI generated"}</small>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
         <div className="lm-dock-speed" ref={speedRef}>
           <button
             className={`lm-dock-rate-chip ${speedOpen ? "is-open" : ""}`}
             type="button"
-            onClick={() => setSpeedOpen((open) => !open)}
+            onClick={() => {
+              setVoiceOpen(false);
+              setSpeedOpen((open) => !open);
+            }}
             aria-expanded={speedOpen}
             aria-haspopup="dialog"
             aria-label={`Playback speed: ${formatRate(rate)}. Open speed control.`}
@@ -236,13 +338,13 @@ export function NotesPlayer({ markdown, hideAfterId }: { markdown: string; hideA
                 className="lm-dock-speed-range"
                 type="range"
                 min={RATE_MIN}
-                max={RATE_MAX}
+                max={rateMax}
                 step={RATE_STEP}
                 value={rate}
                 autoFocus
                 aria-label="Playback speed"
                 aria-valuetext={formatRate(rate)}
-                style={{ "--seek-pct": `${((rate - RATE_MIN) / (RATE_MAX - RATE_MIN)) * 100}%` } as CSSProperties}
+                style={{ "--seek-pct": `${((rate - RATE_MIN) / (rateMax - RATE_MIN)) * 100}%` } as CSSProperties}
                 onChange={(e) => changeRate(Number(e.target.value), false)}
                 onPointerUp={(e) => changeRate(Number(e.currentTarget.value), true)}
                 onKeyUp={(e) => changeRate(Number(e.currentTarget.value), true)}
@@ -250,7 +352,7 @@ export function NotesPlayer({ markdown, hideAfterId }: { markdown: string; hideA
               <div className="lm-dock-speed-scale">
                 <span>{formatRate(RATE_MIN)}</span>
                 <strong>{formatRate(rate)}</strong>
-                <span>{formatRate(RATE_MAX)}</span>
+                <span>{formatRate(rateMax)}</span>
               </div>
             </div>
           ) : null}

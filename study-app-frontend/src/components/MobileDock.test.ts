@@ -10,8 +10,11 @@ describe("isImmersiveRoute", () => {
     expect(isImmersiveRoute("/system-design/consistent-hashing/project")).toBe(true);
   });
 
+  it("hides the dock on a System Design topic, which has its own back button", () => {
+    expect(isImmersiveRoute("/system-design/caching")).toBe(true);
+  });
+
   it("leaves the reading pages on the normal shell", () => {
     expect(isImmersiveRoute("/system-design")).toBe(false);
-    expect(isImmersiveRoute("/system-design/caching")).toBe(false);
   });
 });

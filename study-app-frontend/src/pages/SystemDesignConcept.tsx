@@ -5,6 +5,7 @@ import { Link, Navigate, useParams } from "react-router-dom";
 import { Button } from "../components/Button";
 import { MarkdownContent } from "../components/MarkdownContent";
 import { NotesPlayer } from "../components/NotesPlayer";
+import "../styles/components/sd-mobile.css";
 import { SdDesignPanel } from "../components/SdDesignPanel";
 import { SdFlagModal } from "../components/SdFlagModal";
 import { speechCapability } from "../components/episodeSpeech";

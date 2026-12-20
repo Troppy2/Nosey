@@ -27,7 +27,10 @@ const IMMERSIVE_PATTERNS = [
   /^\/flashcards\/[^/]+\/modules\/[^/]+$/,
   /^\/kojo\/chat$/,
   /^\/leetcode$/,
-  /^\/system-design\/[^/]+\/(visualizer|project)$/,
+  // System Design topics and their workspaces. The topic page carries its own
+  // back button and the lesson audio dock owns the bottom edge; the hub at
+  // /system-design keeps the nav dock as the way back into the rest of the app.
+  /^\/system-design\/[^/]+(?:\/[^/]+)?$/,
   /^\/mock-interview\/[^/]+\/stage\d$/,
 ];
 
