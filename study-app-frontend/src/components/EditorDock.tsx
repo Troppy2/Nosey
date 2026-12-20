@@ -10,8 +10,6 @@ const icons = { Description: DescriptionIcon, Similar: ProblemListIcon, Solution
 const phoneTabs: Tab[] = ["Description", "Similar", "Code", "Testcase", "Test result", "Solutions", "Kojo", "Notes", "Scratch pad", "Submissions", "Complexity"];
 function panelName(panel: Panel) { return panel.tabs[0] + " panel"; }
 const tabName = (tab: Tab) => (tab === "Testcase" ? "Test cases" : tab);
-/** More shows the selected tab's name when it is hidden, so reserve room for the longest. */
-const longestLabel = (items: Tab[]) => ["More", ...items.map(tabName)].reduce((a, b) => (b.length > a.length ? b : a));
 type MenuItem = {
   key: string;
   label: ReactNode;
@@ -221,7 +219,8 @@ function DockPanel({ panel, locks, select, attach, reorder, mobile, onOpen, onNa
   }, [panel.tabs, locks, rail]);
   // Each tab after the first also takes the strip's gap.
   const total = sizes.slice(0, panel.tabs.length).reduce((sum, size, index) => sum + size + (index ? gap : 0), 0);
-  let room = width - (total > width - 4 ? sizes[panel.tabs.length] ?? 80 : 0) - 4;
+  const moreWidth = Math.max(0, ...sizes.slice(panel.tabs.length));
+  let room = width - (total > width - 4 ? moreWidth || 80 : 0) - 4;
   const visible: Tab[] = [];
   for (const [index, tab] of panel.tabs.entries()) {
     const need = (sizes[index] ?? 0) + (index ? gap : 0);
@@ -255,7 +254,8 @@ function DockPanel({ panel, locks, select, attach, reorder, mobile, onOpen, onNa
     <header className="lc-dock-head" ref={header}>
       <div className="lc-dock-measure" ref={measure} aria-hidden="true">
         {panel.tabs.map((tab) => <span key={tab} className="lc-dock-tab">{label(tab)}</span>)}
-        <span className="lc-dock-tab lc-dock-more"><span>{longestLabel(panel.tabs)}</span><ChevronDownIcon size={14} /></span>
+        {/* One More per tab name: the widest wins, because it can show any hidden tab's name. */}
+        {panel.tabs.map((tab) => <span key={"more-" + tab} className="lc-dock-tab lc-dock-more"><span>{tabName(tab)}</span><ChevronDownIcon size={14} /></span>)}
       </div>
       <div className="lc-dock-strip" ref={strip} role="tablist" aria-label={panelName(panel) + " tabs"}
         onDragOver={(event) => {if(dragging.current) event.preventDefault();}}
