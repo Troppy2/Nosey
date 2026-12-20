@@ -406,3 +406,73 @@
   background: var(--green-lightest);
   color: var(--green-dark);
 }
+
+/* Shapes tray (components/PadShapeTray.tsx) */
+.pad-shape-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-bottom: 1px solid var(--border);
+}
+.pad-shape-tabs button {
+  height: 44px;
+  min-width: 0;
+  padding: 0 var(--space-1);
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+.pad-shape-tabs button:hover {
+  color: var(--ink);
+}
+.pad-shape-tabs button.is-active {
+  border-bottom-color: var(--green-dark);
+  color: var(--ink);
+  font-weight: 600;
+}
+.pad-shape-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+.pad-shape-tile {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  place-items: center;
+  gap: var(--space-1);
+  min-height: 72px;
+  padding: var(--space-2) var(--space-1) var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--white);
+  color: var(--muted);
+  font-size: var(--text-xs);
+  line-height: 1.15;
+  text-align: center;
+  cursor: pointer;
+}
+.pad-shape-tile:hover {
+  background: var(--green-lightest);
+}
+.pad-shape-tile.is-active {
+  border-color: var(--green-dark);
+  background: var(--green-lightest);
+  box-shadow: inset 0 0 0 1px var(--green-dark);
+  color: var(--ink);
+}
+.pad-shape-tile:focus-visible,
+.pad-shape-tabs button:focus-visible {
+  outline: 2px solid var(--green-dark);
+  outline-offset: 2px;
+}
+.pad-shape-thumb {
+  width: 44px;
+  height: 34px;
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}

@@ -287,7 +287,7 @@ function box(id: ShapeId, w: number, h: number): Part[] {
       // A pale fill: a few wide highlighter bands, so the note reads as a note.
       const band = Math.max(8, h / 5);
       for (let y = band / 2; y < h; y += band) {
-        parts.unshift({ pts: [[2, y], [w - 2, y]], fill: { color: STICKY_COLOR, width: band + 1 } });
+        parts.unshift({ pts: [[2, y], [w - 2, y]], fill: { color: STICKY_COLOR, width: band } });
       }
       return parts;
     }

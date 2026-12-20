@@ -24,6 +24,7 @@ import {
 import { evaluatePadMath, scopeKey } from "../lib/api";
 import type { PadCalcResult } from "../lib/types";
 import { PadCalcBar } from "./PadCalcBar";
+import { buildShape, dropCorners, type ShapeId, type ShapeStroke } from "../lib/padShapes";
 import { decodeInk, encodeInk } from "../lib/inkCodec";
 import { traceInk } from "../lib/inkTrace";
 import {
@@ -451,7 +452,19 @@ function loadPenPrefs(): PenPrefs {
   }
 }
 
-type Tool = "pen" | "highlight" | "erase" | "select";
+type Tool = "pen" | "highlight" | "erase" | "select" | "shapes";
+
+// A shape drag shorter than this (screen px) is a tap, dropped at its default size.
+const SHAPE_TAP_PX = 8;
+
+// A shape as page strokes: fill bands lie under the outline as highlighter,
+// the outline is straight-segment ink (shapes are already polylines).
+function shapeStrokes(id: ShapeId, from: [number, number], to: [number, number], look: StrokeLook): Stroke[] {
+  const width = look.w ?? DEFAULT_WIDTH;
+  return buildShape(id, from, to, width).map((s: ShapeStroke): Stroke =>
+    s.fill ? { points: s.points, h: 1, c: s.fill.color, w: Math.round(s.fill.width * INK_SCALE * 10) / 10 } : { points: s.points, ...look, p: 1 },
+  );
+}
 type SelectMode = "lasso" | "box";
 
 function ctxOf(canvas: HTMLCanvasElement | null): CanvasRenderingContext2D | null {
@@ -747,6 +760,7 @@ type Gesture =
       // after that resizes and rotates the shape until the pen lifts.
       shape?: { kind: ShapeKind; base: number[]; cx: number; cy: number; ax: number; ay: number };
     }
+  | { kind: "shape"; pointerId: number; id: ShapeId; from: [number, number]; to: [number, number]; look: StrokeLook }
   | { kind: "erase"; pointerId: number; snapshot: Stroke[]; remaining: Stroke[]; last?: [number, number] }
   | { kind: "pan"; pointerId: number; startX: number; startY: number; camX: number; camY: number }
   | { kind: "select"; pointerId: number; mode: SelectMode; points: number[] }
@@ -806,6 +820,12 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
     return saved === null ? true : saved === "1";
   });
   const [tool, setTool] = useState<Tool>("pen");
+  const [shapeId, setShapeId] = useState<ShapeId>("rect");
+  const shapeIdRef = useRef<ShapeId>("rect");
+  shapeIdRef.current = shapeId;
+  const [labelText, setLabelText] = useState("");
+  const labelTextRef = useRef("");
+  labelTextRef.current = labelText;
   const [prefs, setPrefs] = useState<PenPrefs>(loadPenPrefs);
   // Question annotations use the highlighter when it is picked, else the pen.
   useEffect(() => {
@@ -1056,6 +1076,21 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
     const { scale } = dimsRef.current;
     let dirty: DirtyBox | null = null;
     for (const gesture of gesturesRef.current.values()) {
+      if (gesture.kind === "shape") {
+        const placed = shapeStrokes(gesture.id, gesture.from, gesture.to, gesture.look);
+        for (const s of placed) {
+          styleStroke(ctx, s);
+          ctx.lineWidth *= widthScaleFor(scale);
+          drawSmoothPath(ctx, s.points, scale, scale, true);
+          ctx.globalAlpha = 1;
+        }
+        const sb = strokeBounds(placed);
+        if (sb) {
+          const pad = 40 * widthScaleFor(scale) + 4;
+          dirty = growBox(dirty, sb.minX * scale - pad, sb.minY * scale - pad, sb.maxX * scale + pad, sb.maxY * scale + pad);
+        }
+        continue;
+      }
       if (gesture.kind !== "draw") continue;
       styleStroke(ctx, gesture.look);
       ctx.lineWidth *= widthScaleFor(scale);
@@ -1666,6 +1701,23 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
 
     if (gesture.kind === "pan") return;
 
+    if (gesture.kind === "shape") {
+      clearLive();
+      // A tap drops the shape at its default size; a drag sizes it.
+      const tap = Math.hypot(gesture.to[0] - gesture.from[0], gesture.to[1] - gesture.from[1]) * scale < SHAPE_TAP_PX;
+      const [a, b] = tap ? dropCorners(gesture.id, gesture.from) : [gesture.from, gesture.to];
+      const placed = shapeStrokes(gesture.id, a, b, gesture.look);
+      if (placed.length === 0) return;
+      const next = [...prev, ...placed];
+      if (next.length > MAX_STROKES_PER_QUESTION || encodeInk(next).length > MAX_STROKES_JSON_CHARS) {
+        setNotice("The page is too full for another shape. Erase something first.");
+        return;
+      }
+      pushHistory(prev);
+      commitStrokes(next);
+      return;
+    }
+
     if (gesture.kind === "erase") {
       // By identity, not count: a precise erase that trims a stroke's end
       // leaves the count unchanged, and comparing lengths threw that away.
@@ -1887,6 +1939,29 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
       return;
     }
 
+    if (tool === "shapes") {
+      const [sx, sy] = toLogical(e.clientX, e.clientY);
+      if (shapeIdRef.current === "text") {
+        placeLabel(sx, sy);
+        return;
+      }
+      clearLive();
+      const pen = prefsRef.current;
+      gesturesRef.current.set(e.pointerId, {
+        kind: "shape",
+        pointerId: e.pointerId,
+        id: shapeIdRef.current,
+        from: [sx, sy],
+        to: [sx, sy],
+        look: {
+          ...(pen.color !== DEFAULT_INK ? { c: pen.color } : {}),
+          ...(pen.width !== DEFAULT_WIDTH ? { w: pen.width } : {}),
+        },
+      });
+      scheduleFrame();
+      return;
+    }
+
     clearLive();
     const [x, y] = toLogical(e.clientX, e.clientY);
     // The look of this stroke is fixed when it starts, so changing the pen
@@ -1994,6 +2069,12 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
     }
 
     const at = worldMapper();
+
+    if (gesture.kind === "shape") {
+      gesture.to = at(e.clientX, e.clientY);
+      scheduleFrame();
+      return;
+    }
 
     if (gesture.kind === "move") {
       const [x, y] = at(e.clientX, e.clientY);
@@ -2142,7 +2223,7 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
     else if (gesture.kind === "draw") {
       if (gesture.hold) window.clearTimeout(gesture.hold.timer);
       clearLive();
-    }
+    } else if (gesture.kind === "shape") clearLive();
     drawOverlay();
   }
 
@@ -2339,6 +2420,43 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
       hoverRef.current = null;
       scheduleFrame();
     }
+  }
+
+  function chooseShape(id: ShapeId) {
+    setShapeId(id);
+    if (toolRef.current !== "shapes") chooseTool("shapes");
+  }
+
+  // A text label is the typed words drawn in pen strokes at the tapped spot,
+  // then selected so it can be moved or resized like pasted text.
+  function placeLabel(x: number, y: number) {
+    const typed = labelTextRef.current.trim();
+    if (!typed) {
+      setNotice("Type the label first, then tap where it goes.");
+      return;
+    }
+    const { text } = normalizeForPen(typed);
+    const laid = layoutTextAsInk(text, 520, PASTED_TEXT_SCALE);
+    if (laid.strokes.length === 0) {
+      setNotice("There's no text to draw in that label.");
+      return;
+    }
+    const pen = prefsRef.current;
+    const look = pen.color !== DEFAULT_INK ? { c: pen.color } : {};
+    const placed: Stroke[] = laid.strokes.map((points) => ({
+      points: points.map((v, i) => round1(i % 2 === 0 ? x + v : y + v)),
+      ...look,
+    }));
+    const prev = localStrokesRef.current;
+    const next = [...prev, ...placed];
+    if (next.length > MAX_STROKES_PER_QUESTION || encodeInk(next).length > MAX_STROKES_JSON_CHARS) {
+      setNotice("The page is too full for that label. Erase something first.");
+      return;
+    }
+    pushHistory(prev);
+    commitStrokes(next);
+    setSelection(placed);
+    setTool("select");
   }
 
   function toggleFingerDraw() {
@@ -2636,6 +2754,8 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
 
   const railActions: PadRailActions = {
     chooseTool,
+    chooseShape,
+    setLabelText,
     setColor: pickInkColor,
     setWidth: pickInkWidth,
     setHlColor: pickHighlightColor,
@@ -2712,6 +2832,8 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
       <PadToolRail
         layout={railLayout}
         tool={tool}
+        shapeId={shapeId}
+        labelText={labelText}
         selectMode={selectMode}
         prefs={prefs}
         limits={{ penWidth: PEN_WIDTH_RANGE, hlWidth: HIGHLIGHT_WIDTH_RANGE, eraser: [ERASER_MIN_PX, ERASER_MAX_PX], zoom: [MIN_ZOOM, MAX_ZOOM] }}
