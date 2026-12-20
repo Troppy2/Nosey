@@ -25,6 +25,7 @@ import { evaluatePadMath, scopeKey } from "../lib/api";
 import type { PadCalcResult } from "../lib/types";
 import { PadCalcBar } from "./PadCalcBar";
 import { buildShape, dropCorners, type ShapeId, type ShapeStroke } from "../lib/padShapes";
+import { pickStrokeAt, selectInShape } from "../lib/padSelect";
 import { decodeInk, encodeInk } from "../lib/inkCodec";
 import { traceInk } from "../lib/inkTrace";
 import {
@@ -607,36 +608,15 @@ function strokeHit(points: number[], x: number, y: number, radius: number): bool
   return false;
 }
 
-function pointInPolygon(x: number, y: number, poly: number[]): boolean {
-  let inside = false;
-  const n = poly.length / 2;
-  for (let i = 0, j = n - 1; i < n; j = i++) {
-    const xi = poly[i * 2];
-    const yi = poly[i * 2 + 1];
-    const xj = poly[j * 2];
-    const yj = poly[j * 2 + 1];
-    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
-  }
-  return inside;
+// Half of a stroke's drawn width, in logical units: the reach of its edge.
+function strokeHalfWidth(stroke: Stroke): number {
+  return (stroke.w ?? (stroke.h ? HIGHLIGHT_WIDTH : DEFAULT_WIDTH)) / INK_SCALE / 2;
 }
 
-// A stroke is picked up when at least half of its points fall inside the
-// shape, so a lasso that clips a tail of a long stroke leaves it alone.
-function strokesInShape(strokes: Stroke[], mode: SelectMode, shape: number[]): Stroke[] {
-  const x0 = shape[0];
-  const y0 = shape[1];
-  const x1 = shape[shape.length - 2];
-  const y1 = shape[shape.length - 1];
-  const inside = (x: number, y: number) =>
-    mode === "box"
-      ? x >= Math.min(x0, x1) && x <= Math.max(x0, x1) && y >= Math.min(y0, y1) && y <= Math.max(y0, y1)
-      : pointInPolygon(x, y, shape);
-  return strokes.filter((stroke) => {
-    const n = stroke.points.length / 2;
-    let hit = 0;
-    for (let i = 0; i < n; i++) if (inside(stroke.points[i * 2], stroke.points[i * 2 + 1])) hit++;
-    return n > 0 && hit * 2 >= n;
-  });
+// What a lasso or box would pick up right now (lib/padSelect has the rules).
+// `wrap` is Ctrl, Cmd or Alt held: only strokes almost entirely inside.
+function strokesInShape(strokes: Stroke[], mode: SelectMode, points: number[], scale: number, wrap: boolean): Stroke[] {
+  return selectInShape(strokes, { mode, points }, { scale, wrap, halfWidth: strokeHalfWidth });
 }
 
 // Transforms keep the stroke's look (color, width, highlighter flag): dropping
@@ -763,7 +743,20 @@ type Gesture =
   | { kind: "shape"; pointerId: number; id: ShapeId; from: [number, number]; to: [number, number]; look: StrokeLook }
   | { kind: "erase"; pointerId: number; snapshot: Stroke[]; remaining: Stroke[]; last?: [number, number] }
   | { kind: "pan"; pointerId: number; startX: number; startY: number; camX: number; camY: number }
-  | { kind: "select"; pointerId: number; mode: SelectMode; points: number[] }
+  | {
+      kind: "select";
+      pointerId: number;
+      mode: SelectMode;
+      points: number[];
+      // Shift: what this drag picks is added to the selection (a tap toggles).
+      add: boolean;
+      // Ctrl, Cmd or Alt: pick only what is almost entirely inside.
+      wrap: boolean;
+      // A finger taps with a wider reach than a pen.
+      coarse: boolean;
+      // What the shape would pick if the pen lifted now, drawn as it moves.
+      preview: Stroke[];
+    }
   | { kind: "move"; pointerId: number; startX: number; startY: number; base: Stroke[]; rest: Stroke[]; dx: number; dy: number }
   | { kind: "scale"; pointerId: number; ax: number; ay: number; startDist: number; base: Stroke[]; rest: Stroke[]; factor: number }
   | { kind: "rotate"; pointerId: number; cx: number; cy: number; startAngle: number; base: Stroke[]; rest: Stroke[]; angle: number };
@@ -1115,6 +1108,17 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
     liveDirtyRef.current = dirty;
   }
 
+  // The strokes a select drag would pick if it ended here. A drag too short to
+  // be a lasso (a tap in progress) previews nothing.
+  function pickPreview(gesture: Extract<Gesture, { kind: "select" }>): Stroke[] {
+    const { scale } = dimsRef.current;
+    const p = gesture.points;
+    let extent = 0;
+    for (let i = 2; i < p.length; i += 2) extent = Math.max(extent, Math.hypot(p[i] - p[0], p[i + 1] - p[1]));
+    if (extent * scale < 6) return [];
+    return strokesInShape(localStrokesRef.current, gesture.mode, p, scale, gesture.wrap);
+  }
+
   function drawOverlay() {
     const canvas = overlayCanvasRef.current;
     const ctx = ctxOf(canvas);
@@ -1195,22 +1199,58 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
       dirty = growBox(dirty, hover[0] * scale - radius - 2, hover[1] * scale - radius - 2, hover[0] * scale + radius + 2, hover[1] * scale + radius + 2);
     }
     if (active?.kind === "select" && active.points.length >= 4) {
-      // Just a thin dashed trail of where the pen went, like Samsung Notes;
-      // the strokes it catches are picked when the pen lifts.
+      const p = active.points;
+      // What would be picked: a soft halo behind each stroke, so the person
+      // sees the catch before lifting the pen (Excalidraw and GoodNotes do the same).
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.setLineDash([]);
+      ctx.strokeStyle = "rgba(113, 131, 85, 0.45)";
+      const widen = widthScaleFor(scale);
+      for (const stroke of active.preview) {
+        const sp = stroke.points;
+        if (sp.length < 2) continue;
+        ctx.lineWidth = Math.max(8, ((stroke.w ?? (stroke.h ? HIGHLIGHT_WIDTH : DEFAULT_WIDTH)) / INK_SCALE) * widen * scale * 0.8 + 6);
+        ctx.beginPath();
+        ctx.moveTo(sp[0] * scale, sp[1] * scale);
+        if (sp.length === 2) ctx.lineTo(sp[0] * scale + 0.1, sp[1] * scale);
+        for (let i = 2; i < sp.length; i += 2) ctx.lineTo(sp[i] * scale, sp[i + 1] * scale);
+        ctx.stroke();
+        const sb = strokeBounds([stroke]);
+        if (sb) {
+          const reach = ctx.lineWidth + 2;
+          dirty = growBox(dirty, sb.minX * scale - reach, sb.minY * scale - reach, sb.maxX * scale + reach, sb.maxY * scale + reach);
+        }
+      }
+      // The region itself: a faint wash, a dashed edge, and the line that will
+      // close the loop when the pen lifts.
       ctx.strokeStyle = SELECT_COLOR;
+      ctx.fillStyle = "rgba(113, 131, 85, 0.08)";
       ctx.lineWidth = 1.2;
       ctx.setLineDash([4, 4]);
-      const p = active.points;
       ctx.beginPath();
       if (active.mode === "box") {
         const x0 = p[0] * scale;
         const y0 = p[1] * scale;
         ctx.rect(x0, y0, p[p.length - 2] * scale - x0, p[p.length - 1] * scale - y0);
+        ctx.fill();
+        ctx.stroke();
       } else {
         ctx.moveTo(p[0] * scale, p[1] * scale);
         for (let i = 2; i < p.length; i += 2) ctx.lineTo(p[i] * scale, p[i + 1] * scale);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(p[0] * scale, p[1] * scale);
+        for (let i = 2; i < p.length; i += 2) ctx.lineTo(p[i] * scale, p[i + 1] * scale);
+        ctx.closePath();
+        ctx.fill();
+        ctx.globalAlpha = 0.5;
+        ctx.beginPath();
+        ctx.moveTo(p[p.length - 2] * scale, p[p.length - 1] * scale);
+        ctx.lineTo(p[0] * scale, p[1] * scale);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
       }
-      ctx.stroke();
       ctx.setLineDash([]);
       const tb = strokeBounds([{ points: p }]);
       if (tb) dirty = growBox(dirty, tb.minX * scale - 2, tb.minY * scale - 2, tb.maxX * scale + 2, tb.maxY * scale + 2);
@@ -1759,16 +1799,20 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
       let extent = 0;
       for (let i = 2; i < p.length; i += 2) extent = Math.max(extent, Math.hypot(p[i] - p[0], p[i + 1] - p[1]));
       let picked: Stroke[] = [];
+      let tapped: Stroke | null = null;
       if (extent * scale < 6) {
-        // A tap: pick the stroke under the finger, if any.
-        for (let i = prev.length - 1; i >= 0; i--) {
-          if (strokeHit(prev[i].points, p[0], p[1], 10 / scale)) {
-            picked = [prev[i]];
-            break;
-          }
-        }
+        // A tap: pick the stroke nearest the finger, if any.
+        tapped = pickStrokeAt(prev, p[0], p[1], { scale, halfWidth: strokeHalfWidth, coarse: gesture.coarse });
+        if (tapped) picked = [tapped];
       } else {
-        picked = strokesInShape(prev, gesture.mode, p);
+        picked = strokesInShape(prev, gesture.mode, p, scale, gesture.wrap);
+      }
+      if (gesture.add) {
+        const held = selectedRef.current;
+        // Shift+tap on something already selected takes it back out.
+        picked = tapped && held.includes(tapped)
+          ? held.filter((s) => s !== tapped)
+          : prev.filter((s) => held.includes(s) || picked.includes(s));
       }
       setSelection(picked);
       drawOverlay();
@@ -1894,7 +1938,8 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
       const { scale } = dimsRef.current;
       const sel = selectedRef.current;
       const b = sel.length ? strokeBounds(sel) : null;
-      if (b) {
+      // Shift keeps the selection and adds to it, so its handles stay out of the way.
+      if (b && !e.shiftKey) {
         const pad = SELECT_PAD_PX / scale;
         const corners: [number, number][] = [
           [b.minX - pad, b.minY - pad],
@@ -1934,8 +1979,17 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
           return;
         }
       }
-      setSelection([]);
-      gesturesRef.current.set(e.pointerId, { kind: "select", pointerId: e.pointerId, mode: selectMode, points: [x, y] });
+      if (!(e.shiftKey && sel.length)) setSelection([]);
+      gesturesRef.current.set(e.pointerId, {
+        kind: "select",
+        pointerId: e.pointerId,
+        mode: selectMode,
+        points: [x, y],
+        add: e.shiftKey && sel.length > 0,
+        wrap: e.ctrlKey || e.metaKey || e.altKey,
+        coarse: e.pointerType === "touch",
+        preview: [],
+      });
       return;
     }
 
@@ -2118,6 +2172,9 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
           gesture.points.push(lx, ly);
         }
       }
+      // Show what lifting the pen now would pick, so a loose loop is corrected
+      // before it grabs the wrong thing rather than after.
+      gesture.preview = pickPreview(gesture);
       scheduleFrame();
       return;
     }
