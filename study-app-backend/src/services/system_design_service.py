@@ -55,6 +55,17 @@ class SystemDesignService:
 
     async def get_progress(self, user_id: int, session: AsyncSession) -> dict[str, SDProgressDTO]:
         rows = await SystemDesignRepository(session).get_progress(user_id)
+        # A module that gained a part (the practice design) reopens for anyone who
+        # finished it before: completion always follows the parts it has now.
+        reopened = False
+        for row in rows.values():
+            if row.completed_at is not None and not all(
+                getattr(row, f"{name}_done") for name in required_parts(row.concept_id)
+            ):
+                row.completed_at = None
+                reopened = True
+        if reopened:
+            await session.commit()
         return {concept_id: self._to_dto(row) for concept_id, row in rows.items()}
 
     async def get_submission(

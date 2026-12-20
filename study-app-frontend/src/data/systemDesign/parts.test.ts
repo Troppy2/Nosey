@@ -5,12 +5,12 @@ import { conceptParts } from "./parts";
 import { validateConcept } from "./validate";
 
 describe("conceptParts", () => {
-  it("gives a module with exercises all five parts", () => {
-    expect(conceptParts(caching)).toEqual(["notes", "video", "visualizer", "project", "quiz"]);
+  it("gives a module with exercises and a practice design all six parts", () => {
+    expect(conceptParts(caching)).toEqual(["notes", "video", "visualizer", "project", "design", "quiz"]);
   });
 
-  it("gives a module without exercises notes, video and quiz", () => {
-    const reading = { ...caching, visualizer: undefined, project: undefined };
+  it("gives a module without exercises or a design notes, video and quiz", () => {
+    const reading = { ...caching, visualizer: undefined, project: undefined, design: undefined };
     expect(conceptParts(reading)).toEqual(["notes", "video", "quiz"]);
     expect(validateConcept(reading)).toEqual([]);
   });
@@ -37,11 +37,27 @@ describe("conceptParts", () => {
     expect(validateConcept(study)).toEqual([]);
   });
 
-  it("refuses a case study without a design, and a design outside a case study", () => {
-    const reading = { ...caching, visualizer: undefined, project: undefined };
+  it("refuses a case study without a design, or with a focus", () => {
+    const reading = { ...caching, visualizer: undefined, project: undefined, design: undefined };
     expect(validateConcept({ ...reading, kind: "case-study" })).toContain("a case study needs a design part");
     expect(
-      validateConcept({ ...reading, design: { prompt: "a", scope: "b", reference: "c" } }),
-    ).toContain("only case studies have a design part");
+      validateConcept({
+        ...reading,
+        kind: "case-study",
+        design: { prompt: "a", scope: "b", reference: "c", focus: ["api", "tradeoffs"] },
+      }),
+    ).toContain("a case study is graded on every row, so it has no focus");
+  });
+
+  it("gives a practice design a focus of 2 to 4 known rubric rows", () => {
+    const reading = { ...caching, visualizer: undefined, project: undefined };
+    const practice = (focus?: string[]) => ({ ...reading, design: { prompt: "a", scope: "b", reference: "c", focus } });
+    expect(validateConcept(practice(["api", "tradeoffs"]))).toEqual([]);
+    expect(conceptParts(practice(["api", "tradeoffs"]))).toEqual(["notes", "video", "design", "quiz"]);
+    for (const bad of [undefined, ["api"], ["api", "tradeoffs", "estimates", "requirements", "data_model"]]) {
+      expect(validateConcept(practice(bad))).toContain("a practice design needs a focus of 2 to 4 rubric rows");
+    }
+    expect(validateConcept(practice(["api", "nope"]))).toContain("design focus names an unknown or repeated rubric row");
+    expect(validateConcept(practice(["api", "api"]))).toContain("design focus names an unknown or repeated rubric row");
   });
 });

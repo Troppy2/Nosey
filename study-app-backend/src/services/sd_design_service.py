@@ -31,6 +31,7 @@ from src.schemas.system_design_schema import (
 )
 from src.services import sd_rubric
 from src.services.llm_service import LLMService
+from src.services.sd_module_parts import design_focus
 from src.services.system_design_service import SystemDesignService, validate_concept_id
 from src.utils.exceptions import LLMException, ValidationException
 from src.utils.logger import get_logger
@@ -70,9 +71,24 @@ def clean_sections(raw: dict[str, str]) -> dict[str, str]:
     return sections
 
 
-def build_prompt(body: SDDesignGradeRequest, sections: dict[str, str], has_image: bool) -> str:
+def build_prompt(
+    body: SDDesignGradeRequest,
+    sections: dict[str, str],
+    has_image: bool,
+    focus: tuple[str, ...] | None = None,
+) -> str:
+    """`focus` is a module's mini design: only those rows and their sections are
+    shown and graded."""
+    graded = sd_rubric.focus_ids(focus)
+    shown = [key for key in DESIGN_SECTIONS if key in graded]
     doc = "\n\n".join(
-        f"## {_SECTION_LABELS[key]}\n{sections[key] or '(left empty)'}" for key in DESIGN_SECTIONS
+        f"## {_SECTION_LABELS[key]}\n{sections[key] or '(left empty)'}" for key in shown
+    )
+    scope_line = (
+        ""
+        if len(graded) == len(sd_rubric.ROWS)
+        else "This is a short practice design for one module. Grade ONLY the rubric rows listed below; "
+        "the student was not asked for the other parts, so ignore their absence.\n"
     )
     level = _LEVEL_GUIDE.get((body.level or "").lower(), _LEVEL_GUIDE["junior"])
     image_line = (
@@ -91,20 +107,20 @@ REFERENCE DESIGN (private to you; one good answer among many, not the only right
 STUDENT'S DESIGN DOCUMENT:
 {doc}
 
-Grade it as you would for {level}
+{scope_line}Grade it as you would for {level}
 Score every rubric row with exactly one verdict: strong, pass, borderline or needs_work.
 - An empty or missing part is needs_work for its row.
 - Reward a different design than the reference when it meets the requirements and is justified.
-- communication is how clearly the whole document reasons, not a separate section.
+- communication, when listed, is how clearly the whole document reasons, not a separate section.
 
 RUBRIC ROWS:
-{sd_rubric.rubric_prompt_block()}
+{sd_rubric.rubric_prompt_block(graded)}
 
 For each row write one short sentence the student reads: what was good, or what is missing and what to add.
 Sentence case, no all caps, no em dashes.
 
 Return JSON only:
-{{"rows": {{"requirements": "pass", ...one entry per row id}}, "notes": {{"requirements": "one sentence", ...}}, "summary": "two or three sentences on the design overall and the single most useful next step"}}"""
+{{"rows": {{"{graded[0]}": "pass", ...one entry per row id listed above}}, "notes": {{"{graded[0]}": "one sentence", ...}}, "summary": "two or three sentences on the design overall and the single most useful next step"}}"""
 
 
 async def vision_json(prompt: str, image_b64: str, required: str) -> dict:
@@ -140,6 +156,7 @@ class SDDesignGrader:
 
 
 def _rows_dto(result: sd_rubric.RubricResult, notes: dict) -> list[SDDesignRow]:
+    """One entry per graded row (all eight, or a module's focus rows)."""
     return [
         SDDesignRow(
             id=row.id,
@@ -148,6 +165,7 @@ def _rows_dto(result: sd_rubric.RubricResult, notes: dict) -> list[SDDesignRow]:
             note=str(notes.get(row.id) or "").strip()[:_MAX_NOTE],
         )
         for row in sd_rubric.ROWS
+        if row.id in result.rows
     ]
 
 
@@ -157,7 +175,9 @@ def _attempt_dto(row: SDDesignAttempt) -> SDDesignAttemptDTO:
         sections=json.loads(row.sections_json or "{}"),
         rows=rows,
         total=row.total,
-        max_total=sd_rubric.MAX_TOTAL,
+        # An attempt stores only the rows it graded, so a mini design reads 3 x n.
+        max_total=sd_rubric.POINTS["strong"] * max(1, len(rows)),
+        pass_total=sd_rubric.pass_total(len(rows)),
         passed=row.passed,
         verdict=row.verdict,
         summary=row.summary,
@@ -197,12 +217,14 @@ class SDDesignService:
         tz_offset_minutes: int = 0,
     ) -> SDDesignGradeResponse:
         validate_concept_id(concept_id)
-        prompt = build_prompt(body, sections, has_image=bool(body.image_b64))
+        # Which rows count comes from the server's manifest, never the client.
+        focus = design_focus(concept_id)
+        prompt = build_prompt(body, sections, has_image=bool(body.image_b64), focus=focus)
         # No transaction is held across the model call (GH #169).
         await session.commit()
         data = await SDDesignGrader().grade(prompt, body.image_b64)
 
-        result = sd_rubric.evaluate(dict(data.get("rows") or {}))
+        result = sd_rubric.evaluate(dict(data.get("rows") or {}), focus)
         rows = _rows_dto(result, dict(data.get("notes") or {}))
         summary = str(data.get("summary") or "").strip()[:_MAX_SUMMARY]
 

@@ -6,7 +6,7 @@ export type ModulePart = (typeof ALL_PARTS)[number];
 
 /**
  * The parts this module actually has. Notes, video and quiz always; the two
- * Python exercises and the case-study design part only when authored. Completion counts exactly these, here
+ * Python exercises only when authored, and the design part (a case study's whole design or a module's short practice) when authored. Completion counts exactly these, here
  * and on the server (sd_module_parts.json).
  */
 export function conceptParts(concept: Concept): ModulePart[] {

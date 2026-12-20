@@ -12,7 +12,7 @@ state, no LLM.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Mapping
+from typing import Iterable, Mapping
 
 # The mock interview ladder, best first, with the points each row earns.
 VERDICTS: tuple[str, ...] = ("strong", "pass", "borderline", "needs_work")
@@ -78,12 +78,31 @@ PASS_TOTAL = 14
 MAX_TOTAL = POINTS["strong"] * len(ROWS)
 
 
+def pass_total(row_count: int) -> int:
+    """The pass mark for a design graded on `row_count` rows: the full rubric's
+    14 of 24 scaled down and rounded up, so a module's mini design needs the
+    same "a little better than borderline" on the rows it grades."""
+    if row_count >= len(ROWS):
+        return PASS_TOTAL
+    return -(-PASS_TOTAL * max(1, row_count) // len(ROWS))
+
+
+def focus_ids(focus: Iterable[str] | None) -> tuple[str, ...]:
+    """The rows a design is graded on, in rubric order. No focus, or a focus
+    that names no known row, means the whole rubric."""
+    wanted = set(focus or ())
+    ids = tuple(row_id for row_id in ROW_IDS if row_id in wanted)
+    return ids or ROW_IDS
+
+
 @dataclass(frozen=True)
 class RubricResult:
     rows: dict[str, str]
     total: int
     passed: bool
     verdict: str
+    max_total: int = MAX_TOTAL
+    pass_total: int = PASS_TOTAL
 
 
 def normalize_verdict(value: object) -> str:
@@ -91,24 +110,37 @@ def normalize_verdict(value: object) -> str:
     return text if text in POINTS else "needs_work"
 
 
-def evaluate(row_verdicts: Mapping[str, object]) -> RubricResult:
+def evaluate(row_verdicts: Mapping[str, object], focus: Iterable[str] | None = None) -> RubricResult:
     """Score a design. Missing or unknown verdicts count as needs_work, so a
-    grader that skips a row can never pass the design by omission."""
-    rows = {row_id: normalize_verdict(row_verdicts.get(row_id)) for row_id in ROW_IDS}
+    grader that skips a row can never pass the design by omission.
+
+    `focus` limits grading to those rows (a module's mini design); the pass mark
+    scales with the row count."""
+    ids = focus_ids(focus)
+    rows = {row_id: normalize_verdict(row_verdicts.get(row_id)) for row_id in ids}
     total = sum(POINTS[verdict] for verdict in rows.values())
-    passed = total >= PASS_TOTAL and "needs_work" not in rows.values()
-    return RubricResult(rows=rows, total=total, passed=passed, verdict=overall_verdict(total, passed))
+    needed = pass_total(len(ids))
+    passed = total >= needed and "needs_work" not in rows.values()
+    return RubricResult(
+        rows=rows,
+        total=total,
+        passed=passed,
+        verdict=overall_verdict(total, passed, len(ids)),
+        max_total=POINTS["strong"] * len(ids),
+        pass_total=needed,
+    )
 
 
-def overall_verdict(total: int, passed: bool) -> str:
+def overall_verdict(total: int, passed: bool, row_count: int = len(ROWS)) -> str:
     """Map a total onto the ladder. Only a passing design can be pass or strong."""
-    average = total / len(ROWS)
+    average = total / max(1, row_count)
     if passed:
         return "strong" if average >= 2.5 else "pass"
     return "borderline" if average >= 1 else "needs_work"
 
 
-def rubric_prompt_block() -> str:
-    """The rows as the grader sees them."""
-    lines = [f"- {row.id} ({row.label}): {row.looks_for}" for row in ROWS]
+def rubric_prompt_block(focus: Iterable[str] | None = None) -> str:
+    """The rows as the grader sees them (only the focus rows for a mini design)."""
+    ids = set(focus_ids(focus))
+    lines = [f"- {row.id} ({row.label}): {row.looks_for}" for row in ROWS if row.id in ids]
     return "\n".join(lines)

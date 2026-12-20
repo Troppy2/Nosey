@@ -169,7 +169,7 @@ describe("SystemDesign track layout", () => {
 
   it("counts progress in words rather than only a bar", async () => {
     renderTrack();
-    expect((await screen.findAllByText(/0 of 5 done/i)).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText(/0 of 6 done/i)).length).toBeGreaterThan(0);
   });
 });
 

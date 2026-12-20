@@ -2,6 +2,7 @@ import { normalizeSource } from "../raw";
 import type { Concept } from "../types";
 import { consistentHashingFrq, consistentHashingMcq } from "./quiz";
 
+import designRaw from "./design.md?raw";
 import notesRaw from "./notes.md?raw";
 import visualizerStarterRaw from "./visualizer/starter/hashring.py?raw";
 import visualizerTestsRaw from "./visualizer/tests.py?raw";
@@ -76,6 +77,14 @@ export const consistentHashing: Concept = {
     ],
     mockPackages: [],
     testModule: normalizeSource(projectTestsRaw),
+  },
+
+  // A short practice design, graded by Kojo on only the rubric rows this module teaches.
+  design: {
+    prompt: "A login service keeps user sessions in a cluster of cache nodes. Nodes are added and removed several times a week. Design how sessions are spread across the nodes.",
+    scope: "Every access is by session id. Losing a node should not log everyone out. Show how a key finds its node, and what changes when the cluster does.",
+    focus: ["data_model", "deep_dive"],
+    reference: normalizeSource(designRaw),
   },
 
   quiz: { mcq: consistentHashingMcq, frq: consistentHashingFrq },

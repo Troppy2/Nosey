@@ -16,7 +16,9 @@ import type { Concept, Exercise } from "./types";
 
 const EM_DASH = "\u2014";
 
-const PARTS_MANIFEST: Record<string, string[]> = JSON.parse(partsManifestRaw).modules;
+const MANIFEST = JSON.parse(partsManifestRaw) as { modules: Record<string, string[]>; focus: Record<string, string[]> };
+const PARTS_MANIFEST: Record<string, string[]> = MANIFEST.modules;
+const FOCUS_MANIFEST: Record<string, string[]> = MANIFEST.focus;
 
 function sourceStrings(concept: Concept): string[] {
   const exerciseStrings = (exercise: Exercise) => [
@@ -80,11 +82,26 @@ describe.each(SD_CONCEPTS.map((concept) => [concept.id, concept] as const))(
       const listed = PARTS_MANIFEST[concept.id];
       const parts = conceptParts(concept);
       if (listed === undefined) {
-        // Unlisted means all five on the server.
+        // Unlisted means the original five on the server (custom topics only; every bundled module is listed).
         expect(parts).toEqual(["notes", "video", "visualizer", "project", "quiz"]);
       } else {
         expect([...listed].sort()).toEqual([...parts].sort());
       }
+    });
+
+    it("grades its practice design on the rows the server's manifest names", () => {
+      if (!concept.design) {
+        expect(FOCUS_MANIFEST[concept.id]).toBeUndefined();
+      } else if (concept.kind === "case-study") {
+        expect(concept.design.focus).toBeUndefined();
+        expect(FOCUS_MANIFEST[concept.id]).toBeUndefined();
+      } else {
+        expect([...(concept.design.focus ?? [])].sort()).toEqual([...(FOCUS_MANIFEST[concept.id] ?? [])].sort());
+      }
+    });
+
+    it("gives every built-in module a design part", () => {
+      expect(concept.design).toBeDefined();
     });
 
     it("gives both exercises at least one editable file", () => {

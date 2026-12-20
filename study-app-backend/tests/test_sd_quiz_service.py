@@ -214,6 +214,8 @@ async def test_a_passing_quiz_that_completes_the_concept_sets_completed_at(db_se
         service = SystemDesignService()
         for sub_module in ("notes", "video", "visualizer", "project"):
             await service.mark_sub_module(user.id, "caching", sub_module, True, session)
+        # The practice design is graded elsewhere; it is the last part before the quiz.
+        await SystemDesignRepository(session).upsert_progress(user.id, "caching", design_done=True)
 
         response = await _grade(session, user.id, _request(mcq_correct=3), _grader(_grades(5)))
 

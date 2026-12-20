@@ -2,6 +2,7 @@ import { normalizeSource } from "../raw";
 import type { Concept } from "../types";
 import { cachingFrq, cachingMcq } from "./quiz";
 
+import designRaw from "./design.md?raw";
 import notesRaw from "./notes.md?raw";
 import visualizerStarterRaw from "./visualizer/starter/cache.py?raw";
 import visualizerTestsRaw from "./visualizer/tests.py?raw";
@@ -79,6 +80,14 @@ export const caching: Concept = {
     ],
     mockPackages: [],
     testModule: normalizeSource(projectTestsRaw),
+  },
+
+  // A short practice design, graded by Kojo on only the rubric rows this module teaches.
+  design: {
+    prompt: "A product page needs 20,000 reads a second, but the database behind it handles about 2,000. Design the caching that closes the gap.",
+    scope: "A few hundred popular products take most of the traffic. Prices change a few times a day and must show up quickly. Explain where the cache can fail you, not only where it helps.",
+    focus: ["deep_dive", "tradeoffs"],
+    reference: normalizeSource(designRaw),
   },
 
   quiz: { mcq: cachingMcq, frq: cachingFrq },

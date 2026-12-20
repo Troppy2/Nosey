@@ -22,7 +22,7 @@ import type {
   SystemDesignQuizResult,
 } from "../lib/types";
 import { splitLessonBlocks } from "./LearningModuleLesson";
-import { SD_EMPTY_PROGRESS, doneCount, isSubModuleDone, subModulesOf } from "./SystemDesign";
+import { SD_EMPTY_PROGRESS, designLabel, doneCount, isSubModuleDone, subModulesOf } from "./SystemDesign";
 
 /** Written answers this short are not an attempt at the question. */
 const MIN_FRQ_CHARS = 40;
@@ -354,7 +354,7 @@ export default function SystemDesignConcept() {
       {concept.design ? (
         <section className="sd-panel" id="sd-panel-design">
           <header className="sd-panel-head">
-            <h2>Your design</h2>
+            <h2>{designLabel(concept)}</h2>
             {entry.designDone ? (
               <span className="sd-done-flag">
                 <CheckIcon size={16} />

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { SD_DESIGN_SECTIONS } from "../data/systemDesign/rubric";
+import { SD_DESIGN_SECTIONS, SD_RUBRIC } from "../data/systemDesign/rubric";
 import type { DesignExercise } from "../data/systemDesign/types";
 import { getSystemDesignDesign, gradeSystemDesignDesign, scopeKey } from "../lib/api";
 import type { SdDesignAttempt } from "../lib/types";
@@ -19,8 +19,9 @@ import {
 } from "./ScratchPad";
 import "../styles/components/sd-design.css";
 
-/** Less than this across every section is not a design yet. */
+/** Less than this across every section is not a design yet (a short practice asks for less). */
 const MIN_TOTAL_CHARS = 120;
+const MIN_CHARS_PER_SECTION = 30;
 
 const PLACEHOLDERS: Record<string, string> = {
   requirements: "Functional: what users can do. Non-functional: scale, latency, availability, consistency.",
@@ -60,9 +61,11 @@ type Props = {
 };
 
 /**
- * A case study's "Your design" part: write the design one framework phase at a
- * time, optionally sketch it, and Kojo grades it on the shared rubric. Drafts
- * live in localStorage until graded; the graded attempt lives on the server.
+ * A module's design part: a case study's whole "Your design", or a module's short
+ * "Practice" that shows and grades only the rubric rows in `design.focus`. Write
+ * the design one framework phase at a time, optionally sketch it, and Kojo grades
+ * it on the shared rubric. Drafts live in localStorage until graded; the graded
+ * attempt lives on the server.
  */
 export function SdDesignPanel({ conceptId, design, done, onGraded }: Props) {
   const stored = useRef(readDraft(conceptId));
@@ -79,6 +82,12 @@ export function SdDesignPanel({ conceptId, design, done, onGraded }: Props) {
   const [grading, setGrading] = useState(false);
   const [validation, setValidation] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  // A practice design shows only the sections it grades; a case study shows all.
+  const focus = design.focus;
+  const shownSections = SD_DESIGN_SECTIONS.filter((section) => !focus || focus.includes(section.id));
+  const gradedRows = SD_RUBRIC.filter((row) => !focus || focus.includes(row.id));
+  const minChars = focus ? Math.min(MIN_TOTAL_CHARS, shownSections.length * MIN_CHARS_PER_SECTION) : MIN_TOTAL_CHARS;
 
   useEffect(() => {
     let cancelled = false;
@@ -128,9 +137,9 @@ export function SdDesignPanel({ conceptId, design, done, onGraded }: Props) {
   }
 
   async function grade() {
-    const written = Object.values(sections).join("").trim().length;
-    if (written < MIN_TOTAL_CHARS) {
-      setValidation(`Write at least ${MIN_TOTAL_CHARS} characters across the sections first.`);
+    const written = shownSections.map((section) => sections[section.id] ?? "").join("").trim().length;
+    if (written < minChars) {
+      setValidation(`Write at least ${minChars} characters across the sections first.`);
       return;
     }
     setValidation(null);
@@ -141,7 +150,7 @@ export function SdDesignPanel({ conceptId, design, done, onGraded }: Props) {
       const result = await gradeSystemDesignDesign(conceptId, {
         prompt: `${design.prompt}\n\n${design.scope}`,
         reference: design.reference,
-        sections: Object.fromEntries(SD_DESIGN_SECTIONS.map((s) => [s.id, sections[s.id] ?? ""])),
+        sections: Object.fromEntries(shownSections.map((s) => [s.id, sections[s.id] ?? ""])),
         ...(image ? { imageB64: image } : {}),
       });
       setAttempt(result);
@@ -162,8 +171,14 @@ export function SdDesignPanel({ conceptId, design, done, onGraded }: Props) {
         <MarkdownContent content={design.scope} />
       </div>
 
+      {focus ? (
+        <p className="small muted sd-design-focus">
+          A short design: write just these parts. Kojo grades {gradedRows.map((row) => row.label).join(", ")}.
+        </p>
+      ) : null}
+
       <div className="sd-design-sections">
-        {SD_DESIGN_SECTIONS.map((section) => (
+        {shownSections.map((section) => (
           <TextArea
             key={section.id}
             id={`sd-design-${section.id}`}

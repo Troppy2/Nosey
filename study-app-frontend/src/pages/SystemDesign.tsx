@@ -66,10 +66,17 @@ export function isSubModuleDone(
   }
 }
 
+/** What a module's design part is called: a case study's whole design, or a module's short practice. */
+export function designLabel(concept: Concept): string {
+  return concept.kind === "case-study" ? "Your design" : "Practice";
+}
+
 /** The sub-modules this concept actually has, in display order. */
 export function subModulesOf(concept: Concept) {
   const parts = conceptParts(concept);
-  return SD_SUB_MODULES.filter((subModule) => parts.includes(subModule.key));
+  return SD_SUB_MODULES.filter((subModule) => parts.includes(subModule.key)).map((subModule) =>
+    subModule.key === "design" ? { ...subModule, label: designLabel(concept) } : subModule,
+  );
 }
 
 /** Done parts out of the given set (all five when no concept is given). */

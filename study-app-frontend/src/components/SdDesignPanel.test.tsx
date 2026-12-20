@@ -49,14 +49,16 @@ function result(verdict: SdVerdict, passed: boolean): SdDesignGradeResult {
   };
 }
 
-function renderPanel(onGraded = vi.fn()) {
+function renderPanel(onGraded = vi.fn(), design: DesignExercise = DESIGN, conceptId = "bitly") {
   render(
     <MemoryRouter>
-      <SdDesignPanel conceptId="bitly" design={DESIGN} done={false} onGraded={onGraded} />
+      <SdDesignPanel conceptId={conceptId} design={design} done={false} onGraded={onGraded} />
     </MemoryRouter>,
   );
   return onGraded;
 }
+
+const PRACTICE: DesignExercise = { ...DESIGN, focus: ["api", "tradeoffs"] };
 
 // This jsdom setup exposes no localStorage; the panel keeps drafts there.
 const store = new Map<string, string>();
@@ -151,5 +153,37 @@ describe("SdDesignPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Ask Kojo to grade" }));
     expect(await screen.findByText(/can't grade designs right now/)).toBeTruthy();
     expect((screen.getByLabelText("Requirements") as HTMLTextAreaElement).value).toBe(REQUIREMENTS);
+  });
+  describe("a module's practice design", () => {
+    it("shows only the sections it grades and says which rows Kojo grades", async () => {
+      renderPanel(vi.fn(), PRACTICE, "dataflow");
+      expect(await screen.findByLabelText("API")).toBeTruthy();
+      expect(screen.getByLabelText("Trade-offs")).toBeTruthy();
+      expect(screen.queryByLabelText("Requirements")).toBeNull();
+      expect(screen.queryByLabelText("Estimates")).toBeNull();
+      expect(screen.getByText(/Kojo grades API, Trade-offs\./)).toBeTruthy();
+    });
+
+    it("sends only the focus sections and asks for less writing than a case study", async () => {
+      mockedGrade.mockResolvedValue({ ...result("pass", true), maxTotal: 6, passTotal: 4, total: 4 });
+      renderPanel(vi.fn(), PRACTICE, "dataflow");
+      fireEvent.change(await screen.findByLabelText("API"), { target: { value: "POST /orders, 202 with an order id" } });
+      fireEvent.change(screen.getByLabelText("Trade-offs"), { target: { value: "Direct call for the charge, queue for the rest." } });
+      fireEvent.click(screen.getByRole("button", { name: "Ask Kojo to grade" }));
+      await waitFor(() => expect(mockedGrade).toHaveBeenCalledTimes(1));
+      const [conceptId, payload] = mockedGrade.mock.calls[0];
+      expect(conceptId).toBe("dataflow");
+      expect(Object.keys(payload.sections)).toEqual(["api", "tradeoffs"]);
+    });
+
+    it("explains a miss with the scaled pass mark, not 14", async () => {
+      mockedGrade.mockResolvedValue({ ...result("borderline", false), maxTotal: 6, passTotal: 4, total: 2 });
+      renderPanel(vi.fn(), PRACTICE, "dataflow");
+      fireEvent.change(await screen.findByLabelText("API"), { target: { value: "POST /orders, 202 with an order id" } });
+      fireEvent.change(screen.getByLabelText("Trade-offs"), { target: { value: "Direct call for the charge, queue for the rest." } });
+      fireEvent.click(screen.getByRole("button", { name: "Ask Kojo to grade" }));
+      expect(await screen.findByText(/and 4 or more points/)).toBeTruthy();
+      expect(screen.getByText("2 of 6")).toBeTruthy();
+    });
   });
 });

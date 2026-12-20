@@ -36,7 +36,9 @@ vi.mock("../data/systemDesign", async () => {
     ...actual,
     getConcept: (id: string) => {
       let concept = actual.getConcept(id);
-      if (concept && readingOnly.value) concept = { ...concept, visualizer: undefined, project: undefined };
+      if (concept && readingOnly.value) {
+        concept = { ...concept, visualizer: undefined, project: undefined, design: undefined };
+      }
       if (!concept || videoOverride.value === undefined) return concept;
       return { ...concept, video: videoOverride.value };
     },
@@ -47,6 +49,9 @@ vi.mock("../lib/api", () => ({
   getSystemDesignProgress: vi.fn(),
   markSystemDesignSubModule: vi.fn(),
   gradeSystemDesignQuiz: vi.fn(),
+  getSystemDesignDesign: vi.fn(() => Promise.resolve({ attempt: null, attempts: 0 })),
+  gradeSystemDesignDesign: vi.fn(),
+  scopeKey: (key: string) => key,
   flagSystemDesignModule: vi.fn(() => Promise.resolve()),
 }));
 
@@ -149,7 +154,7 @@ describe("SystemDesignConcept page", () => {
     expect(screen.queryByRole("button", { name: /read aloud/i })).toBeNull();
   });
 
-  it("shows the completion banner only when all five sub-modules are done", async () => {
+  it("shows the completion banner only when every sub-module is done", async () => {
     renderConcept();
     await screen.findByRole("button", { name: /mark as read/i });
     expect(screen.queryByTestId("sd-concept-complete")).toBeNull();
@@ -163,6 +168,7 @@ describe("SystemDesignConcept page", () => {
           videoDone: true,
           visualizerDone: true,
           projectDone: true,
+          designDone: true,
           quizDone: true,
           completedAt: "2026-09-18T00:00:00Z",
         },
@@ -329,6 +335,7 @@ describe("SystemDesignConcept quiz", () => {
           videoDone: true,
           visualizerDone: true,
           projectDone: true,
+          designDone: true,
           quizDone: true,
           quizBestScore: 88,
           completedAt: "2026-09-18T00:00:00Z",

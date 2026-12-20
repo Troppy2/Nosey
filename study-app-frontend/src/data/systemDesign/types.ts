@@ -45,12 +45,20 @@ export type QuizFrq = {
 };
 
 /**
- * A case study's "Your design" part: the learner writes a design doc (one
- * section per framework phase) and may sketch it on a scratch pad; Kojo grades
- * it against the shared rubric (rubric.ts). The reference design is shown only
- * after the first graded attempt.
+ * A module's design part. A case study's "Your design" is a whole design, graded
+ * on the full shared rubric (rubric.ts). Every other module has a short
+ * "Practice" design: one small problem graded only on the few rubric rows the
+ * module teaches (`focus`). Either way the learner writes the doc (one section
+ * per framework phase) and may sketch it on a scratch pad. The reference design
+ * is shown only after the first graded attempt.
  */
 export type DesignExercise = {
+  /**
+   * The rubric row ids this practice is graded on (2 to 4), in any order. Absent
+   * on a case study, which is graded on every row. The server keeps its own copy
+   * (sd_module_parts.json) and ignores what the client sends.
+   */
+  focus?: string[];
   /** The interview prompt, as the interviewer would say it. Markdown. */
   prompt: string;
   /** Scope the learner can assume (scale, features in and out). Markdown. */

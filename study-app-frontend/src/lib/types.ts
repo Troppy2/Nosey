@@ -1370,6 +1370,8 @@ export type SdDesignAttempt = {
   rows: SdDesignRow[];
   total: number;
   maxTotal: number;
+  /** Points needed to pass: 14 on the full rubric, scaled down for a module's practice. */
+  passTotal?: number;
   passed: boolean;
   verdict: SdVerdict;
   summary: string;

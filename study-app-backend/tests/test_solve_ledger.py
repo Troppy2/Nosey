@@ -78,7 +78,7 @@ async def test_finishing_a_system_design_topic_counts_once(seeded, db_session_ma
     async with db_session_maker() as db:
         row = SDConceptProgress(
             user_id=uid, concept_id="caching", notes_done=True, video_done=True,
-            visualizer_done=True, project_done=True, quiz_done=False,
+            visualizer_done=True, project_done=True, design_done=True, quiz_done=False,
         )
         db.add(row)
         await db.flush()

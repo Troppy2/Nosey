@@ -81,6 +81,35 @@ def test_missing_or_unknown_verdicts_count_as_needs_work() -> None:
     assert result.passed is False
 
 
+# A module's mini design: graded only on the rows it teaches.
+
+
+def test_focus_grades_only_those_rows_in_rubric_order() -> None:
+    result = sd_rubric.evaluate({"tradeoffs": "pass", "api": "pass"}, focus=["tradeoffs", "api"])
+    assert list(result.rows) == ["api", "tradeoffs"]
+    assert (result.total, result.max_total) == (4, 6)
+
+
+def test_focus_pass_mark_scales_with_the_row_count() -> None:
+    assert [sd_rubric.pass_total(n) for n in (2, 3, 4, 8)] == [4, 6, 7, 14]
+    ok = sd_rubric.evaluate({"api": "pass", "tradeoffs": "pass"}, focus=["api", "tradeoffs"])
+    assert ok.passed is True and ok.pass_total == 4
+    short = sd_rubric.evaluate({"api": "pass", "tradeoffs": "borderline"}, focus=["api", "tradeoffs"])
+    assert short.total == 3 and short.passed is False
+
+
+def test_focus_needs_work_row_still_fails_and_missing_focus_rows_count_as_needs_work() -> None:
+    result = sd_rubric.evaluate({"api": "strong"}, focus=["api", "tradeoffs"])
+    assert result.rows["tradeoffs"] == "needs_work"
+    assert result.passed is False
+
+
+def test_empty_or_unknown_focus_means_the_whole_rubric() -> None:
+    assert sd_rubric.focus_ids(None) == sd_rubric.ROW_IDS
+    assert sd_rubric.focus_ids(["nope"]) == sd_rubric.ROW_IDS
+    assert len(sd_rubric.evaluate(_rows("pass"), focus=[]).rows) == 8
+
+
 def test_overall_verdict_uses_the_mock_interview_ladder() -> None:
     assert sd_rubric.evaluate(_rows("strong")).verdict == "strong"
     assert sd_rubric.evaluate(_rows("pass")).verdict == "pass"
@@ -96,7 +125,11 @@ def test_case_study_requires_the_design_part() -> None:
 
 
 def test_unlisted_modules_keep_the_original_five_parts() -> None:
-    assert required_parts("caching") == ("notes", "video", "visualizer", "project", "quiz")
+    assert required_parts("custom-12") == ("notes", "video", "visualizer", "project", "quiz")
+
+
+def test_exercise_modules_gain_a_practice_design_after_the_exercises() -> None:
+    assert required_parts("caching") == ("notes", "video", "visualizer", "project", "design", "quiz")
 
 
 # ── the route ────────────────────────────────────────────────────────────────
@@ -225,6 +258,36 @@ async def test_design_completes_the_module_only_with_the_other_parts(client) -> 
     assert progress["completedAt"] is None
 
 
+async def test_a_module_design_is_graded_on_the_servers_focus_rows(client) -> None:
+    # The client sends every section and nothing about focus; the server decides.
+    seen: dict = {}
+
+    async def _grader(self, prompt, image_b64):
+        seen["prompt"] = prompt
+        return {"rows": {"api": "pass", "tradeoffs": "pass", "estimates": "needs_work"}, "notes": {}, "summary": "ok"}
+
+    with patch("src.services.sd_design_service.SDDesignGrader.grade", new=_grader):
+        response = await client.http.post("/system-design/design/dataflow/grade", json=_body())
+    assert response.status_code == 200
+    data = response.json()
+    assert [row["id"] for row in data["rows"]] == ["api", "tradeoffs"]
+    assert (data["total"], data["maxTotal"], data["passTotal"]) == (4, 6, 4)
+    assert data["passed"] is True
+    assert "- estimates (" not in seen["prompt"]
+    progress = (await client.http.get("/system-design/progress")).json()["concepts"]["dataflow"]
+    assert progress["designDone"] is True
+
+
+async def test_a_case_study_still_reports_the_full_rubric(client) -> None:
+    with patch(
+        "src.services.sd_design_service.SDDesignGrader.grade",
+        new=AsyncMock(return_value=_grade("pass")),
+    ):
+        data = (await client.http.post(f"/system-design/design/{CASE_STUDY}/grade", json=_body())).json()
+    assert len(data["rows"]) == 8
+    assert (data["maxTotal"], data["passTotal"]) == (24, 14)
+
+
 async def test_design_cannot_be_marked_done_directly(client) -> None:
     response = await client.http.put(
         f"/system-design/progress/{CASE_STUDY}", json={"subModule": "design", "done": True}
@@ -306,6 +369,18 @@ async def test_every_vision_engine_failing_is_an_llm_exception(monkeypatch) -> N
     monkeypatch.setattr(LLMService, "_complete_vision_anthropic", AsyncMock(return_value="not json at all"))
     with pytest.raises(LLMException):
         await SDDesignGrader().grade("prompt", "iVBORw0KGgo=")
+
+
+def test_a_mini_design_prompt_carries_only_its_rows_and_sections() -> None:
+    body = SDDesignGradeRequest(prompt="Design X", reference="Ref", sections={})
+    sections = {key: "" for key in ("requirements", "estimates", "api", "data_model", "high_level", "deep_dive", "tradeoffs")}
+    sections["api"] = "GET /x"
+    prompt = build_prompt(body, sections, has_image=False, focus=("api", "tradeoffs"))
+    assert "- api (" in prompt and "- tradeoffs (" in prompt
+    assert "- estimates (" not in prompt and "- communication (" not in prompt
+    assert "## API" in prompt and "## Trade-offs" in prompt and "## Estimates" not in prompt
+    assert "Grade ONLY the rubric rows" in prompt
+    assert "Grade ONLY" not in build_prompt(body, sections, has_image=False)
 
 
 def test_the_prompt_carries_every_rubric_row_and_marks_empty_sections() -> None:

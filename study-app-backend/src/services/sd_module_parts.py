@@ -16,6 +16,7 @@ from types import MappingProxyType
 from typing import Mapping
 
 from src.schemas.system_design_schema import LEGACY_PARTS, SUB_MODULES
+from src.services.sd_rubric import ROW_IDS
 
 _MANIFEST_PATH = Path(__file__).resolve().parent.parent / "data" / "sd_module_parts.json"
 
@@ -34,7 +35,29 @@ def _load(path: Path) -> Mapping[str, tuple[str, ...]]:
     return MappingProxyType(modules)
 
 
+def _load_focus(path: Path, modules: Mapping[str, tuple[str, ...]]) -> Mapping[str, tuple[str, ...]]:
+    """Which rubric rows a module's mini design is graded on. A module with a
+    design part and no entry here is graded on the whole rubric (a case study)."""
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    focus: dict[str, tuple[str, ...]] = {}
+    for concept_id, rows in (raw.get("focus") or {}).items():
+        if "design" not in modules.get(concept_id, ()):
+            raise ValueError(f"sd_module_parts.json: {concept_id} has a focus but no design part")
+        unknown = set(rows) - set(ROW_IDS)
+        if unknown or not rows:
+            raise ValueError(f"sd_module_parts.json: {concept_id} focus is empty or names unknown rows {sorted(unknown)}")
+        focus[concept_id] = tuple(row_id for row_id in ROW_IDS if row_id in rows)
+    return MappingProxyType(focus)
+
+
 MODULE_PARTS: Mapping[str, tuple[str, ...]] = _load(_MANIFEST_PATH)
+DESIGN_FOCUS: Mapping[str, tuple[str, ...]] = _load_focus(_MANIFEST_PATH, MODULE_PARTS)
+
+
+def design_focus(concept_id: str) -> tuple[str, ...] | None:
+    """The rows this module's design is graded on, or None for the whole rubric.
+    Read from the server's manifest, never from the client."""
+    return DESIGN_FOCUS.get(concept_id)
 
 
 def required_parts(concept_id: str) -> tuple[str, ...]:

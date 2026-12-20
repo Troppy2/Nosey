@@ -157,6 +157,8 @@ class SDDesignAttemptDTO(_CamelModel):
     rows: list[SDDesignRow] = Field(default_factory=list)
     total: int
     max_total: int = Field(alias="maxTotal")
+    # Points needed to pass: 14 on the full rubric, scaled for a mini design.
+    pass_total: int = Field(default=14, alias="passTotal")
     passed: bool
     verdict: str
     summary: str = ""

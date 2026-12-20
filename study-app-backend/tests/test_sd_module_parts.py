@@ -41,9 +41,55 @@ async def _row(session, user_id: int, concept_id: str):
     return (await SystemDesignRepository(session).get_progress(user_id)).get(concept_id)
 
 
-def test_unlisted_modules_need_all_five_parts() -> None:
-    assert sd_module_parts.required_parts("caching") == ("notes", "video", "visualizer", "project", "quiz")
+def test_unlisted_modules_need_the_original_five_parts() -> None:
     assert sd_module_parts.required_parts("custom-12") == ("notes", "video", "visualizer", "project", "quiz")
+
+
+def test_every_built_in_module_has_a_practice_design() -> None:
+    for concept_id, parts in sd_module_parts.MODULE_PARTS.items():
+        assert "design" in parts, concept_id
+
+
+def test_a_mini_design_grades_two_to_four_rows_and_a_case_study_all_of_them() -> None:
+    for concept_id, rows in sd_module_parts.DESIGN_FOCUS.items():
+        assert 2 <= len(rows) <= 4, concept_id
+    # Every module but the case study has a focus; the case study has none.
+    for concept_id in sd_module_parts.MODULE_PARTS:
+        if concept_id == "bitly":
+            assert sd_module_parts.design_focus(concept_id) is None
+        else:
+            assert sd_module_parts.design_focus(concept_id), concept_id
+
+
+def test_manifest_rejects_a_focus_with_unknown_rows_or_no_design(tmp_path) -> None:
+    path = tmp_path / "focus.json"
+    path.write_text(json.dumps({"modules": {"x": ["notes", "design", "quiz"]}, "focus": {"x": ["nope"]}}))
+    with pytest.raises(ValueError):
+        sd_module_parts._load_focus(path, sd_module_parts._load(path))
+    path.write_text(json.dumps({"modules": {"x": ["notes", "quiz"]}, "focus": {"x": ["api", "tradeoffs"]}}))
+    with pytest.raises(ValueError):
+        sd_module_parts._load_focus(path, sd_module_parts._load(path))
+    path.write_text(json.dumps({"modules": {"x": ["notes", "design", "quiz"]}, "focus": {"x": ["tradeoffs", "api"]}}))
+    assert sd_module_parts._load_focus(path, sd_module_parts._load(path))["x"] == ("api", "tradeoffs")
+
+
+async def test_a_finished_module_reopens_when_it_gains_a_part(db_session_maker, three_part_module) -> None:
+    async with db_session_maker() as session:
+        user = await _make_user(session, "reopen@example.com")
+        service = SystemDesignService()
+        for part in ("notes", "video", "quiz"):
+            await service.mark_sub_module(user.id, THREE_PART, part, True, session)
+        assert (await _row(session, user.id, THREE_PART)).completed_at is not None
+
+        # The module now also requires a design: the stored completion is stale.
+        sd_module_parts.MODULE_PARTS = {
+            **sd_module_parts.MODULE_PARTS,
+            THREE_PART: ("notes", "video", "design", "quiz"),
+        }
+        progress = await service.get_progress(user.id, session)
+        assert progress[THREE_PART].completed_at is None
+        assert progress[THREE_PART].notes_done is True
+        assert (await _row(session, user.id, THREE_PART)).completed_at is None
 
 
 def test_manifest_on_disk_loads() -> None:

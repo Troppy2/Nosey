@@ -11,6 +11,8 @@ from src.repositories.system_design_repository import SystemDesignRepository
 from src.services.system_design_service import SystemDesignService
 
 ALL_SUB_MODULES = ("notes", "video", "visualizer", "project", "quiz")
+# A custom topic has exactly the original five parts; built-in modules also have a practice design.
+LEGACY_TOPIC = "custom-1"
 
 
 async def _make_user(session, email: str = "svc@example.com") -> User:
@@ -30,11 +32,11 @@ async def test_completed_at_is_null_until_all_five_submodules_done(db_session_ma
         service = SystemDesignService()
 
         for sub_module in ALL_SUB_MODULES[:4]:
-            await service.mark_sub_module(user.id, "caching", sub_module, True, session)
-        assert (await _row(session, user.id)).completed_at is None
+            await service.mark_sub_module(user.id, LEGACY_TOPIC, sub_module, True, session)
+        assert (await _row(session, user.id, LEGACY_TOPIC)).completed_at is None
 
-        await service.mark_sub_module(user.id, "caching", "quiz", True, session)
-        assert (await _row(session, user.id)).completed_at is not None
+        await service.mark_sub_module(user.id, LEGACY_TOPIC, "quiz", True, session)
+        assert (await _row(session, user.id, LEGACY_TOPIC)).completed_at is not None
 
 
 async def test_completed_at_is_stable_once_set(db_session_maker) -> None:
@@ -42,11 +44,11 @@ async def test_completed_at_is_stable_once_set(db_session_maker) -> None:
         user = await _make_user(session)
         service = SystemDesignService()
         for sub_module in ALL_SUB_MODULES:
-            await service.mark_sub_module(user.id, "caching", sub_module, True, session)
-        first = (await _row(session, user.id)).completed_at
+            await service.mark_sub_module(user.id, LEGACY_TOPIC, sub_module, True, session)
+        first = (await _row(session, user.id, LEGACY_TOPIC)).completed_at
 
-        await service.mark_sub_module(user.id, "caching", "notes", True, session)
-        assert (await _row(session, user.id)).completed_at == first
+        await service.mark_sub_module(user.id, LEGACY_TOPIC, "notes", True, session)
+        assert (await _row(session, user.id, LEGACY_TOPIC)).completed_at == first
 
 
 async def test_completed_at_clears_when_a_submodule_flips_back(db_session_maker) -> None:
@@ -54,11 +56,11 @@ async def test_completed_at_clears_when_a_submodule_flips_back(db_session_maker)
         user = await _make_user(session)
         service = SystemDesignService()
         for sub_module in ALL_SUB_MODULES:
-            await service.mark_sub_module(user.id, "caching", sub_module, True, session)
-        assert (await _row(session, user.id)).completed_at is not None
+            await service.mark_sub_module(user.id, LEGACY_TOPIC, sub_module, True, session)
+        assert (await _row(session, user.id, LEGACY_TOPIC)).completed_at is not None
 
-        await service.mark_sub_module(user.id, "caching", "notes", False, session)
-        assert (await _row(session, user.id)).completed_at is None
+        await service.mark_sub_module(user.id, LEGACY_TOPIC, "notes", False, session)
+        assert (await _row(session, user.id, LEGACY_TOPIC)).completed_at is None
 
 
 async def test_passing_a_run_flips_the_matching_submodule(db_session_maker) -> None:

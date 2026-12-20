@@ -7,7 +7,7 @@ import "../styles/components/sd-design.css";
 
 type Props = {
   /** Leave out to show the rows alone (the debrief shows the verdict itself). */
-  score?: { verdict: SdVerdict; total: number; maxTotal: number; passed: boolean };
+  score?: { verdict: SdVerdict; total: number; maxTotal: number; passed: boolean; passTotal?: number };
   summary?: string;
   rows: SdDesignRow[];
 };
@@ -26,7 +26,9 @@ export function SdGradeResult({ score, summary, rows }: Props) {
             {score.total} of {score.maxTotal}
           </span>
           <span className="small muted">
-            {score.passed ? "Passed" : "Not passed yet: no row at Needs work, and 14 or more points."}
+            {score.passed
+              ? "Passed"
+              : `Not passed yet: no row at Needs work, and ${score.passTotal ?? 14} or more points.`}
           </span>
         </header>
       ) : null}

@@ -1,3 +1,4 @@
+import { SD_RUBRIC } from "./rubric";
 import type { Concept, Exercise, ModuleKind } from "./types";
 import { SD_UNITS } from "./units";
 
@@ -85,17 +86,24 @@ export function validateConcept(concept: Concept): string[] {
     problems.push(...validateExercise(concept.project, "project"));
   }
 
-  // A case study is graded on a design, so it must carry one; nothing else may.
+  // A case study is graded on a whole design, so it must carry one and no focus.
+  // Any other built-in module may carry a short practice design, which must name
+  // the 2 to 4 rubric rows it grades.
   if (concept.kind === "case-study" && !concept.design) {
     problems.push("a case study needs a design part");
-  }
-  if (concept.design && concept.kind !== "case-study") {
-    problems.push("only case studies have a design part");
   }
   if (concept.design) {
     if (!concept.design.prompt.trim()) problems.push("design prompt is empty");
     if (!concept.design.scope.trim()) problems.push("design scope is empty");
     if (!concept.design.reference.trim()) problems.push("design reference is empty");
+    const focus = concept.design.focus;
+    if (concept.kind === "case-study") {
+      if (focus) problems.push("a case study is graded on every row, so it has no focus");
+    } else if (!focus || focus.length < 2 || focus.length > 4) {
+      problems.push("a practice design needs a focus of 2 to 4 rubric rows");
+    } else if (focus.some((id) => !SD_RUBRIC.some((row) => row.id === id)) || new Set(focus).size !== focus.length) {
+      problems.push("design focus names an unknown or repeated rubric row");
+    }
   }
 
   if (concept.quiz.mcq.length !== 3) {
