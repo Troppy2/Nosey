@@ -1,6 +1,14 @@
-import { BoxSelect, Clipboard, ClipboardPaste, Delete, Eraser, Hand, Highlighter, ImageDown, LassoSelect, Maximize2, Minimize2, PanelTopClose, PanelTopOpen, ZoomIn, ZoomOut } from "lucide-react";
-import { MathIcon, UndoIcon } from "../icons";
-import { ChevronDownIcon, CloseIcon, CopyIcon, FitIcon, PencilIcon, TrashIcon } from "../icons";
+import { Highlighter, Maximize2, Minimize2, PanelTopClose, PanelTopOpen } from "lucide-react";
+import { UndoIcon } from "../icons";
+import { ChevronDownIcon, CloseIcon, PencilIcon, TrashIcon } from "../icons";
+import {
+  PadToolRail,
+  PAD_HIGHLIGHT_COLORS,
+  PAD_MAX_PRESETS,
+  type PadPreset,
+  type PadPresetKind,
+  type PadRailActions,
+} from "./PadToolRail";
 import { createPortal } from "react-dom";
 import {
   useCallback,
@@ -340,9 +348,10 @@ const INK_CLIPBOARD_MARKER = "nosey-ink";
 
 const DEFAULT_INK = "#26301f";
 const DEFAULT_WIDTH = 2.4;
-const PEN_COLORS = [DEFAULT_INK, "#1d4ed8", "#c62828", "#2e7d32", "#7b1fa2"];
-const PEN_WIDTHS = [1.6, DEFAULT_WIDTH, 4];
-const HIGHLIGHT_COLORS = ["#ffe14d", "#7fe38a", "#ff9ecb", "#7cc7ff"];
+const PEN_WIDTH_RANGE: [number, number] = [1, 10];
+const HIGHLIGHT_WIDTH_RANGE: [number, number] = [8, 32];
+const HIGHLIGHT_COLORS = PAD_HIGHLIGHT_COLORS;
+const HEX_COLOR = /^#[0-9a-f]{6}$/i;
 const HIGHLIGHT_WIDTH = 16;
 const HIGHLIGHT_ALPHA = 0.38;
 const MIN_ZOOM = 0.1;
@@ -384,22 +393,57 @@ const ERASER_DEFAULT_PX = 16;
 // but touches nothing except highlighter strokes.
 type EraseMode = "stroke" | "precise" | "highlight";
 
-type PenPrefs = { color: string; width: number; hlColor: string; eraseMode: EraseMode; eraserPx: number };
+type PenPrefs = {
+  color: string;
+  width: number;
+  hlColor: string;
+  hlWidth: number;
+  eraseMode: EraseMode;
+  eraserPx: number;
+  straighten: boolean;
+  penPresets: PadPreset[];
+  hlPresets: PadPreset[];
+};
+
+function clampNumber(value: unknown, [min, max]: [number, number], fallback: number): number {
+  const n = Number(value);
+  return Number.isFinite(n) && n >= min && n <= max ? n : fallback;
+}
+
+function cleanPresets(raw: unknown, range: [number, number], fallback: PadPreset[]): PadPreset[] {
+  if (!Array.isArray(raw)) return fallback;
+  return raw
+    .filter((p): p is PadPreset => !!p && typeof p.color === "string" && HEX_COLOR.test(p.color) && Number.isFinite(Number(p.width)))
+    .map((p) => ({ color: p.color.toLowerCase(), width: clampNumber(p.width, range, range[0]) }))
+    .slice(0, PAD_MAX_PRESETS);
+}
 
 function loadPenPrefs(): PenPrefs {
   const fallback: PenPrefs = {
-    color: DEFAULT_INK, width: DEFAULT_WIDTH, hlColor: HIGHLIGHT_COLORS[0], eraseMode: "stroke", eraserPx: ERASER_DEFAULT_PX,
+    color: DEFAULT_INK,
+    width: DEFAULT_WIDTH,
+    hlColor: HIGHLIGHT_COLORS[0],
+    hlWidth: HIGHLIGHT_WIDTH,
+    eraseMode: "stroke",
+    eraserPx: ERASER_DEFAULT_PX,
+    straighten: false,
+    penPresets: [{ color: DEFAULT_INK, width: 1.6 }, { color: "#1d4ed8", width: DEFAULT_WIDTH }],
+    hlPresets: [{ color: HIGHLIGHT_COLORS[0], width: HIGHLIGHT_WIDTH }],
   };
   try {
     const raw = localStorage.getItem(scopeKey("nosey_scratchpad_pen"));
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<PenPrefs>;
     return {
-      color: PEN_COLORS.includes(parsed.color ?? "") ? (parsed.color as string) : fallback.color,
-      width: PEN_WIDTHS.includes(parsed.width ?? 0) ? (parsed.width as number) : fallback.width,
-      hlColor: HIGHLIGHT_COLORS.includes(parsed.hlColor ?? "") ? (parsed.hlColor as string) : fallback.hlColor,
+      color: HEX_COLOR.test(parsed.color ?? "") ? (parsed.color as string).toLowerCase() : fallback.color,
+      width: clampNumber(parsed.width, PEN_WIDTH_RANGE, fallback.width),
+      hlColor: HEX_COLOR.test(parsed.hlColor ?? "") ? (parsed.hlColor as string).toLowerCase() : fallback.hlColor,
+      hlWidth: clampNumber(parsed.hlWidth, HIGHLIGHT_WIDTH_RANGE, fallback.hlWidth),
       eraseMode: parsed.eraseMode === "precise" || parsed.eraseMode === "highlight" ? parsed.eraseMode : "stroke",
       eraserPx: Math.min(ERASER_MAX_PX, Math.max(ERASER_MIN_PX, Number(parsed.eraserPx) || ERASER_DEFAULT_PX)),
+      straighten: parsed.straighten === true,
+      penPresets: cleanPresets(parsed.penPresets, PEN_WIDTH_RANGE, fallback.penPresets),
+      hlPresets: cleanPresets(parsed.hlPresets, HIGHLIGHT_WIDTH_RANGE, fallback.hlPresets),
     };
   } catch {
     return fallback;
@@ -765,9 +809,9 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
   // Question annotations use the highlighter when it is picked, else the pen.
   useEffect(() => {
     onLookChange?.(
-      tool === "highlight" ? { h: 1, c: prefs.hlColor, w: HIGHLIGHT_WIDTH } : { c: prefs.color, w: prefs.width },
+      tool === "highlight" ? { h: 1, c: prefs.hlColor, w: prefs.hlWidth } : { c: prefs.color, w: prefs.width },
     );
-  }, [tool, prefs.color, prefs.width, prefs.hlColor, onLookChange]);
+  }, [tool, prefs.color, prefs.width, prefs.hlColor, prefs.hlWidth, onLookChange]);
   const prefsRef = useRef(prefs);
   prefsRef.current = prefs;
   useEffect(() => {
@@ -794,11 +838,28 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
   const pinchRef = useRef<{ startDist: number; startZoom: number } | null>(null);
   const penDownRef = useRef<Set<number>>(new Set());
   const lastSizeKeyRef = useRef("");
+  // Wide pads get the rail down the right edge; small ones and phones a dock along the bottom.
+  const stageRef = useRef<HTMLDivElement>(null);
+  const [railLayout, setRailLayout] = useState<"side" | "bottom">("side");
+  useLayoutEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    const measure = () => {
+      const { width, height } = stage.getBoundingClientRect();
+      if (width === 0 || height === 0) return;
+      setRailLayout(width <= 640 || height < 460 ? "bottom" : "side");
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(stage);
+    return () => observer.disconnect();
+  }, []);
   const [selectMode, setSelectMode] = useState<SelectMode>("lasso");
   const [selected, setSelected] = useState<Stroke[]>([]);
   const selectedRef = useRef<Stroke[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [history, setHistory] = useState<Stroke[][]>([]);
+  const [redoStack, setRedoStack] = useState<Stroke[][]>([]);
 
   // The canvas owns what it renders. Routing every stroke through the parent
   // first meant a finished stroke could not appear until the whole test page
@@ -879,6 +940,7 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
 
   const pushHistory = useCallback((snapshot: Stroke[]) => {
     setHistory((h) => [...h, snapshot].slice(-HISTORY_LIMIT));
+    setRedoStack([]);
   }, []);
 
   // Circle-to-calculate (spec-pad-calculator.md): what Kojo read from the
@@ -958,7 +1020,7 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
       clearCanvas(canvas);
       // Only what the window shows, padded by the widest stroke. Far zoomed
       // out, marks too small to see are skipped as well.
-      const pad = HIGHLIGHT_WIDTH / INK_SCALE + 4 / scale;
+      const pad = HIGHLIGHT_WIDTH_RANGE[1] / INK_SCALE + 4 / scale;
       const rect = {
         minX: win.ox / scale - pad,
         minY: win.oy / scale - pad,
@@ -1675,10 +1737,14 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
       }
       points = [points[0], points[1], points[0] + DOT_LENGTH, points[1]];
     }
-    const simplified = gesture.shape
-      ? roundPoints(points)
-      : roundPoints(simplifyStroke(points, SIMPLIFY_EPSILON_PX / Math.max(0.01, scale)));
-    const next = [...prev, { points: simplified, ...gesture.look }].slice(-MAX_STROKES_PER_QUESTION);
+    // "Straighten lines": the stroke becomes the straight line between its ends.
+    const straighten = prefsRef.current.straighten && !gesture.shape && points.length >= 4;
+    const simplified = straighten
+      ? roundPoints([points[0], points[1], points[points.length - 2], points[points.length - 1]])
+      : gesture.shape
+        ? roundPoints(points)
+        : roundPoints(simplifyStroke(points, SIMPLIFY_EPSILON_PX / Math.max(0.01, scale)));
+    const next = [...prev, { points: simplified, ...gesture.look, ...(straighten ? { p: 1 as const } : {}) }].slice(-MAX_STROKES_PER_QUESTION);
     pushHistory(prev);
     // The static layer picks this stroke up on the very next paint, which
     // React commits synchronously from local state, so clearing the live layer
@@ -1827,7 +1893,7 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
     const pen = prefsRef.current;
     const look: StrokeLook =
       tool === "highlight"
-        ? { h: 1, c: pen.hlColor }
+        ? { h: 1, c: pen.hlColor, ...(pen.hlWidth !== HIGHLIGHT_WIDTH ? { w: pen.hlWidth } : {}) }
         : {
             ...(pen.color !== DEFAULT_INK ? { c: pen.color } : {}),
             ...(pen.width !== DEFAULT_WIDTH ? { w: pen.width } : {}),
@@ -2087,8 +2153,21 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
   function undo() {
     const prev = history[history.length - 1];
     if (!prev) return;
+    // Read now: the updater runs after commitStrokes has already moved the ref.
+    const current = localStrokesRef.current;
+    setRedoStack((r) => [...r, current].slice(-HISTORY_LIMIT));
     setHistory((h) => h.slice(0, -1));
     commitStrokes(prev);
+    setSelection([]);
+  }
+
+  function redo() {
+    const next = redoStack[redoStack.length - 1];
+    if (!next) return;
+    const current = localStrokesRef.current;
+    setRedoStack((r) => r.slice(0, -1));
+    setHistory((h) => [...h, current].slice(-HISTORY_LIMIT));
+    commitStrokes(next);
     setSelection([]);
   }
 
@@ -2216,6 +2295,34 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
   function pickInkWidth(width: number) {
     setPrefs((p) => ({ ...p, width }));
     if (toolRef.current === "select") restyleSelection({ w: width });
+  }
+
+  function pickHighlightWidth(width: number) {
+    setPrefs((p) => ({ ...p, hlWidth: width }));
+  }
+
+  function savePreset(kind: PadPresetKind) {
+    setPrefs((p) =>
+      kind === "pen"
+        ? { ...p, penPresets: [...p.penPresets, { color: p.color, width: p.width }].slice(0, PAD_MAX_PRESETS) }
+        : { ...p, hlPresets: [...p.hlPresets, { color: p.hlColor, width: p.hlWidth }].slice(0, PAD_MAX_PRESETS) },
+    );
+  }
+
+  function applyPreset(kind: PadPresetKind, index: number) {
+    setPrefs((p) => {
+      const preset = (kind === "pen" ? p.penPresets : p.hlPresets)[index];
+      if (!preset) return p;
+      return kind === "pen" ? { ...p, color: preset.color, width: preset.width } : { ...p, hlColor: preset.color, hlWidth: preset.width };
+    });
+  }
+
+  function deletePreset(kind: PadPresetKind, index: number) {
+    setPrefs((p) =>
+      kind === "pen"
+        ? { ...p, penPresets: p.penPresets.filter((_, i) => i !== index) }
+        : { ...p, hlPresets: p.hlPresets.filter((_, i) => i !== index) },
+    );
   }
 
   function pickHighlightColor(color: string) {
@@ -2383,8 +2490,8 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
     spaceHeldRef.current = on;
     containerRef.current?.classList.toggle("is-space-pan", on);
   }
-  const actionsRef = useRef({ deleteSelection, undo, importImage, importFromClipboard, importText, setSelection, copySelection, cutSelection, pasteInk, setNotice, zoomBy, setZoomTo, previewZoom, panBy, fitToInk, setSpacePan });
-  actionsRef.current = { deleteSelection, undo, importImage, importFromClipboard, importText, setSelection, copySelection, cutSelection, pasteInk, setNotice, zoomBy, setZoomTo, previewZoom, panBy, fitToInk, setSpacePan };
+  const actionsRef = useRef({ deleteSelection, undo, redo, importImage, importFromClipboard, importText, setSelection, copySelection, cutSelection, pasteInk, setNotice, zoomBy, setZoomTo, previewZoom, panBy, fitToInk, setSpacePan });
+  actionsRef.current = { deleteSelection, undo, redo, importImage, importFromClipboard, importText, setSelection, copySelection, cutSelection, pasteInk, setNotice, zoomBy, setZoomTo, previewZoom, panBy, fitToInk, setSpacePan };
 
   // Ctrl+wheel (and a trackpad pinch, which arrives the same way) zooms toward
   // the pointer; a plain wheel or a two-finger trackpad scroll over the pad
@@ -2448,6 +2555,9 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
       } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z") {
         e.preventDefault();
         actionsRef.current.undo();
+      } else if ((e.ctrlKey || e.metaKey) && ((e.shiftKey && e.key.toLowerCase() === "z") || e.key.toLowerCase() === "y")) {
+        e.preventDefault();
+        actionsRef.current.redo();
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c" && hasSelection) {
         e.preventDefault();
         actionsRef.current.copySelection();
@@ -2523,229 +2633,36 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
 
   const hasSelection = selected.length > 0;
 
+  const railActions: PadRailActions = {
+    chooseTool,
+    setColor: pickInkColor,
+    setWidth: pickInkWidth,
+    setHlColor: pickHighlightColor,
+    setHlWidth: pickHighlightWidth,
+    setEraseMode: (eraseMode) => setPrefs((p) => ({ ...p, eraseMode })),
+    setEraserPx: (eraserPx) => setPrefs((p) => ({ ...p, eraserPx })),
+    setStraighten: (straighten) => setPrefs((p) => ({ ...p, straighten })),
+    savePreset,
+    applyPreset,
+    deletePreset,
+    undo,
+    redo,
+    clear: clearAll,
+    paste: () => void pasteFromButton(),
+    copy: copySelection,
+    copyPicture: () => void copySelectionAsPicture(),
+    calculate: () => void calculateSelection(),
+    duplicate: duplicateSelection,
+    deleteSelection,
+    zoomIn: () => zoomBy(ZOOM_STEP),
+    zoomOut: () => zoomBy(1 / ZOOM_STEP),
+    zoomReset: () => zoomBy(0),
+    fit: fitToInk,
+    toggleFinger: toggleFingerDraw,
+  };
+
   return (
     <div className="scratchpad-canvas-wrap">
-      <div className="scratchpad-canvas-toolbar">
-        <button type="button" className="scratchpad-tool-btn" onClick={undo} disabled={history.length === 0} aria-label="Undo" title="Undo (Ctrl+Z)">
-          <UndoIcon size={16} />
-        </button>
-        <button
-          type="button"
-          className={`scratchpad-tool-btn${tool === "pen" ? " is-active" : ""}`}
-          onClick={() => chooseTool("pen")}
-          aria-pressed={tool === "pen"}
-          aria-label="Pen"
-          title="Pen"
-        >
-          <PencilIcon size={16} />
-        </button>
-        <button
-          type="button"
-          className={`scratchpad-tool-btn${tool === "highlight" ? " is-active" : ""}`}
-          onClick={() => chooseTool(tool === "highlight" ? "pen" : "highlight")}
-          aria-pressed={tool === "highlight"}
-          aria-label="Highlighter"
-          title="Highlighter"
-        >
-          <Highlighter size={16} />
-        </button>
-        <button
-          type="button"
-          className={`scratchpad-tool-btn${tool === "erase" ? " is-active" : ""}`}
-          onClick={() => chooseTool(tool === "erase" ? "pen" : "erase")}
-          aria-pressed={tool === "erase"}
-          aria-label="Erase individual strokes"
-          title="Erase individual strokes"
-        >
-          <Eraser size={16} />
-        </button>
-        <button
-          type="button"
-          className={`scratchpad-tool-btn${tool === "select" && selectMode === "lasso" ? " is-active" : ""}`}
-          onClick={() => chooseTool(tool === "select" && selectMode === "lasso" ? "pen" : "select", "lasso")}
-          aria-pressed={tool === "select" && selectMode === "lasso"}
-          aria-label="Select freehand"
-          title="Select freehand: draw around the writing"
-        >
-          <LassoSelect size={16} />
-        </button>
-        <button
-          type="button"
-          className={`scratchpad-tool-btn${tool === "select" && selectMode === "box" ? " is-active" : ""}`}
-          onClick={() => chooseTool(tool === "select" && selectMode === "box" ? "pen" : "select", "box")}
-          aria-pressed={tool === "select" && selectMode === "box"}
-          aria-label="Select a box"
-          title="Select a box: drag a rectangle"
-        >
-          <BoxSelect size={16} />
-        </button>
-        <button
-          type="button"
-          className="scratchpad-tool-btn"
-          onClick={() => void pasteFromButton()}
-          aria-label="Paste"
-          title="Paste a picture or copied ink (Ctrl+V)"
-        >
-          <ClipboardPaste size={16} />
-        </button>
-        {hasSelection ? (
-          <>
-            <button type="button" className="scratchpad-tool-btn" onClick={copySelection} aria-label="Copy selection" title="Copy (Ctrl+C)">
-              <Clipboard size={16} />
-            </button>
-            <button
-              type="button"
-              className="scratchpad-tool-btn"
-              onClick={() => void copySelectionAsPicture()}
-              aria-label="Copy selection as a picture"
-              title="Copy as a picture, to paste anywhere"
-            >
-              <ImageDown size={16} />
-            </button>
-            <button
-              type="button"
-              className={`scratchpad-tool-btn${calc ? " is-active" : ""}`}
-              onClick={() => void calculateSelection()}
-              disabled={calc?.busy}
-              aria-label="Work out the circled math"
-              title="Work out the circled math"
-            >
-              <MathIcon size={16} />
-            </button>
-            <button type="button" className="scratchpad-tool-btn" onClick={duplicateSelection} aria-label="Duplicate selection" title="Duplicate">
-              <CopyIcon size={16} />
-            </button>
-            <button type="button" className="scratchpad-tool-btn" onClick={deleteSelection} aria-label="Delete selection" title="Delete selection (Del)">
-              <Delete size={16} />
-            </button>
-          </>
-        ) : null}
-        <button
-          type="button"
-          className="scratchpad-tool-btn"
-          onClick={clearAll}
-          disabled={localStrokes.length === 0}
-          aria-label="Clear the page"
-          title="Clear the page"
-        >
-          <TrashIcon size={16} />
-        </button>
-        <div className="scratchpad-zoom" role="group" aria-label="Zoom">
-          <button type="button" className="scratchpad-tool-btn" onClick={() => zoomBy(1 / ZOOM_STEP)} disabled={zoom <= MIN_ZOOM} aria-label="Zoom out" title="Zoom out (Ctrl+-)">
-            <ZoomOut size={16} />
-          </button>
-          <button type="button" className="scratchpad-zoom-label" onClick={() => zoomBy(0)} aria-label="Reset zoom to 100%" title="Reset zoom (Ctrl+0)">
-            {Math.round(zoom * 100)}%
-          </button>
-          <button type="button" className="scratchpad-tool-btn" onClick={() => zoomBy(ZOOM_STEP)} disabled={zoom >= MAX_ZOOM} aria-label="Zoom in" title="Zoom in (Ctrl++)">
-            <ZoomIn size={16} />
-          </button>
-          <button type="button" className="scratchpad-tool-btn" onClick={fitToInk} aria-label="Fit to your writing" title="Fit to your writing (Shift+1)">
-            <FitIcon size={16} />
-          </button>
-        </div>
-        <button
-          type="button"
-          className={`scratchpad-finger-toggle${allowFingerDraw ? " is-active" : ""}`}
-          onClick={toggleFingerDraw}
-          aria-pressed={allowFingerDraw}
-          title={allowFingerDraw ? "Finger draws on the page" : "Finger moves the page, only a stylus draws"}
-        >
-          <Hand size={14} />
-          {allowFingerDraw ? "Draw with finger" : "Finger scrolls"}
-        </button>
-      </div>
-      {tool === "pen" || tool === "highlight" || tool === "erase" || (tool === "select" && hasSelection) ? (
-        <div className="scratchpad-style-bar" role="group" aria-label={tool === "erase" ? "Eraser options" : "Pen options"}>
-          {tool === "erase" ? (
-            <>
-              <div className="scratchpad-segmented" role="group" aria-label="Eraser type">
-                {(
-                  [
-                    ["stroke", "Stroke", "Removes a whole stroke you touch"],
-                    ["precise", "Precise", "Removes only the part under the eraser"],
-                    ["highlight", "Highlights", "Only removes highlighter, never writing"],
-                  ] as [EraseMode, string, string][]
-                ).map(([mode, label, hint]) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    className={prefs.eraseMode === mode ? "is-active" : ""}
-                    aria-pressed={prefs.eraseMode === mode}
-                    title={hint}
-                    onClick={() => setPrefs((p) => ({ ...p, eraseMode: mode }))}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-              <label className="scratchpad-eraser-size">
-                <span className="muted small">Size</span>
-                {/* The same custom slider Learning Modules uses for seeking. */}
-                <input
-                  className="lm-dock-seek scratchpad-eraser-range"
-                  type="range"
-                  min={ERASER_MIN_PX}
-                  max={ERASER_MAX_PX}
-                  value={prefs.eraserPx}
-                  style={{ "--seek-pct": `${((prefs.eraserPx - ERASER_MIN_PX) / (ERASER_MAX_PX - ERASER_MIN_PX)) * 100}%` } as CSSProperties}
-                  onChange={(e) => setPrefs((p) => ({ ...p, eraserPx: Number(e.target.value) }))}
-                  aria-label="Eraser size"
-                  aria-valuetext={`${prefs.eraserPx} pixels`}
-                />
-                <span className="scratchpad-eraser-preview" aria-hidden="true">
-                  <span style={{ width: prefs.eraserPx, height: prefs.eraserPx }} />
-                </span>
-                <span className="muted small">{prefs.eraserPx}px</span>
-              </label>
-            </>
-          ) : tool === "highlight" ? (
-            <div className="scratchpad-swatches" role="group" aria-label="Highlighter color">
-              {HIGHLIGHT_COLORS.map((color) => (
-                <button
-                  key={color}
-                  type="button"
-                  className={`scratchpad-swatch scratchpad-swatch--highlight${prefs.hlColor === color ? " is-active" : ""}`}
-                  style={{ background: color }}
-                  aria-label={`Highlighter ${color}`}
-                  aria-pressed={prefs.hlColor === color}
-                  onClick={() => pickHighlightColor(color)}
-                />
-              ))}
-            </div>
-          ) : (
-            <>
-              <div className="scratchpad-swatches" role="group" aria-label="Pen color">
-                {PEN_COLORS.map((color) => (
-                  <button
-                    key={color}
-                    type="button"
-                    className={`scratchpad-swatch${prefs.color === color ? " is-active" : ""}`}
-                    style={{ background: color }}
-                    aria-label={`Pen ${color}`}
-                    aria-pressed={prefs.color === color}
-                    onClick={() => pickInkColor(color)}
-                  />
-                ))}
-              </div>
-              <div className="scratchpad-widths" role="group" aria-label="Pen width">
-                {PEN_WIDTHS.map((width) => (
-                  <button
-                    key={width}
-                    type="button"
-                    className={prefs.width === width ? "is-active" : ""}
-                    aria-label={`Pen width ${width}`}
-                    aria-pressed={prefs.width === width}
-                    onClick={() => pickInkWidth(width)}
-                  >
-                    <span style={{ height: width + 1 }} />
-                  </button>
-                ))}
-              </div>
-            </>
-          )}
-        </div>
-      ) : null}
       {calc && hasSelection ? (
         <PadCalcBar
           busy={calc.busy}
@@ -2764,6 +2681,7 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
         </p>
       ) : null}
       {onEdgeDrag ? <EdgeGrip edge="top" onDrag={onEdgeDrag} /> : null}
+      <div ref={stageRef} className="pad-stage">
       {/* The box takes the input, not a canvas: the canvases cover the view
           plus a margin, and mid-zoom they may not reach every edge of it. */}
       <div
@@ -2789,6 +2707,23 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
           <canvas ref={overlayCanvasRef} className="scratchpad-canvas scratchpad-canvas--overlay" aria-hidden="true" />
           <canvas ref={liveCanvasRef} className="scratchpad-canvas scratchpad-canvas--live" aria-hidden="true" />
         </div>
+      </div>
+      <PadToolRail
+        layout={railLayout}
+        tool={tool}
+        selectMode={selectMode}
+        prefs={prefs}
+        limits={{ penWidth: PEN_WIDTH_RANGE, hlWidth: HIGHLIGHT_WIDTH_RANGE, eraser: [ERASER_MIN_PX, ERASER_MAX_PX], zoom: [MIN_ZOOM, MAX_ZOOM] }}
+        hasSelection={hasSelection}
+        calcActive={calc !== null}
+        calcBusy={calc?.busy ?? false}
+        canUndo={history.length > 0}
+        canRedo={redoStack.length > 0}
+        canClear={localStrokes.length > 0}
+        zoom={zoom}
+        allowFingerDraw={allowFingerDraw}
+        actions={railActions}
+      />
       </div>
       {onEdgeDrag ? <EdgeGrip edge="bottom" onDrag={onEdgeDrag} /> : null}
     </div>
