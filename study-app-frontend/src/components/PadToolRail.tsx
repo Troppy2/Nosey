@@ -1,11 +1,13 @@
 import { BoxSelect, Clipboard, ClipboardPaste, Eraser, Hand, Highlighter, ImageDown, LassoSelect, ZoomIn, ZoomOut } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { CopyIcon, FitIcon, MathIcon, PencilIcon, PlusIcon, TrashIcon, UndoIcon } from "../icons";
+import { CopyIcon, FitIcon, GraphIcon, MathIcon, PencilIcon, PlusIcon, TrashIcon, UndoIcon } from "../icons";
+import type { ShapeId } from "../lib/padShapes";
+import { PadShapeTray } from "./PadShapeTray";
 import { Button } from "./Button";
 import { ToggleSwitch } from "./ToggleSwitch";
 import "../styles/components/pad-rail.css";
 
-export type PadTool = "pen" | "highlight" | "erase" | "select";
+export type PadTool = "pen" | "highlight" | "erase" | "select" | "shapes";
 export type PadSelectMode = "lasso" | "box";
 export type PadEraseMode = "stroke" | "precise" | "highlight";
 export type PadPreset = { color: string; width: number };
@@ -41,6 +43,8 @@ export type PadRailLimits = {
 
 export type PadRailActions = {
   chooseTool: (tool: PadTool, mode?: PadSelectMode) => void;
+  chooseShape: (id: ShapeId) => void;
+  setLabelText: (text: string) => void;
   setColor: (color: string) => void;
   setWidth: (width: number) => void;
   setHlColor: (color: string) => void;
@@ -70,6 +74,8 @@ export type PadRailActions = {
 type Props = {
   layout: "side" | "bottom";
   tool: PadTool;
+  shapeId: ShapeId;
+  labelText: string;
   selectMode: PadSelectMode;
   prefs: PadRailPrefs;
   limits: PadRailLimits;
@@ -182,7 +188,7 @@ function RailButton({ label, active, disabled, onClick, children, flip }: { labe
  * tool in hand. Tapping the active tool folds the panel away. Purely
  * presentational: ScratchPad.tsx owns the state and passes the handlers.
  */
-export function PadToolRail({ layout, tool, selectMode, prefs, limits, hasSelection, calcActive, calcBusy, canUndo, canRedo, canClear, zoom, allowFingerDraw, actions }: Props) {
+export function PadToolRail({ layout, tool, shapeId, labelText, selectMode, prefs, limits, hasSelection, calcActive, calcBusy, canUndo, canRedo, canClear, zoom, allowFingerDraw, actions }: Props) {
   const [open, setOpen] = useState(layout === "side");
   const rootRef = useRef<HTMLDivElement>(null);
 
@@ -225,6 +231,27 @@ export function PadToolRail({ layout, tool, selectMode, prefs, limits, hasSelect
                   </button>
                 </div>
                 <InkOptions kind={tool === "pen" ? "pen" : "highlight"} prefs={prefs} limits={limits} actions={actions} />
+              </>
+            ) : null}
+            {tool === "shapes" ? (
+              <>
+                <PadShapeTray value={shapeId} onPick={actions.chooseShape} />
+                {shapeId === "text" ? (
+                  <div className="pad-field">
+                    <label className="pad-field-label" htmlFor="pad-label-text">Label</label>
+                    <input
+                      id="pad-label-text"
+                      className="input"
+                      type="text"
+                      maxLength={80}
+                      value={labelText}
+                      placeholder="Type it, then tap the page"
+                      onChange={(e) => actions.setLabelText(e.target.value)}
+                    />
+                  </div>
+                ) : null}
+                <SizeSlider label="Line size" value={prefs.width} range={limits.penWidth} step={0.2} onChange={actions.setWidth} />
+                <ColorGrid label="Shape colour" colors={PAD_PEN_COLORS} value={prefs.color} onPick={actions.setColor} />
               </>
             ) : null}
             {tool === "erase" ? (
@@ -290,6 +317,13 @@ export function PadToolRail({ layout, tool, selectMode, prefs, limits, hasSelect
                 ) : null}
               </>
             ) : null}
+            {tool !== "select" ? (
+              <div className="pad-actions">
+                <Button variant="secondary" icon={<ClipboardPaste size={16} />} onClick={actions.paste} title="Paste a picture, text or copied ink (Ctrl+V)">
+                  Paste
+                </Button>
+              </div>
+            ) : null}
           </div>
         </section>
       ) : null}
@@ -303,6 +337,9 @@ export function PadToolRail({ layout, tool, selectMode, prefs, limits, hasSelect
         </RailButton>
         <RailButton label="Eraser" active={tool === "erase"} onClick={() => pickTool("erase")}>
           <Eraser size={22} />
+        </RailButton>
+        <RailButton label="Shapes" active={tool === "shapes"} onClick={() => pickTool("shapes")}>
+          <GraphIcon size={22} />
         </RailButton>
         <RailButton label="Select" active={tool === "select"} onClick={() => pickTool("select")}>
           <SelectIcon size={22} />
