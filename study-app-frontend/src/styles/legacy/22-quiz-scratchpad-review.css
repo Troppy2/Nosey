@@ -539,10 +539,6 @@
   background: var(--green-dark);
   border-color: var(--green-dark);
 }
-.scratchpad-modal--focus .scratchpad-annotate-bar {
-  display: none;
-}
-
 /* A dragged or custom-sized scratch pad always stays on screen. Full screen
    is excluded: it must keep its edge-to-edge 100vw x 100vh. */
 .scratchpad-modal:not(.scratchpad-modal--full) {
@@ -554,7 +550,7 @@
    shrinks and its text scrolls, the tools and canvas keep their size. */
 .scratchpad-header {
   flex: 0 1 auto;
-  min-height: 72px;
+  min-height: 0;
   overflow: hidden;
 }
 .scratchpad-header-main {
