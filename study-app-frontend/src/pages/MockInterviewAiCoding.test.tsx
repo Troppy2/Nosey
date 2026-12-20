@@ -43,6 +43,8 @@ describe("MockInterviewAiCoding", () => {
   afterEach(cleanup);
   beforeEach(() => {
     vi.clearAllMocks();
+    // A round submitted in an earlier test is saved here and would disable Pause in the next one.
+    localStorage.clear();
     mockFetchTask.mockResolvedValue({
       id: "rate_limiter_bug",
       title: "Fix token bucket rate limiter",
