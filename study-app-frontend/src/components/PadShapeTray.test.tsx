@@ -1,12 +1,14 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { PadShapeTray } from "./PadShapeTray";
+
+afterEach(cleanup);
 
 describe("PadShapeTray", () => {
   it("shows the basic set first and marks the armed shape", () => {
     render(<PadShapeTray value="rect" onPick={() => {}} />);
-    expect(screen.getByRole("button", { name: /Box/ })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("button", { name: /Diamond/ })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByRole("button", { name: /Box/ }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: /Diamond/ }).getAttribute("aria-pressed")).toBe("false");
   });
 
   it("switches sets and reports the picked shape", () => {
@@ -19,7 +21,7 @@ describe("PadShapeTray", () => {
 
   it("opens on the set of the armed shape", () => {
     render(<PadShapeTray value="sticky" onPick={() => {}} />);
-    expect(screen.getByRole("button", { name: /Sticky note/ })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Notes" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("button", { name: /Sticky note/ })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Notes" }).getAttribute("aria-selected")).toBe("true");
   });
 });

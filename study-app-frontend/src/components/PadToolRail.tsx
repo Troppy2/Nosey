@@ -317,13 +317,6 @@ export function PadToolRail({ layout, tool, shapeId, labelText, selectMode, pref
                 ) : null}
               </>
             ) : null}
-            {tool !== "select" ? (
-              <div className="pad-actions">
-                <Button variant="secondary" icon={<ClipboardPaste size={16} />} onClick={actions.paste} title="Paste a picture, text or copied ink (Ctrl+V)">
-                  Paste
-                </Button>
-              </div>
-            ) : null}
           </div>
         </section>
       ) : null}
