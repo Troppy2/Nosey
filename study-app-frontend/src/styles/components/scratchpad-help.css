@@ -91,12 +91,13 @@
   }
   /* The usual canvas floors (legacy/19) would spill past this short card. */
   .scratchpad-backdrop--help .scratchpad-modal .scratchpad-canvas-wrap,
+  .scratchpad-backdrop--help .scratchpad-modal .pad-stage,
   .scratchpad-backdrop--help .scratchpad-modal .scratchpad-canvas-container {
     flex: 1 1 0;
     min-height: 0;
   }
   .scratchpad-backdrop--help :is(.scratchpad-header-main .eyebrow, .scratchpad-annotate-bar, .scratchpad-paper-picker,
-    .scratchpad-canvas-toolbar, .scratchpad-style-bar, .scratchpad-edge-grip),
+    .scratchpad-canvas-toolbar, .scratchpad-style-bar, .scratchpad-edge-grip, .pad-rail-root),
   .scratchpad-help :is(.kojo-header, .lc-kojo-contract, .kojo-input-footer) {
     display: none;
   }

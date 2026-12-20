@@ -57,6 +57,10 @@
   min-height: 0;
 }
 
+.sysd-board .pad-stage {
+  min-height: 0;
+}
+
 /* The notes/board switch only matters when the two cannot sit side by side. */
 .sysd-switch {
   display: none;

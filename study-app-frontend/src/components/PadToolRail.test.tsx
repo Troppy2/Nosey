@@ -1,0 +1,110 @@
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { PadToolRail, PAD_PEN_COLORS, type PadRailActions, type PadRailPrefs } from "./PadToolRail";
+
+afterEach(cleanup);
+
+const prefs: PadRailPrefs = {
+  color: "#26301f",
+  width: 2.4,
+  hlColor: "#ffe14d",
+  hlWidth: 16,
+  eraseMode: "stroke",
+  eraserPx: 16,
+  straighten: false,
+  penPresets: [{ color: "#26301f", width: 1.6 }],
+  hlPresets: [],
+};
+
+function actions(): PadRailActions {
+  const fns = {} as Record<string, unknown>;
+  for (const key of [
+    "chooseTool", "setColor", "setWidth", "setHlColor", "setHlWidth", "setEraseMode", "setEraserPx", "setStraighten",
+    "savePreset", "applyPreset", "deletePreset", "undo", "redo", "clear", "paste", "copy", "copyPicture", "calculate",
+    "duplicate", "deleteSelection", "zoomIn", "zoomOut", "zoomReset", "fit", "toggleFinger",
+  ]) fns[key] = vi.fn();
+  return fns as unknown as PadRailActions;
+}
+
+function renderRail(overrides: Partial<React.ComponentProps<typeof PadToolRail>> = {}) {
+  const a = actions();
+  render(
+    <PadToolRail
+      layout="side"
+      tool="pen"
+      selectMode="lasso"
+      prefs={prefs}
+      limits={{ penWidth: [1, 10], hlWidth: [8, 32], eraser: [6, 64], zoom: [0.1, 8] }}
+      hasSelection={false}
+      calcActive={false}
+      calcBusy={false}
+      canUndo
+      canRedo={false}
+      canClear
+      zoom={1}
+      allowFingerDraw={false}
+      actions={a}
+      {...overrides}
+    />,
+  );
+  return a;
+}
+
+describe("PadToolRail", () => {
+  it("opens the pen panel on the side layout and picks a colour", () => {
+    const a = renderRail();
+    expect(screen.getByRole("region", { name: "Tool options" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: PAD_PEN_COLORS[1] }));
+    expect(a.setColor).toHaveBeenCalledWith(PAD_PEN_COLORS[1]);
+  });
+
+  it("starts folded on the bottom layout, so a small pad is not covered", () => {
+    renderRail({ layout: "bottom" });
+    expect(screen.queryByRole("region", { name: "Tool options" })).toBeNull();
+  });
+
+  it("folds the panel when the active tool is tapped again", () => {
+    const a = renderRail();
+    fireEvent.click(within(screen.getByRole("toolbar")).getByRole("button", { name: "Pen" }));
+    expect(screen.queryByRole("region", { name: "Tool options" })).toBeNull();
+    expect(a.chooseTool).not.toHaveBeenCalled();
+  });
+
+  it("switches tool and opens the panel when another tool is tapped", () => {
+    const a = renderRail({ layout: "bottom" });
+    fireEvent.click(within(screen.getByRole("toolbar")).getByRole("button", { name: "Eraser" }));
+    expect(a.chooseTool).toHaveBeenCalledWith("erase", undefined);
+    expect(screen.getByRole("region", { name: "Tool options" })).toBeTruthy();
+  });
+
+  it("offers both selection types, and selection actions only with a selection", () => {
+    const a = renderRail({ tool: "select" });
+    fireEvent.click(screen.getByRole("button", { name: /Box/ }));
+    expect(a.chooseTool).toHaveBeenCalledWith("select", "box");
+    expect(screen.queryByRole("button", { name: /Duplicate/ })).toBeNull();
+    cleanup();
+    const b = renderRail({ tool: "select", hasSelection: true });
+    fireEvent.click(screen.getByRole("button", { name: /Duplicate/ }));
+    expect(b.duplicate).toHaveBeenCalled();
+  });
+
+  it("restyles a selection with colour only", () => {
+    renderRail({ tool: "select", hasSelection: true });
+    expect(screen.getByText("Restyle selection")).toBeTruthy();
+    expect(screen.queryByRole("slider")).toBeNull();
+  });
+
+  it("disables undo and redo from the history it is given", () => {
+    renderRail({ canUndo: false, canRedo: true });
+    expect((screen.getByRole("button", { name: /^Undo/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: /^Redo/ }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("saves and applies presets", () => {
+    const a = renderRail();
+    fireEvent.click(screen.getByRole("button", { name: /Save these settings/ }));
+    expect(a.savePreset).toHaveBeenCalledWith("pen");
+    fireEvent.click(screen.getByRole("button", { name: "Use preset 1" }));
+    expect(a.applyPreset).toHaveBeenCalledWith("pen", 0);
+  });
+});
