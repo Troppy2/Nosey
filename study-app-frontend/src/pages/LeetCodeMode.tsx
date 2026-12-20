@@ -23,6 +23,7 @@ import { EditorDialog } from "../components/EditorDialog";
 import { editorRunError, errorMessage } from "../lib/editorFeedback";
 import { EmptyState } from "../components/EmptyState";
 import { EditorNotes, EditorSolutions } from "../components/EditorStudyTabs";
+import { EditorScratchPad } from "../components/EditorScratchPad";
 import { SimilarProblems } from "../components/SimilarProblems";
 import { EditorSubmissions } from "../components/EditorSubmissions";
 import { ProblemTimer } from "../components/ProblemTimer";
@@ -9099,6 +9100,7 @@ export default function LeetCodeMode() {
               storageKey={getNotesKey(currentProblem.slug)}
             />
           ),
+          "Scratch pad": <EditorScratchPad key={currentProblem.slug} slug={currentProblem.slug} />,
           Submissions: (
             <EditorSubmissions
               key={currentProblem.slug}

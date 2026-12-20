@@ -126,4 +126,16 @@ describe("editor layout", () => {
     const fixed = readFixedLayout(raw);
     expect(fixed.root.kind === "split" && fixed.root.ratio).toBe(0.33);
   });
+  it("puts the Scratch pad tab after Notes, and keeps the sizes of a layout saved before it existed", () => {
+    expect(panels(initialLayout().root)[0].tabs).toEqual([
+      "Description", "Similar", "Solutions", "Kojo", "Notes", "Scratch pad", "Submissions",
+    ]);
+    const old = reduceLayout(initialLayout(), {type:"resize",id:"columns",ratio:0.3});
+    const raw = JSON.stringify(old).replace('"Scratch pad",', "");
+    expect(raw).not.toContain("Scratch pad");
+    const read = readLayout(raw);
+    expect(read.root.kind === "split" && read.root.ratio).toBe(0.3);
+    const tabs = panels(read.root)[0].tabs;
+    expect(tabs[tabs.indexOf("Notes") + 1]).toBe("Scratch pad");
+  });
 });

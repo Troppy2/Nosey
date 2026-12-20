@@ -4,6 +4,7 @@ export const tabs = [
   "Solutions",
   "Kojo",
   "Notes",
+  "Scratch pad",
   "Submissions",
   "Code",
   "Testcase",
@@ -40,7 +41,7 @@ export function initialLayout(): Layout {
       id: "columns",
       axis: "row",
       ratio: 0.42,
-      a: panel("left", tabs.slice(0, 6)),
+      a: panel("left", tabs.slice(0, 7)),
       b: {
         kind: "split",
         id: "rows",
@@ -270,6 +271,7 @@ export function readLayout(raw: string | null): Layout {
   try {
     const layout = JSON.parse(raw ?? "null") as Layout;
     if (layout?.root) addMissingTab(layout.root, "Similar", "Description");
+    if (layout?.root) addMissingTab(layout.root, "Scratch pad", "Notes");
     const ids = new Set<string>();
     const seen = new Set<Tab>();
     function valid(n: Node): boolean {
