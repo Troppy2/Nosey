@@ -117,6 +117,15 @@ def test_changing_one_arrow_keeps_the_others():
     assert inks(_links([[0, 2]])) - inks(_links([[0, 2], [2, None]])) == 2
 
 
+@pytest.mark.parametrize("kind", ["stack", "queue", "set"])
+def test_contents_written_out_whole_are_drawn(kind):
+    # Kojo often writes the stack as it now is instead of pushing and popping.
+    steps = [{"say": "a", "set": [{"on": "st", "value": [5, 2]}]}, {"say": "b", "set": [{"on": "st", "value": [13]}]}]
+    frames = wb.compile_board({"structures": [{"id": "st", "kind": kind, "values": []}], "steps": steps})
+    texts = lambda at: {p["text"] for p in _on_board(frames, at, "labels")}
+    assert {"5", "2"} <= texts(0) and "13" in texts(1) and not {"5", "2"} & texts(1)
+
+
 def test_a_removed_node_loses_its_arrows():
     step = {"say": "b", "links": {"on": "h", "pairs": [[0, 2]]}, "marks": {"on": "h", "at": 1, "style": "done"}}
     data = {"structures": [{"id": "h", "kind": "list", "values": [5, 2, 13, 3]}]}

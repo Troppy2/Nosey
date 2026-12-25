@@ -501,7 +501,20 @@ def _apply(step: dict[str, Any], structures: dict[str, Structure], state: dict[s
 
     for raw in _dicts(step.get("set")):
         s = target(raw)
-        if s is None or "at" not in raw:
+        if s is None:
+            continue
+        whole = raw.get("value")
+        if raw.get("at") is None and isinstance(whole, list) and s.kind in ("stack", "queue", "set", "array"):
+            # The whole thing written out again, instead of a push or a pop.
+            cells = [_s(v, 6) for v in whole if _s(v, 6)][:MAX_CELLS]
+            if s.kind == "set":
+                slots = state["slots"][s.sid]
+                slots += [c for c in dict.fromkeys(cells) if c not in slots][:MAX_SLOTS - len(slots)]
+                cells = [c for c in dict.fromkeys(cells) if c in slots]
+            s.cells, s.crossed = cells, set()
+            touch(s)
+            continue
+        if "at" not in raw:
             continue
         value = _s(raw.get("value"), 10 if s.kind == "map" else 6)
         if s.kind == "map":
@@ -890,7 +903,7 @@ Each step may have (leave out what does not change):
 - "pointers": ALL pointers on the board after this step. Leaving the key out keeps them where they are.
 - "marks": circles for this step only, {{"on", "at", "style"}} with style "current", "good" or "bad"; or "done" to cross a cell off for the rest of the video (visited). "at" is an index, [row, col] in a grid, a key in a map, or a list of those.
 - "window": {{"on", "from", "to", "label"}}, a bracket over part of an array.
-- "set": write a value into a cell, or add or change a map entry. "push": {{"on", "value"}} and "pop": {{"on"}} for a stack or queue, {{"on", "value"}} for a set or map.
+- "set": write a value into a cell, or add or change a map entry. "push": {{"on", "value"}} and "pop": {{"on"}} for a stack or queue, in the step where "say" adds or removes something, {{"on", "value"}} for a set or map.
 - "links": {{"on", "pairs": [[0, 2], [3, null]]}}, only the arrows of a linked list that change: node 0 now points to node 2, node 3 to nothing.
 - "vars": running values such as {{"count": 1}}. A value stays until you change it. Do not repeat a pointer here.
 - "note": the one short thought you would write at the bottom, under 40 characters. It is rubbed out on the next step.

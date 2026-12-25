@@ -45,8 +45,10 @@ def _text(value: Any, limit: int) -> str:
 
 def _say(value: Any) -> str:
     if isinstance(value, list):  # sentences sent one by one
-        value = " ".join(str(v) for v in value)
-    return _text(spoken(str(value or "")), SAY_CHARS)
+        value = " ".join(str(v)[:SAY_CHARS] for v in value[:8])
+    # Trimmed before the patterns run, so a huge answer cannot tie them up, and after,
+    # because words are longer than symbols.
+    return _text(spoken(_text(value, SAY_CHARS)), SAY_CHARS)
 
 
 def _num(value: Any, high: float) -> float | None:

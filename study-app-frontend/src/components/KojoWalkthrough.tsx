@@ -280,7 +280,7 @@ export function KojoWalkthrough({ slug, problemTitle, statement, statementText, 
           error={error}
           copy={{
             title: "Kojo is recording the walkthrough",
-            estimate: "The first time takes about 30 seconds. After that it opens instantly.",
+            estimate: "The first time takes about a minute. After that it opens instantly.",
             slowNote: "Still recording. Longer problems take Kojo a little more time.",
           }}
           onRetry={() => setAttempt((n) => n + 1)}
