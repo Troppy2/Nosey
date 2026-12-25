@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { getConcept } from "../data/systemDesign";
 import { SD_RUBRIC, SD_VERDICT_LABELS } from "../data/systemDesign/rubric";
 import type { SdDesignRow, SdVerdict } from "../lib/types";
+import { MarkdownContent } from "./MarkdownContent";
 import "../styles/components/sd-design.css";
 
 type Props = {
@@ -32,7 +33,9 @@ export function SdGradeResult({ score, summary, rows }: Props) {
           </span>
         </header>
       ) : null}
-      {summary ? <p className="sd-design-summary">{summary}</p> : null}
+      {summary ? <div className="sd-design-summary">
+          <MarkdownContent content={summary} />
+        </div> : null}
       <SdRubricRows rows={rows} />
       {weakRows.length ? (
         <div className="sd-design-revisit">
@@ -70,7 +73,9 @@ function SdRubricRows({ rows }: { rows: SdDesignRow[] }) {
           <span className={`mock-verdict-badge verdict-${row.verdict.replace("_", "-")}`}>
             {SD_VERDICT_LABELS[row.verdict] ?? row.verdict}
           </span>
-          <span className="sd-design-row-note">{row.note}</span>
+          <div className="sd-design-row-note">
+            <MarkdownContent content={row.note} />
+          </div>
         </li>
       ))}
     </ul>

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ChevronRightIcon } from "../icons";
 import { SD_DESIGN_SECTIONS, SD_RUBRIC } from "../data/systemDesign/rubric";
 import type { DesignExercise } from "../data/systemDesign/types";
 import { getSystemDesignDesign, gradeSystemDesignDesign, scopeKey } from "../lib/api";
@@ -231,7 +232,10 @@ export function SdDesignPanel({ conceptId, design, done, onGraded }: Props) {
 
       {attempts > 0 ? (
         <details className="sd-design-reference">
-          <summary>One good design</summary>
+          <summary>
+            <ChevronRightIcon size={16} />
+            One good design
+          </summary>
           <MarkdownContent content={design.reference} />
         </details>
       ) : null}

@@ -694,7 +694,7 @@ function ConceptPage() {
                         className={`sd-quiz-feedback-item${item.isCorrect ? " is-pass" : " is-fail"}`}
                       >
                         <p className="sd-quiz-prompt">{question?.prompt ?? item.id}</p>
-                        <p>{item.feedback}</p>
+                        <MarkdownContent content={item.feedback} />
                         {item.flaggedUncertain ? (
                           <span className="small muted">The grader was unsure about this one.</span>
                         ) : null}

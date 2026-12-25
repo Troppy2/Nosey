@@ -107,6 +107,40 @@
   min-height: 44px;
   display: flex;
   align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-3);
+  margin-inline: calc(-1 * var(--space-3));
+  border-radius: var(--radius-md);
+  list-style: none;
+  transition: background-color var(--transition-fast), color var(--transition-fast);
+}
+
+.sd-design-reference summary::-webkit-details-marker {
+  display: none;
+}
+
+.sd-design-reference summary:hover {
+  background: var(--green-lightest);
+  color: var(--ink);
+}
+
+.sd-design-reference summary .icon {
+  transition: transform var(--transition-fast);
+}
+
+.sd-design-reference[open] summary .icon {
+  transform: rotate(90deg);
+}
+
+/* Kojo's notes are markdown: keep a one-line note on its row's baseline. */
+.sd-design-row-note > :first-child > :first-child,
+.sd-design-summary > :first-child > :first-child {
+  margin-top: 0;
+}
+
+.sd-design-row-note > :last-child > :last-child,
+.sd-design-summary > :last-child > :last-child {
+  margin-bottom: 0;
 }
 
 @media (max-width: 640px) {
