@@ -619,6 +619,12 @@ function ObsidianQuote({ lines, enableCodeCopy }: { lines: string[]; enableCodeC
 
 const TASK_RE = /^\[([ xX])\]\s+/;
 
+/** An indented line under a list item that only continues its sentence (hard-wrapped
+ *  source), not a nested item, a fence, a table or a block of math. */
+function isWrappedItemLine(line: string): boolean {
+  return /^\s{2,}\S/.test(line) && !/^\s*([-*+] |\d+\.\s|```|\||>|\x00M:)/.test(line);
+}
+
 // Memoized: parsing + KaTeX is the expensive part of every chat render, and
 // both props are primitives. Without it, each keystroke in a chat composer and
 // each streamed token re-rendered every earlier message from scratch.
@@ -774,8 +780,9 @@ function MarkdownBlocks({
     // ── Unordered list ──────────────────────────────────────────────────────
     if (/^[-*+] /.test(line)) {
       const items: string[] = [];
-      while (i < lines.length && /^[-*+] /.test(lines[i])) {
-        items.push(lines[i].replace(/^[-*+]\s+/, ""));
+      while (i < lines.length && (/^[-*+] /.test(lines[i]) || isWrappedItemLine(lines[i]))) {
+        if (isWrappedItemLine(lines[i])) items[items.length - 1] += ` ${lines[i].trim()}`;
+        else items.push(lines[i].replace(/^[-*+]\s+/, ""));
         i++;
       }
       // Obsidian task items ("- [ ] todo", "- [x] done") show a read-only checkbox.
@@ -803,8 +810,9 @@ function MarkdownBlocks({
     // ── Ordered list ────────────────────────────────────────────────────────
     if (/^\d+\.\s/.test(line)) {
       const items: string[] = [];
-      while (i < lines.length && /^\d+\.\s/.test(lines[i])) {
-        items.push(lines[i].replace(/^\d+\.\s+/, ""));
+      while (i < lines.length && (/^\d+\.\s/.test(lines[i]) || isWrappedItemLine(lines[i]))) {
+        if (isWrappedItemLine(lines[i])) items[items.length - 1] += ` ${lines[i].trim()}`;
+        else items.push(lines[i].replace(/^\d+\.\s+/, ""));
         i++;
       }
       nodes.push(

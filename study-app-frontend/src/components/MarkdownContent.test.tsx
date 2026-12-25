@@ -552,3 +552,11 @@ describe("TeX the model gets wrong still renders", () => {
     expect(container.querySelector(".katex-error")).toBeNull();
   });
 });
+
+describe("hard-wrapped list items", () => {
+  it("keeps a wrapped sentence inside its bullet or number", () => {
+    const { container } = render(<MarkdownContent content={"- One long\n  sentence.\n- Two.\n\n1. First\n   part.\n2. Next."} />);
+    expect([...container.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["One long sentence.", "Two.", "First part.", "Next."]);
+    expect(container.querySelectorAll("p")).toHaveLength(0);
+  });
+});
