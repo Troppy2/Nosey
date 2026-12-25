@@ -1,5 +1,5 @@
 import { ClipboardCheck, Hammer, PlayCircle, Radar } from "lucide-react";
-import { ArrowRightIcon, BookIcon, CheckIcon, ChevronRightIcon, SystemDesignIcon } from "../icons";
+import { ArrowRightIcon, CheckIcon, ChevronRightIcon, NotebookIcon, SystemDesignIcon } from "../icons";
 import { Skeleton } from "../components/Skeletons";
 import { SdPageHeader } from "../components/SdPageHeader";
 import { useEffect, useState, type ComponentType } from "react";
@@ -25,7 +25,7 @@ export const SD_SUB_MODULES: Array<{
   label: string;
   icon: ComponentType<{ size?: number | string }>;
 }> = [
-  { key: "notes", label: "Notes", icon: BookIcon },
+  { key: "notes", label: "Notes", icon: NotebookIcon },
   { key: "video", label: "Video", icon: PlayCircle },
   { key: "visualizer", label: "Visualizer", icon: Radar },
   { key: "project", label: "Project", icon: Hammer },
