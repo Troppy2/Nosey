@@ -91,6 +91,17 @@ export function rowSide(node: Node, id: string): { split: Split; side: "a" | "b"
   if (panels(node.b).some((p) => p.id === id)) return { split: node, side: "b" };
   return null;
 }
+/** The stacked split a folded pane sits in while its neighbour is still open, and which side it is. */
+function stackedSide(node: Node, id: string): { split: Split; side: "a" | "b" } | null {
+  if (node.kind === "panel") return null;
+  if (node.axis === "column") {
+    for (const [side, other] of [["a", "b"], ["b", "a"]] as const) {
+      const child = node[side];
+      if (child.kind === "panel" && child.id === id && child.collapsed && !isFolded(node[other])) return { split: node, side };
+    }
+  }
+  return stackedSide(node.a, id) ?? stackedSide(node.b, id);
+}
 /** A side of a row is folded when every pane on it is: a column folds as one rail stack. */
 export function isFolded(node: Node): boolean {
   return panels(node).every((p) => p.collapsed);
@@ -122,9 +133,9 @@ export type Action =
   | { type: "select"; tab: Tab }
   | { type: "max" | "collapse"; id: string }
   | { type: "resize"; id: string; ratio: number }
-  /** Fold one side of a row split (every pane on it) to rails, or unfold it. */
+  /** Fold one side of a split, or unfold it: to a rail in a row, to its tab strip in a column. */
   | { type: "fold"; id: string; side: "a" | "b"; folded: boolean }
-  /** Unfold a pane and give it room again (its rail was clicked). */
+  /** Unfold a pane and give it room again (its rail or folded strip was clicked). */
   | { type: "open"; id: string }
   /** Fold the side of the row this pane sits on (it got too narrow to read). */
   | { type: "tuck"; id: string }
@@ -133,16 +144,17 @@ export function reduceLayout(state: Layout, action: Action): Layout {
   if (action.type === "reset") return initialLayout();
   if (action.type === "fold" || action.type === "open" || action.type === "tuck") {
     let place: { split: Split; side: "a" | "b" } | null = null;
-    if (action.type !== "fold") place = rowSide(state.root, action.id);
+    if (action.type === "open") place = stackedSide(state.root, action.id) ?? rowSide(state.root, action.id);
+    else if (action.type === "tuck") place = rowSide(state.root, action.id);
     else {
       const find = (node: Node): Split | null => node.kind === "panel" ? null : node.id === action.id ? node : find(node.a) ?? find(node.b);
       const split = find(state.root);
-      if (split && split.axis === "row") place = { split, side: action.side };
+      if (split) place = { split, side: action.side };
     }
     if (!place) return state;
     const { split, side } = place;
     const folding = action.type === "tuck" || (action.type === "fold" && action.folded);
-    // Never fold both sides of one row.
+    // Never fold both sides of one split.
     if (folding && isFolded(side === "a" ? split.b : split.a)) return state;
     const swap = (node: Node): Node => folding
       ? (function fold(n: Node): Node { return n.kind === "panel" ? (n.collapsed ? n : { ...n, collapsed: true }) : { ...n, a: fold(n.a), b: fold(n.b) }; })(node)

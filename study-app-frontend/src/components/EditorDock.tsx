@@ -1,10 +1,10 @@
 import { createPortal } from "react-dom";
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from "react";
 import { CodingLock } from "./Tab";
-import { DescriptionIcon, SolutionsIcon, ChatIcon, NotebookIcon, HistoryIcon, CodeIcon, TestcaseIcon, TerminalIcon, ComplexityIcon, ChevronDownIcon, ProblemListIcon, PencilIcon } from "../icons";
+import { DescriptionIcon, SolutionsIcon, ChatIcon, NotebookIcon, HistoryIcon, CodeIcon, TestcaseIcon, TerminalIcon, ComplexityIcon, ChevronDownIcon, ChevronUpIcon, ProblemListIcon, PencilIcon } from "../icons";
 import { scopeKey } from "../lib/api";
 import { useMobileShell } from "../lib/useMobileShell";
-import { initialLayout, isFolded, panels, readFixedLayout, reduceLayout, tabs, type Action, type Tab, type Panel, type Node } from "../lib/editorLayout";
+import { initialLayout, isFolded, panels, readFixedLayout, reduceLayout, tabs, type Action, type Tab, type Panel, type Split, type Node } from "../lib/editorLayout";
 import "../styles/components/editor-dock.css";
 const icons = { Description: DescriptionIcon, Similar: ProblemListIcon, Solutions: SolutionsIcon, Kojo: ChatIcon, Notes: NotebookIcon, "Scratch pad": PencilIcon, Submissions: HistoryIcon, Code: CodeIcon, Testcase: TestcaseIcon, "Test result": TerminalIcon, Complexity: ComplexityIcon };
 const phoneTabs: Tab[] = ["Description", "Similar", "Code", "Testcase", "Test result", "Solutions", "Kojo", "Notes", "Scratch pad", "Submissions", "Complexity"];
@@ -120,6 +120,9 @@ const RAIL_AT = 200;
 const FOLD_SNAP = RAIL_AT;
 /** A folded side unfolds only past this, so the reopened pane is clearly wider than RAIL_AT. */
 const UNFOLD_AT = RAIL_AT + 48;
+/** The same for stacked panes, by height: a pane this short folds to its tab strip. */
+const FOLD_SNAP_Y = 110;
+const UNFOLD_AT_Y = FOLD_SNAP_Y + 40;
 /** A rail of stacked tab buttons with vertical labels, LeetCode style. A click opens the
     pane again on that tab. */
 function DockRail({ panel, locks, onOpen }: { panel: Pick<Panel, "tabs" | "active">; locks: Locks; onOpen: (tab: Tab) => void }) {
@@ -157,13 +160,15 @@ function DockRail({ panel, locks, onOpen }: { panel: Pick<Panel, "tabs" | "activ
     })}
   </div>;
 }
-function DockPanel({ panel, locks, select, attach, reorder, mobile, onOpen, onNarrow }: {
+function DockPanel({ panel, locks, select, attach, reorder, mobile, strip: stripAt, onOpen, onNarrow }: {
   panel: Panel;
   locks: Locks;
   select: (tab: Tab) => void;
   attach: (tab: Tab, element: HTMLDivElement | null) => void;
   reorder: (tab: Tab, before?: Tab) => void;
   mobile: boolean;
+  /** Folded in a stack: only the tab strip shows, at this end of it. */
+  strip?: "top" | "bottom";
   /** Unfold the pane (and give it room) on this tab. */
   onOpen: (tab: Tab) => void;
   /** The pane is too narrow to read: fold its side of the row. */
@@ -182,7 +187,7 @@ function DockPanel({ panel, locks, select, attach, reorder, mobile, onOpen, onNa
   }, [mobile]);
   // 0 means not measured (hidden, or no layout engine), never "narrow".
   const narrow = paneWidth > 0 && paneWidth < RAIL_AT;
-  const rail = !mobile && (panel.collapsed || narrow);
+  const rail = !mobile && !stripAt && (panel.collapsed || narrow);
   // A rail in a wide box wastes the room: a pane left too narrow (a saved size, a smaller
   // window, arrow keys) folds, so its slot shrinks to the rail.
   useEffect(() => {
@@ -230,7 +235,8 @@ function DockPanel({ panel, locks, select, attach, reorder, mobile, onOpen, onNa
   }
   const hidden = panel.tabs.filter((tab) => !visible.includes(tab));
   function choose(tab: Tab, focus = false) {
-    select(tab);
+    if (stripAt) onOpen(tab);
+    else select(tab);
     setOpen(false);
     if (focus) requestAnimationFrame(() => (document.getElementById("lc-tab-" + tab.replace(/ /g, "-")) ?? more.current)?.focus());
   }
@@ -250,7 +256,7 @@ function DockPanel({ panel, locks, select, attach, reorder, mobile, onOpen, onNa
   if (rail) return <section ref={section} className="lc-dock-panel lc-dock-panel--rail" aria-label={panelName(panel)}>
     <DockRail panel={panel} locks={locks} onOpen={onOpen} />
   </section>;
-  return <section ref={section} className="lc-dock-panel" aria-label={panelName(panel)}>
+  return <section ref={section} className={"lc-dock-panel" + (stripAt ? " lc-dock-panel--strip is-" + stripAt : "")} aria-label={panelName(panel)}>
     <header className="lc-dock-head" ref={header}>
       <div className="lc-dock-measure" ref={measure} aria-hidden="true">
         {panel.tabs.map((tab) => <span key={tab} className="lc-dock-tab">{label(tab)}</span>)}
@@ -260,7 +266,7 @@ function DockPanel({ panel, locks, select, attach, reorder, mobile, onOpen, onNa
       <div className="lc-dock-strip" ref={strip} role="tablist" aria-label={panelName(panel) + " tabs"}
         onDragOver={(event) => {if(dragging.current) event.preventDefault();}}
         onDrop={(event) => {if(dragging.current){event.preventDefault();reorder(dragging.current);dragging.current=null;setDropBefore(null);}}}>
-        {visible.map((tab) => <button key={tab} type="button" id={"lc-tab-" + tab.replace(/ /g, "-")} role="tab" aria-selected={tab === panel.active} tabIndex={tab === panel.active ? 0 : -1} aria-controls={"lc-body-" + panel.id} className={"lc-dock-tab" + (dropBefore === tab ? " lc-dock-tab--drop" : "")} title={locks[tab] ?? (mobile ? undefined : "Drag to reorder in this pane. Alt + arrow keys to reorder.")} draggable={!mobile}
+        {visible.map((tab) => <button key={tab} type="button" id={"lc-tab-" + tab.replace(/ /g, "-")} role="tab" aria-selected={!stripAt && tab === panel.active} tabIndex={tab === panel.active ? 0 : -1} aria-controls={stripAt ? undefined : "lc-body-" + panel.id} className={"lc-dock-tab" + (dropBefore === tab ? " lc-dock-tab--drop" : "")} title={locks[tab] ?? (mobile ? undefined : "Drag to reorder in this pane. Alt + arrow keys to reorder.")} draggable={!mobile}
           onDragStart={(event) => {dragging.current=tab;event.dataTransfer.setData("application/x-nosey-pane-tab",panel.id + ":" + tab);event.dataTransfer.effectAllowed="move";}}
           onDragEnd={() => {dragging.current=null;setDropBefore(null);}}
           onDragOver={(event) => {if(dragging.current && dragging.current !== tab){event.preventDefault();event.stopPropagation();setDropBefore(tab);}}}
@@ -274,13 +280,16 @@ function DockPanel({ panel, locks, select, attach, reorder, mobile, onOpen, onNa
             choose(panel.tabs[(offsets[event.key] + panel.tabs.length) % panel.tabs.length], true);
           }
         }}>{label(tab)}</button>)}
-        {hidden.length ? <button ref={more} type="button" className={"lc-dock-tab lc-dock-more" + (hidden.includes(panel.active) ? " is-active" : "")} aria-haspopup="menu" aria-expanded={open} aria-label={hidden.length + " more tabs" + (hidden.includes(panel.active) ? ", " + tabName(panel.active) + " selected" : "")} title={hidden.includes(panel.active) ? tabName(panel.active) + " selected. More tabs" : "More tabs"} onKeyDown={(event) => {reorderKey(event,panel.active);}} onClick={() => setOpen(!open)}><span>{hidden.includes(panel.active) ? tabName(panel.active) : "More"}</span><ChevronDownIcon size={14} /></button> : null}
+        {hidden.length ? <button ref={more} type="button" className={"lc-dock-tab lc-dock-more" + (!stripAt && hidden.includes(panel.active) ? " is-active" : "")} aria-haspopup="menu" aria-expanded={open} aria-label={hidden.length + " more tabs" + (hidden.includes(panel.active) ? ", " + tabName(panel.active) + " selected" : "")} title={hidden.includes(panel.active) ? tabName(panel.active) + " selected. More tabs" : "More tabs"} onKeyDown={(event) => {reorderKey(event,panel.active);}} onClick={() => setOpen(!open)}><span>{hidden.includes(panel.active) ? tabName(panel.active) : "More"}</span><ChevronDownIcon size={14} /></button> : null}
       </div>
+      {stripAt ? <button type="button" className="lc-dock-unfold" aria-label={"Open " + tabName(panel.active)} title={"Open " + tabName(panel.active)} onClick={() => onOpen(panel.active)}>
+        {stripAt === "bottom" ? <ChevronUpIcon size={16} /> : <ChevronDownIcon size={16} />}
+      </button> : null}
       {open ? <DockMenu label="More tabs" className="lc-dock-pop--more" onClose={(refocus) => {setOpen(false); if (refocus) more.current?.focus();}} sections={[{items:hidden.map((tab) => {const Icon = icons[tab]; return {key:tab, label:tabName(tab), icon:<Icon size={16} />, trail:tab === panel.active ? <span aria-label="Selected">Selected</span> : locks[tab] ? <CodingLock size={14} aria-label="Locked" /> : undefined, onSelect:() => choose(tab,true)};})}]} /> : null}
     </header>
-    <div key={panel.active} className="lc-dock-content" role="tabpanel" tabIndex={0} id={"lc-body-" + panel.id} aria-label={tabName(panel.active)}>
+    {stripAt ? null : <div key={panel.active} className="lc-dock-content" role="tabpanel" tabIndex={0} id={"lc-body-" + panel.id} aria-label={tabName(panel.active)}>
       <div className="lc-dock-mount" ref={(element) => attach(panel.active, element)} />
-    </div>
+    </div>}
   </section>;
 }
 export function EditorDock({
@@ -297,11 +306,15 @@ export function EditorDock({
 }) {
   const key = scopeKey("nosey_lc_editor_layout_v1");
   const [layout, dispatch] = useReducer(reduceLayout, key, (k) => {
+    let saved: ReturnType<typeof initialLayout>;
     try {
-      return readFixedLayout(localStorage.getItem(k));
+      saved = readFixedLayout(localStorage.getItem(k));
     } catch {
-      return initialLayout();
+      saved = initialLayout();
     }
+    // The layout is remembered across problems. A tab that is locked on this one would
+    // greet the reader with a padlock, so the problem itself is shown instead.
+    return panels(saved.root).some((p) => locks[p.active]) ? reduceLayout(saved, { type: "select", tab: "Description" }) : saved;
   });
   const mobile = useMobileShell();
   const [phoneTab, setPhoneTab] = useState<Tab>("Description");
@@ -332,6 +345,21 @@ export function EditorDock({
     if (mobile && action.type === "select") setPhoneTab(action.tab);
     else dispatch(action);
   }
+  /** Drag a split's divider to `at` px of its `size`. Near an edge the pane there folds
+      (to its rail in a row, to its tab strip in a column); dragging back out opens it. */
+  function dragSplit(node: Split, at: number, size: number) {
+    const [snap, unfold] = node.axis === "row" ? [FOLD_SNAP, UNFOLD_AT] : [FOLD_SNAP_Y, UNFOLD_AT_Y];
+    const fromEdge = { a: at, b: size - at };
+    const edge = fromEdge.a < snap ? "a" : fromEdge.b < snap ? "b" : null;
+    for (const side of ["a", "b"] as const) {
+      const folded = isFolded(node[side]);
+      if (side === edge && !folded) send({type:"fold", id:node.id, side, folded:true});
+      // Unfold only well clear of the edge, so the pane opens readable and never flickers.
+      if (side !== edge && folded && fromEdge[side] >= unfold) send({type:"fold", id:node.id, side, folded:false});
+    }
+    if (edge || (["a", "b"] as const).some((side) => isFolded(node[side]) && fromEdge[side] < unfold)) return;
+    send({type:"resize", id:node.id, ratio:at / size});
+  }
   // Where a horizontal divider meets the vertical one beside it, a junction handle drags
   // both at once: x resizes the columns, y resizes the rows.
   function junction(inner: Node, outer: Node | undefined, side: "start" | "end"): ReactNode {
@@ -343,19 +371,21 @@ export function EditorDock({
         if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
         const rows = event.currentTarget.closest(".lc-dock-column")!.getBoundingClientRect();
         const columns = event.currentTarget.closest(".lc-dock-column")!.parentElement!.closest(".lc-dock-row")!.getBoundingClientRect();
-        send({ type: "resize", id: inner.id, ratio: (event.clientY - rows.top) / rows.height });
-        send({ type: "resize", id: outer.id, ratio: (event.clientX - columns.left) / columns.width });
+        dragSplit(inner, event.clientY - rows.top, rows.height);
+        dragSplit(outer, event.clientX - columns.left, columns.width);
       }} />;
   }
-  function render(node: Node, parent?: Node): ReactNode {
-    if (node.kind === "panel") return <DockPanel key={node.id} panel={node} locks={locks} mobile={mobile} reorder={(tab,before) => send({type:"reorder",id:node.id,tab,before})} select={(tab) => send({type:"select", tab})} attach={attach}
+  function render(node: Node, parent?: Node, strip?: "top" | "bottom"): ReactNode {
+    if (node.kind === "panel") return <DockPanel key={node.id} panel={node} locks={locks} mobile={mobile} strip={strip} reorder={(tab,before) => send({type:"reorder",id:node.id,tab,before})} select={(tab) => send({type:"select", tab})} attach={attach}
       onOpen={(tab) => { send({type:"open", id:node.id}); send({type:"select", tab}); }} onNarrow={() => send({type:"tuck", id:node.id})} />;
-    // A folded pane in a row keeps only its rail's width; its neighbour takes the rest.
-    const folded = (child: Node) => !mobile && node.axis === "row" && isFolded(child);
-    const slotFlex = (child: Node, share: number) => (folded(child) ? "0 0 var(--lc-rail-width)" : folded(child === node.a ? node.b : node.a) ? "1 1 0%" : share + " 1 0%");
+    // A folded pane keeps only its rail (in a row) or its tab strip (in a column); its
+    // neighbour takes the rest.
+    const row = node.axis === "row";
+    const folded = (child: Node) => !mobile && isFolded(child);
+    const slotFlex = (child: Node, share: number) => (folded(child) ? (row ? "0 0 var(--lc-rail-width)" : "0 0 var(--lc-fold-height)") : folded(child === node.a ? node.b : node.a) ? "1 1 0%" : share + " 1 0%");
     // A folded column (code over tests) is one rail listing every tab in it.
     const side = (child: Node): ReactNode => {
-      if (child.kind === "panel" || !folded(child)) return render(child, node);
+      if (child.kind === "panel" || !folded(child)) return render(child, node, !row && folded(child) ? (child === node.a ? "top" : "bottom") : undefined);
       const group = panels(child);
       const owner = (tab: Tab) => group.find((p) => p.tabs.includes(tab))!;
       return <section key={child.id} className="lc-dock-panel lc-dock-panel--rail" aria-label={group[0].tabs[0] + " panels"}>
@@ -364,34 +394,22 @@ export function EditorDock({
       </section>;
     };
     return <div className={"lc-dock-split lc-dock-" + node.axis} key={node.id}>
-      <div className={"lc-dock-slot" + (folded(node.a) ? " lc-dock-slot--rail" : "")} style={{flex:slotFlex(node.a, node.ratio)}}>{side(node.a)}</div>
+      <div className={"lc-dock-slot" + (row && folded(node.a) ? " lc-dock-slot--rail" : "")} style={{flex:slotFlex(node.a, node.ratio)}}>{side(node.a)}</div>
       <div className="lc-dock-divider" role="separator" tabIndex={0} aria-label="Resize panels" aria-orientation={node.axis === "row" ? "vertical" : "horizontal"} aria-valuemin={12} aria-valuemax={88} aria-valuenow={Math.round(node.ratio * 100)}
         onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); event.preventDefault(); }}
         onPointerUp={(event) => { if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); }}
         onPointerMove={(event) => {
           if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
           const rect=event.currentTarget.parentElement!.getBoundingClientRect();
-          if (node.axis === "row" && !mobile) {
-            // Near an edge the pane beside it folds to its rail; dragging back out opens it.
-            const x = event.clientX - rect.left;
-            const fromEdge = { a: x, b: rect.width - x };
-            const edge = fromEdge.a < FOLD_SNAP ? "a" : fromEdge.b < FOLD_SNAP ? "b" : null;
-            for (const side of ["a", "b"] as const) {
-              const folded = isFolded(node[side]);
-              if (side === edge && !folded) send({type:"fold", id:node.id, side, folded:true});
-              // Unfold only well clear of the edge, so the pane opens readable and never flickers.
-              if (side !== edge && folded && fromEdge[side] >= UNFOLD_AT) send({type:"fold", id:node.id, side, folded:false});
-            }
-            if (edge || (["a", "b"] as const).some((side) => isFolded(node[side]) && fromEdge[side] < UNFOLD_AT)) return;
-          }
-          send({type:"resize",id:node.id,ratio:node.axis === "row" ? (event.clientX-rect.left)/rect.width : (event.clientY-rect.top)/rect.height});
+          if (row) dragSplit(node, event.clientX - rect.left, rect.width);
+          else dragSplit(node, event.clientY - rect.top, rect.height);
         }}
         onKeyDown={(event) => {
           const directions=node.axis === "row" ? ["ArrowLeft","ArrowRight"] : ["ArrowUp","ArrowDown"];
           if (!directions.includes(event.key)) return;
           event.preventDefault();
           const shrinkA = event.key === directions[0];
-          if (node.axis === "row" && !mobile) {
+          if (!mobile) {
             // At the smallest size one more step folds that pane; the other way unfolds it.
             const [toward, away] = shrinkA ? ["a", "b"] as const : ["b", "a"] as const;
             if (isFolded(node[away])) { send({type:"fold", id:node.id, side:away, folded:false}); return; }
@@ -400,7 +418,7 @@ export function EditorDock({
           }
           send({type:"resize",id:node.id,ratio:node.ratio+(shrinkA ? -0.05 : 0.05)});
         }}>{parent && parent.kind === "split" ? junction(node, parent, parent.b === node ? "start" : "end") : null}</div>
-      <div className={"lc-dock-slot" + (folded(node.b) ? " lc-dock-slot--rail" : "")} style={{flex:slotFlex(node.b, 1 - node.ratio)}}>{side(node.b)}</div>
+      <div className={"lc-dock-slot" + (row && folded(node.b) ? " lc-dock-slot--rail" : "")} style={{flex:slotFlex(node.b, 1 - node.ratio)}}>{side(node.b)}</div>
     </div>;
   }
 

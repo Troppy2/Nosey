@@ -24,6 +24,12 @@
   min-height: 0;
 }
 
+/* The pane already frames the pad: the sheet runs square to its edges. */
+.lc-editor-pad .scratchpad-canvas-container {
+  border: 0;
+  border-radius: 0;
+}
+
 .lc-docked .lc-dock-content:has(.lc-editor-pad) {
   display: flex;
   padding: 0;

@@ -98,14 +98,23 @@ describe("editor layout", () => {
     expect(panels(folded.root).map((p) => p.collapsed)).toEqual([false, true, true]);
     // The other side cannot fold while this one is folded.
     expect(reduceLayout(folded, { type: "fold", id: "columns", side: "a", folded: true })).toBe(folded);
-    // A column split is not a row: nothing to fold.
-    expect(reduceLayout(initialLayout(), { type: "fold", id: "rows", side: "a", folded: true }).root).toEqual(initialLayout().root);
     const squeezed = reduceLayout(folded, { type: "resize", id: "columns", ratio: 0.88 });
     const opened = reduceLayout(squeezed, { type: "open", id: "bottom" });
     expect(panels(opened.root).map((p) => p.collapsed)).toEqual([false, false, false]);
     expect(opened.root.kind === "split" && opened.root.ratio).toBeCloseTo(0.7);
     // Opening a side that already has room keeps its size.
     expect(reduceLayout(folded, { type: "open", id: "code" }).root.kind === "split" && reduceLayout(folded, { type: "open", id: "code" }).root).toMatchObject({ ratio: 0.42 });
+  });
+  it("folds the test pane to its strip, keeps the code open, and reopens it with room", () => {
+    const folded = reduceLayout(initialLayout(), { type: "fold", id: "rows", side: "b", folded: true });
+    expect(panels(folded.root).map((p) => p.collapsed)).toEqual([false, false, true]);
+    expect(panels(readFixedLayout(JSON.stringify(folded)).root).map((p) => p.collapsed)).toEqual([false, false, true]);
+    // The code above cannot fold too.
+    expect(reduceLayout(folded, { type: "fold", id: "rows", side: "a", folded: true })).toBe(folded);
+    const squeezed = reduceLayout(folded, { type: "resize", id: "rows", ratio: 0.88 });
+    const opened = reduceLayout(squeezed, { type: "open", id: "bottom" });
+    expect(panels(opened.root).map((p) => p.collapsed)).toEqual([false, false, false]);
+    expect(opened.root).toMatchObject({ ratio: 0.42, b: { ratio: 0.7 } });
   });
   it("tucks a too-narrow pane's side and keeps folds across reloads", () => {
     const tucked = reduceLayout(initialLayout(), { type: "tuck", id: "left" });

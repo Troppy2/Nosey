@@ -48,6 +48,7 @@
 .lc-dock {
   --lc-strip-height: 38px;
   --lc-rail-width: 44px;
+  --lc-fold-height: 36px;
   /* Panel contents (the Kojo chat, Monaco widgets) carry their own z-index; keep
      them inside the dock and inside their panel so menus always sit on top. */
   isolation: isolate;
@@ -487,6 +488,43 @@
 .lc-trail-chip.is-late {
   background: var(--accent-caution-tint);
   color: var(--accent-caution-strong);
+}
+
+/* A pane folded in a stack: one slim bar. Its tabs are quiet links that open it, so none
+   of them wears the open-tab chip, and the chevron says which way it opens. */
+.lc-dock .lc-dock-panel--strip .lc-dock-head {
+  flex: 1;
+  height: auto;
+  border-bottom: 0;
+  border-radius: calc(var(--radius-md) - 1px);
+}
+.lc-dock .lc-dock-panel--strip .lc-dock-tab {
+  height: 26px;
+  min-height: 0;
+  cursor: pointer;
+}
+.lc-dock .lc-dock-panel--strip .lc-dock-tab:hover,
+.lc-dock-unfold:hover {
+  background: var(--green-lightest);
+  color: var(--ink);
+}
+.lc-dock-unfold {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 26px;
+  margin-right: var(--space-1);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+/* No room under a strip at the bottom, so its menu opens upwards. */
+.lc-dock-panel--strip.is-bottom .lc-dock-pop--more {
+  top: auto;
+  bottom: 100%;
 }
 
 /* A folded or very narrow pane: its tabs stack in a rail with vertical labels (GH #245). */

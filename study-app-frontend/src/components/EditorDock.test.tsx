@@ -68,6 +68,34 @@ it("keeps answer tabs in place and presents the unlock reason instead of their c
   }
 });
 
+it("snaps the test pane shut to its tab strip when dragged down, and a tab reopens it", () => {
+  vi.stubGlobal("localStorage", {getItem: () => null, setItem: vi.fn()});
+  vi.stubGlobal("ResizeObserver", class {observe() {} disconnect() {}});
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    const width = this.classList.contains("lc-dock-tab") ? 90 : 900;
+    return {width, height:800, x:0, y:0, top:0, left:0, right:width, bottom:800, toJSON:()=>({})};
+  });
+  HTMLElement.prototype.setPointerCapture = vi.fn();
+  HTMLElement.prototype.hasPointerCapture = () => true;
+  const contents = Object.fromEntries(tabs.map((tab) => [tab, tab + " contents"])) as Record<Tab,string>;
+  render(<EditorDock toolbar={() => null} contents={contents} locks={{}} />);
+  const divider = document.querySelector(".lc-dock-column > .lc-dock-divider")!;
+  // jsdom has no PointerEvent coordinates: a mouse event of the same type carries them.
+  const drag = (y: number) => fireEvent(divider, new MouseEvent("pointermove", {bubbles:true, clientY:y}));
+  drag(740);
+  expect(document.querySelector(".lc-dock-panel--strip.is-bottom")).toBeTruthy();
+  expect(screen.queryByText("Testcase contents")).toBeNull();
+  expect(screen.getByText("Code contents")).toBeTruthy();
+  drag(670);
+  expect(document.querySelector(".lc-dock-panel--strip")).toBeTruthy();
+  drag(600);
+  expect(document.querySelector(".lc-dock-panel--strip")).toBeNull();
+  drag(760);
+  fireEvent.click(screen.getByRole("tab", {name:"Test result"}));
+  expect(document.querySelector(".lc-dock-panel--strip")).toBeNull();
+  expect(screen.getByText("Test result contents")).toBeTruthy();
+});
+
 it("shows a folded pane as a rail and reopens it on the clicked tab (GH #245)", () => {
   const folded = reduceLayout(initialLayout(), {type:"fold", id:"columns", side:"a", folded:true});
   vi.stubGlobal("localStorage", {getItem: () => JSON.stringify(folded), setItem: vi.fn()});
