@@ -537,6 +537,20 @@ async def get_lc_workspaces(
     return LCWorkspacesResponse(workspaces=workspaces)
 
 
+async def _save_problem_row(session: AsyncSession, model, user_id: int, problem_slug: str, **values) -> None:
+    """Create or overwrite the user's one row for a problem. Two saves can race on the
+    first write (two tabs, or a quick double save): the loser updates the winner's row."""
+    change = update(model).where(model.user_id == user_id, model.problem_slug == problem_slug).values(**values)
+    if (await session.execute(change)).rowcount == 0:
+        session.add(model(user_id=user_id, problem_slug=problem_slug, **values))
+        try:
+            await session.flush()
+        except IntegrityError:
+            await session.rollback()
+            await session.execute(change)
+    await session.commit()
+
+
 @router.put("/workspace/{problem_slug}", status_code=status.HTTP_204_NO_CONTENT, response_class=Response)
 async def sync_lc_workspace(
     problem_slug: str,
@@ -544,20 +558,7 @@ async def sync_lc_workspace(
     session: AsyncSession = Depends(get_session),
     user: User = Depends(get_current_user),
 ) -> Response:
-    row = (
-        await session.execute(
-            select(LCCodeWorkspace).where(
-                LCCodeWorkspace.user_id == user.id,
-                LCCodeWorkspace.problem_slug == problem_slug,
-            )
-        )
-    ).scalar_one_or_none()
-    workspace_json = json.dumps(body.workspace)
-    if row:
-        row.workspace_json = workspace_json
-    else:
-        session.add(LCCodeWorkspace(user_id=user.id, problem_slug=problem_slug, workspace_json=workspace_json))
-    await session.commit()
+    await _save_problem_row(session, LCCodeWorkspace, user.id, problem_slug, workspace_json=json.dumps(body.workspace))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -587,19 +588,7 @@ async def sync_lc_notes(
     session: AsyncSession = Depends(get_session),
     user: User = Depends(get_current_user),
 ) -> Response:
-    row = (
-        await session.execute(
-            select(LCProblemNote).where(
-                LCProblemNote.user_id == user.id,
-                LCProblemNote.problem_slug == problem_slug,
-            )
-        )
-    ).scalar_one_or_none()
-    if row:
-        row.notes = body.notes
-    else:
-        session.add(LCProblemNote(user_id=user.id, problem_slug=problem_slug, notes=body.notes))
-    await session.commit()
+    await _save_problem_row(session, LCProblemNote, user.id, problem_slug, notes=body.notes)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
