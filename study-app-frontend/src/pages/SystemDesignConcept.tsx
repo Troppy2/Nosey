@@ -1,28 +1,41 @@
-import { CheckIcon } from "../icons";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link, Navigate, useParams } from "react-router-dom";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
 
 import { Button } from "../components/Button";
+import { InlineLoading } from "../components/Loaders";
 import { MarkdownContent } from "../components/MarkdownContent";
 import { NotesPlayer, type SpokenBlock } from "../components/NotesPlayer";
 import { SdPageHeader } from "../components/SdPageHeader";
 import { SdDesignPanel } from "../components/SdDesignPanel";
 import { SdFlagModal } from "../components/SdFlagModal";
+import { SkeletonText } from "../components/Skeletons";
 import { speechCapability } from "../components/episodeSpeech";
 import { useConcept } from "../data/systemDesign/useConcept";
+import { ArrowLeftIcon, ArrowRightIcon, CheckIcon } from "../icons";
 import {
   getSystemDesignProgress,
   gradeSystemDesignQuiz,
   markSystemDesignSubModule,
+  scopeKey,
 } from "../lib/api";
 import { useSettings } from "../lib/useSettings";
 import type {
   SystemDesignClientSubModule,
   SystemDesignProgressEntry,
   SystemDesignQuizResult,
+  SystemDesignSubModule,
 } from "../lib/types";
+import "../styles/components/sd-topic.css";
 import { splitLessonBlocks } from "./LearningModuleLesson";
-import { SD_EMPTY_PROGRESS, designLabel, doneCount, isSubModuleDone, subModulesOf } from "./SystemDesign";
+import {
+  SD_EMPTY_PROGRESS,
+  designLabel,
+  doneCount,
+  isSubModuleDone,
+  nextSubModule,
+  partPath,
+  subModulesOf,
+} from "./SystemDesign";
 
 /** Written answers this short are not an attempt at the question. */
 const MIN_FRQ_CHARS = 40;
@@ -36,7 +49,30 @@ export function stripLeadingHeading(markdown: string): string {
   return markdown.replace(/^\s*#\s+[^\n]*\n+/, "");
 }
 
+type QuizDraft = { mcq: Record<string, number>; frq: Record<string, string> };
+
+function quizDraftKey(conceptId: string): string {
+  return scopeKey(`nosey_sd_quiz_${conceptId}`);
+}
+
+/** Five written answers are too much to lose to a refresh. */
+function readQuizDraft(conceptId: string | undefined): QuizDraft {
+  try {
+    const saved = conceptId ? JSON.parse(localStorage.getItem(quizDraftKey(conceptId)) ?? "null") : null;
+    if (saved && typeof saved === "object") return { mcq: saved.mcq ?? {}, frq: saved.frq ?? {} };
+  } catch {
+    // Unreadable or blocked storage: start with an empty quiz.
+  }
+  return { mcq: {}, frq: {} };
+}
+
+/** Keyed by topic, so following a link to another one never carries answers over. */
 export default function SystemDesignConcept() {
+  const { conceptId } = useParams<{ conceptId: string }>();
+  return <ConceptPage key={conceptId} />;
+}
+
+function ConceptPage() {
   const { conceptId } = useParams<{ conceptId: string }>();
   const { betaMode } = useSettings();
   const { concept, loading: conceptLoading } = useConcept(conceptId);
@@ -46,13 +82,24 @@ export default function SystemDesignConcept() {
   const [saving, setSaving] = useState<SystemDesignClientSubModule | null>(null);
 
   const [flagOpen, setFlagOpen] = useState(false);
-  const [quizOpen, setQuizOpen] = useState(false);
-  const [mcqAnswers, setMcqAnswers] = useState<Record<string, number>>({});
-  const [frqAnswers, setFrqAnswers] = useState<Record<string, string>>({});
+  const [searchParams] = useSearchParams();
+  const requestedPart = searchParams.get("part");
+  const panelsRef = useRef<HTMLDivElement | null>(null);
+  const stepsRef = useRef<HTMLElement | null>(null);
+
+  const [quizDraft] = useState(() => readQuizDraft(conceptId));
+  const [mcqAnswers, setMcqAnswers] = useState<Record<string, number>>(quizDraft.mcq);
+  const [frqAnswers, setFrqAnswers] = useState<Record<string, string>>(quizDraft.frq);
+  const [quizOpen, setQuizOpen] = useState(
+    () => Object.keys(quizDraft.mcq).length > 0 || Object.values(quizDraft.frq).some((answer) => answer.trim()),
+  );
   const [grading, setGrading] = useState(false);
   const [quizValidation, setQuizValidation] = useState<string | null>(null);
   const [quizError, setQuizError] = useState<string | null>(null);
   const [quizResult, setQuizResult] = useState<SystemDesignQuizResult | null>(null);
+
+  /** The choices the last graded attempt was made with. */
+  const [gradedMcq, setGradedMcq] = useState<Record<string, number> | null>(null);
 
   const refreshProgress = useCallback(async () => {
     if (!conceptId) return;
@@ -68,6 +115,32 @@ export default function SystemDesignConcept() {
     if (!concept || !betaMode) return;
     void refreshProgress();
   }, [betaMode, concept, refreshProgress]);
+
+  useEffect(() => {
+    if (!conceptId) return;
+    try {
+      if (Object.keys(mcqAnswers).length || Object.keys(frqAnswers).length) {
+        localStorage.setItem(quizDraftKey(conceptId), JSON.stringify({ mcq: mcqAnswers, frq: frqAnswers }));
+      }
+    } catch {
+      // Storage full or blocked: the draft simply is not kept.
+    }
+  }, [conceptId, mcqAnswers, frqAnswers]);
+
+  const activePart: SystemDesignSubModule =
+    (concept && subModulesOf(concept).find((subModule) => subModule.key === requestedPart)?.key) || "notes";
+
+  // A new part starts at its top, without hiding the step bar.
+  useEffect(() => {
+    const panels = panelsRef.current;
+    if (panels && panels.getBoundingClientRect().top < 0) panels.scrollIntoView({ block: "start" });
+    // On a phone the strip scrolls sideways: keep the current step in it.
+    const strip = stepsRef.current;
+    const current = strip?.querySelector<HTMLElement>('[aria-current="step"]');
+    if (strip && current) {
+      strip.scrollLeft = current.offsetLeft - (strip.clientWidth - current.offsetWidth) / 2;
+    }
+  }, [activePart]);
 
   const speech = useMemo(() => speechCapability(), []);
   const notesBlocks = useMemo(
@@ -140,6 +213,14 @@ export default function SystemDesignConcept() {
         })),
       });
       setQuizResult(result);
+      setGradedMcq({ ...mcqAnswers });
+      if (result.passed) {
+        try {
+          localStorage.removeItem(quizDraftKey(concept.id));
+        } catch {
+          // Nothing to clear when storage is blocked.
+        }
+      }
       // The server already flipped quiz_done when the attempt passed, so the
       // chips come from a refetch rather than from guessing here.
       await refreshProgress();
@@ -158,7 +239,7 @@ export default function SystemDesignConcept() {
   if (conceptLoading) {
     return (
       <div className="page page-narrow sd-page">
-        <div className="sd-skeleton">Loading this topic...</div>
+        <SkeletonText lines={8} label="Loading this topic" />
       </div>
     );
   }
@@ -166,36 +247,44 @@ export default function SystemDesignConcept() {
 
   const subModules = subModulesOf(concept);
   const complete = doneCount(entry, subModules) === subModules.length;
+  const activeIndex = subModules.findIndex((subModule) => subModule.key === activePart);
+  const previousPart = subModules[activeIndex - 1] ?? null;
+  // After the last part, go back for whatever was skipped.
+  const nextPart = subModules[activeIndex + 1] ?? nextSubModule(entry, concept);
+  const forward = nextPart && nextPart.key !== activePart ? nextPart : null;
+  const activeDone = isSubModuleDone(entry, activePart);
+  const docked = speech.usable && activePart === "notes";
 
   return (
-    <div className={`page page-narrow sd-page${speech.usable ? " lm-lesson-page is-docked" : ""}`}>
+    <div className={`page page-narrow sd-page sd-topic${docked ? " lm-lesson-page is-docked" : ""}`}>
       <SdPageHeader to="/system-design" backLabel="Back to all concepts" title={concept.title}>
-        <span className="eyebrow">System Design</span>
         <h1>{concept.title}</h1>
         <p className="muted sd-lede">{concept.blurb}</p>
       </SdPageHeader>
 
-      {/* Links, not decoration: the page is long, and this is the fastest way to
-          the sub-module you came back for. */}
-      <nav className="sd-chips sd-chips--nav" aria-label="Sub-modules">
+      <nav className="sd-steps" aria-label="Parts of this topic" ref={stepsRef}>
         {subModules.map((subModule) => {
           const Icon = subModule.icon;
           const isDone = isSubModuleDone(entry, subModule.key);
+          const isActive = subModule.key === activePart;
           return (
-            <a
+            <Link
               key={subModule.key}
-              href={`#sd-panel-${subModule.key}`}
-              className={`sd-chip${isDone ? " is-done" : ""}`}
+              to={partPath(concept.id, subModule.key)}
+              replace
+              className={`sd-step${isDone ? " is-done" : ""}${isActive ? " is-active" : ""}`}
+              aria-current={isActive ? "step" : undefined}
               data-testid={`sd-chip-${subModule.key}`}
               data-sub-module={subModule.key}
               data-done={isDone ? "true" : "false"}
             >
-              {isDone ? <CheckIcon size={14} /> : <Icon size={14} />}
+              {isDone ? <CheckIcon size={16} /> : <Icon size={16} />}
               {subModule.label}
-            </a>
+              {isDone ? <span className="sr-only">, done</span> : null}
+            </Link>
           );
         })}
-        <span className="sd-chips-count">
+        <span className="sd-steps-count">
           {doneCount(entry, subModules)} of {subModules.length} done
         </span>
       </nav>
@@ -212,7 +301,8 @@ export default function SystemDesignConcept() {
         </div>
       ) : null}
 
-      <section className="sd-panel" id="sd-panel-notes">
+      <div className="sd-panels" ref={panelsRef}>
+      <section className="sd-panel" id="sd-panel-notes" hidden={activePart !== "notes"}>
         <header className="sd-panel-head">
           <h2>Notes</h2>
           {speech.usable ? null : (
@@ -263,17 +353,16 @@ export default function SystemDesignConcept() {
         </div>
       </section>
 
-      {speech.usable ? (
+      {docked ? (
         <NotesPlayer
           key={concept.id}
           blocks={notesBlocks}
           blockIdPrefix="sd-notes-block-"
           onBlockChange={setSpokenBlock}
-          hideAfterId="sd-panel-video"
         />
       ) : null}
 
-      <section className="sd-panel" id="sd-panel-video">
+      <section className="sd-panel" id="sd-panel-video" hidden={activePart !== "video"}>
         <header className="sd-panel-head">
           <h2>Video</h2>
         </header>
@@ -284,6 +373,8 @@ export default function SystemDesignConcept() {
             </a>
           </p>
         ) : concept.video?.youtubeId ? (
+          // Mounted only while shown, so a playing video stops when you move on.
+          activePart === "video" ? (
           <div className="sd-video">
             <iframe
               src={`https://www.youtube-nocookie.com/embed/${concept.video.youtubeId}`}
@@ -292,6 +383,7 @@ export default function SystemDesignConcept() {
               allowFullScreen
             />
           </div>
+          ) : null
         ) : (
           <p className="muted">
             No video is bundled with this concept yet. Watch one you trust elsewhere, then tick the
@@ -310,9 +402,8 @@ export default function SystemDesignConcept() {
         </label>
       </section>
 
-      {concept.visualizer && concept.project ? (
-      <div className="sd-exercise-grid">
-        <section className="sd-panel" id="sd-panel-visualizer">
+      {concept.visualizer ? (
+        <section className="sd-panel" id="sd-panel-visualizer" hidden={activePart !== "visualizer"}>
           <header className="sd-panel-head">
             <h2>Visualizer</h2>
             {entry.visualizerDone ? (
@@ -335,7 +426,10 @@ export default function SystemDesignConcept() {
           </Link>
         </section>
 
-        <section className="sd-panel" id="sd-panel-project">
+      ) : null}
+
+      {concept.project ? (
+        <section className="sd-panel" id="sd-panel-project" hidden={activePart !== "project"}>
           <header className="sd-panel-head">
             <h2>Project</h2>
             {entry.projectDone ? (
@@ -357,11 +451,10 @@ export default function SystemDesignConcept() {
             {entry.projectDone ? "Open again" : "Open"}
           </Link>
         </section>
-      </div>
       ) : null}
 
       {concept.design ? (
-        <section className="sd-panel" id="sd-panel-design">
+        <section className="sd-panel" id="sd-panel-design" hidden={activePart !== "design"}>
           <header className="sd-panel-head">
             <h2>{designLabel(concept)}</h2>
             {entry.designDone ? (
@@ -380,7 +473,7 @@ export default function SystemDesignConcept() {
         </section>
       ) : null}
 
-      <section className="sd-panel" id="sd-panel-quiz">
+      <section className="sd-panel" id="sd-panel-quiz" hidden={activePart !== "quiz"}>
         <header className="sd-panel-head">
           <h2>Quiz</h2>
           <div className="sd-panel-head-meta">
@@ -425,6 +518,16 @@ export default function SystemDesignConcept() {
                     <span className="sd-quiz-number">{questionIndex + 1}</span>
                     {question.prompt}
                   </p>
+                  {/* Only the choice made is marked, so a retry is still a retry. */}
+                  {gradedMcq?.[question.id] !== undefined &&
+                  gradedMcq[question.id] === mcqAnswers[question.id] ? (
+                    <p
+                      className={`sd-quiz-mark${gradedMcq[question.id] === question.correctIndex ? " is-right" : ""}`}
+                      data-testid={`sd-mcq-mark-${question.id}`}
+                    >
+                      {gradedMcq[question.id] === question.correctIndex ? "Right" : "Wrong, try another"}
+                    </p>
+                  ) : null}
                   <ul className="sd-quiz-options">
                     {question.options.map((option, index) => (
                       <li key={option}>
@@ -507,8 +610,9 @@ export default function SystemDesignConcept() {
 
             {grading ? (
               <div className="sd-quiz-grading" data-testid="sd-quiz-grading" role="status">
-                Grading your {concept.quiz.frq.length} written answers. This usually takes five to
-                fifteen seconds.
+                <InlineLoading
+                  label={`Kojo is reading your ${concept.quiz.frq.length} written answers, usually five to fifteen seconds`}
+                />
               </div>
             ) : null}
 
@@ -559,7 +663,7 @@ export default function SystemDesignConcept() {
                     data-testid="sd-quiz-passed"
                     role="status"
                   >
-                    Passed. The quiz sub-module is marked done.
+                    Passed. The quiz is done.
                   </div>
                 ) : (
                   <div
@@ -577,7 +681,7 @@ export default function SystemDesignConcept() {
                     data-testid="sd-quiz-celebration"
                     role="status"
                   >
-                    That was the last sub-module. {concept.title} is complete.
+                    That was the last part. {concept.title} is complete.
                   </div>
                 ) : null}
 
@@ -603,6 +707,33 @@ export default function SystemDesignConcept() {
           </div>
         )}
       </section>
+
+      </div>
+
+      <nav className="sd-step-foot" aria-label="Move between parts">
+        {previousPart ? (
+          <Link className="button button-secondary sd-panel-cta" to={partPath(concept.id, previousPart.key)} replace>
+            <ArrowLeftIcon size={16} />
+            {previousPart.label}
+          </Link>
+        ) : null}
+        {complete && !subModules[activeIndex + 1] ? (
+          <Link className="button button-primary sd-panel-cta sd-step-forward" to="/system-design">
+            All topics
+            <ArrowRightIcon size={16} />
+          </Link>
+        ) : forward ? (
+          <Link
+            className={`button button-${activeDone ? "primary" : "secondary"} sd-panel-cta sd-step-forward`}
+            to={partPath(concept.id, forward.key)}
+            data-testid="sd-next-part"
+            replace
+          >
+            Next: {forward.label}
+            <ArrowRightIcon size={16} />
+          </Link>
+        ) : null}
+      </nav>
 
       <div className="sd-flag-row">
         <span>Something here look wrong?</span>

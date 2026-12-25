@@ -1,6 +1,6 @@
 import { ClipboardCheck, Hammer, PlayCircle, Radar } from "lucide-react";
-import { BookIcon, SystemDesignIcon } from "../icons";
-import { CheckIcon } from "../icons";
+import { ArrowRightIcon, BookIcon, CheckIcon, ChevronRightIcon, SystemDesignIcon } from "../icons";
+import { Skeleton } from "../components/Skeletons";
 import { SdPageHeader } from "../components/SdPageHeader";
 import { useEffect, useState, type ComponentType } from "react";
 import { Link, Navigate } from "react-router-dom";
@@ -90,18 +90,46 @@ export function isConceptComplete(entry: SystemDesignProgressEntry, concept: Con
   return doneCount(entry, subModules) === subModules.length;
 }
 
-/** The next thing to do in a concept, used for the card's call to action. */
-function nextSubModule(entry: SystemDesignProgressEntry, concept: Concept) {
+/** Link to one part of a module (the module page shows one part at a time). */
+export function partPath(conceptId: string, part?: SystemDesignSubModule | null): string {
+  return `/system-design/${conceptId}${part ? `?part=${part}` : ""}`;
+}
+
+/** The next thing to do in a concept. */
+export function nextSubModule(entry: SystemDesignProgressEntry, concept: Concept) {
   return subModulesOf(concept).find((subModule) => !isSubModuleDone(entry, subModule.key)) ?? null;
 }
 
-/** Label shown on a card for every kind except the plain building block. */
+/** Label shown on a row for the kinds that differ from a plain lesson. */
 const KIND_LABELS: Partial<Record<ModuleKind, string>> = {
-  framework: "Interview skills",
   pattern: "Pattern",
   technology: "Technology",
   "case-study": "Case study",
 };
+
+/** Where to pick up: a topic already under way, else the first one not finished. */
+export function pickUpWhere(
+  concepts: Concept[],
+  progress: Record<string, SystemDesignProgressEntry>,
+): { concept: Concept; part: SystemDesignSubModule; partLabel: string; started: boolean } | null {
+  const open = concepts
+    .map((concept) => {
+      const entry = progress[concept.id] ?? SD_EMPTY_PROGRESS;
+      return { concept, next: nextSubModule(entry, concept), done: doneCount(entry, subModulesOf(concept)) };
+    })
+    .filter((item) => item.next);
+  const pick = open.find((item) => item.done > 0) ?? open[0];
+  if (!pick?.next) return null;
+  return {
+    concept: pick.concept,
+    part: pick.next.key,
+    partLabel: pick.next.label.toLowerCase(),
+    started: pick.done > 0,
+  };
+}
+
+/** In study order, whatever order the registry holds them in. */
+const STUDY_ORDER = SD_UNITS.flatMap((unit) => modulesInUnit(SD_CONCEPTS, unit.id));
 
 export default function SystemDesign() {
   const { betaMode } = useSettings();
@@ -146,14 +174,15 @@ export default function SystemDesign() {
 
   if (!betaMode) return <Navigate to="/leetcode" replace />;
 
+  const pickUp = pickUpWhere([...STUDY_ORDER, ...customTopics], progress);
+
   return (
     <div className="page page-narrow sd-page">
       <SdPageHeader to="/leetcode" backLabel="Back to KojoCode" title="System Design">
         <span className="eyebrow">KojoCode</span>
         <h1>System Design</h1>
         <p className="muted sd-lede">
-          Everything a system design interview asks of you, built on Designing Data-Intensive
-          Applications. One unit at a time.
+          Built on Designing Data-Intensive Applications, one unit at a time.
         </p>
       </SdPageHeader>
 
@@ -164,9 +193,23 @@ export default function SystemDesign() {
       ) : null}
 
       {loading ? (
-        <div className="sd-skeleton" data-testid="sd-track-loading">
-          Loading your progress...
+        <div className="sd-pickup" role="status" aria-label="Loading your progress" data-testid="sd-track-loading">
+          <div className="sd-pickup-main">
+            <Skeleton width="30%" height="0.8rem" />
+            <Skeleton width="55%" height="1.3rem" />
+          </div>
         </div>
+      ) : pickUp && !error ? (
+        <section className="sd-pickup" aria-label="Next up" data-testid="sd-pickup">
+          <div className="sd-pickup-main">
+            <span className="sd-pickup-label">{pickUp.started ? "Pick up where you left off" : "Start here"}</span>
+            <strong className="sd-pickup-title">{pickUp.concept.title}</strong>
+          </div>
+          <Link className="button button-primary sd-pickup-cta" to={partPath(pickUp.concept.id, pickUp.part)}>
+            {pickUp.started ? "Continue with" : "Start with"} {pickUp.partLabel}
+            <ArrowRightIcon size={16} />
+          </Link>
+        </section>
       ) : null}
 
       <div className="sd-units">
@@ -188,7 +231,7 @@ export default function SystemDesign() {
           </h2>
           <ol className="sd-track">
             {customTopics.map((concept) => (
-              <ConceptCard key={concept.id} concept={concept} entry={progress[concept.id] ?? SD_EMPTY_PROGRESS} />
+              <ConceptRow key={concept.id} concept={concept} entry={progress[concept.id] ?? SD_EMPTY_PROGRESS} />
             ))}
           </ol>
         </section>
@@ -228,11 +271,11 @@ function UnitSection({
           </span>
         ) : null}
       </header>
-      <p className="sd-unit-blurb">{unit.blurb}</p>
+      {modules.length ? <p className="sd-unit-blurb">{unit.blurb}</p> : null}
       {modules.length ? (
         <ol className="sd-track">
           {modules.map((concept) => (
-            <ConceptCard key={concept.id} concept={concept} entry={progress[concept.id] ?? SD_EMPTY_PROGRESS} />
+            <ConceptRow key={concept.id} concept={concept} entry={progress[concept.id] ?? SD_EMPTY_PROGRESS} />
           ))}
         </ol>
       ) : (
@@ -248,20 +291,25 @@ function UnitSection({
   );
 }
 
-function ConceptCard({ concept, entry }: { concept: Concept; entry: SystemDesignProgressEntry }) {
+function ConceptRow({ concept, entry }: { concept: Concept; entry: SystemDesignProgressEntry }) {
   const subModules = subModulesOf(concept);
   const done = doneCount(entry, subModules);
+  const complete = done === subModules.length;
   const next = nextSubModule(entry, concept);
   const kindLabel = concept.kind ? KIND_LABELS[concept.kind] : undefined;
   return (
     <li className="sd-track-item">
-      <Link to={`/system-design/${concept.id}`} className="sd-card">
-        <div className="sd-card-head">
-          <h2 className="sd-card-title" data-testid="sd-concept-title">
-            {concept.title}
-          </h2>
-          <span className={`sd-card-count${done === subModules.length ? " is-complete" : ""}`}>
-            {done === subModules.length ? (
+      <Link to={partPath(concept.id, done > 0 ? next?.key : null)} className="sd-row">
+        <div className="sd-row-main">
+          <h3 className="sd-row-title">
+            <span data-testid="sd-concept-title">{concept.title}</span>
+            {kindLabel ? <span className="sd-row-kind">{kindLabel}</span> : null}
+          </h3>
+          <p className="sd-row-blurb">{concept.blurb}</p>
+        </div>
+        <div className="sd-row-progress">
+          <span className={`sd-row-count${complete ? " is-complete" : ""}`}>
+            {complete ? (
               <>
                 <CheckIcon size={14} />
                 Complete
@@ -270,30 +318,28 @@ function ConceptCard({ concept, entry }: { concept: Concept; entry: SystemDesign
               `${done} of ${subModules.length} done`
             )}
           </span>
+          <ul className="sd-marks" aria-label="Parts">
+            {subModules.map((subModule) => {
+              const isDone = isSubModuleDone(entry, subModule.key);
+              return (
+                <li
+                  key={subModule.key}
+                  className={`sd-mark${isDone ? " is-done" : ""}`}
+                  title={subModule.label}
+                  data-testid={`sd-chip-${concept.id}`}
+                  data-sub-module={subModule.key}
+                  data-done={isDone ? "true" : "false"}
+                >
+                  <span className="sr-only">
+                    {subModule.label}
+                    {isDone ? ", done" : ""}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
         </div>
-        {kindLabel ? <span className="sd-card-kind">{kindLabel}</span> : null}
-        <p className="sd-card-blurb">{concept.blurb}</p>
-        <ul className="sd-chips">
-          {subModules.map((subModule) => {
-            const Icon = subModule.icon;
-            const isDone = isSubModuleDone(entry, subModule.key);
-            return (
-              <li
-                key={subModule.key}
-                className={`sd-chip${isDone ? " is-done" : ""}`}
-                data-testid={`sd-chip-${concept.id}`}
-                data-sub-module={subModule.key}
-                data-done={isDone ? "true" : "false"}
-              >
-                {isDone ? <CheckIcon size={14} /> : <Icon size={14} />}
-                {subModule.label}
-              </li>
-            );
-          })}
-        </ul>
-        <span className="sd-card-cta">
-          {next ? `Continue with ${next.label.toLowerCase()}` : "Review this concept"}
-        </span>
+        <ChevronRightIcon className="sd-row-chevron" size={18} />
       </Link>
     </li>
   );

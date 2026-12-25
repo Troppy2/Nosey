@@ -173,7 +173,7 @@ export function SdDesignPanel({ conceptId, design, done, onGraded }: Props) {
 
       {focus ? (
         <p className="small muted sd-design-focus">
-          A short design: write just these parts. Kojo grades {gradedRows.map((row) => row.label).join(", ")}.
+          A short design. Kojo grades only {gradedRows.map((row) => row.label).join(" and ")}.
         </p>
       ) : null}
 

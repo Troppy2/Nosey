@@ -161,7 +161,7 @@ describe("SdDesignPanel", () => {
       expect(screen.getByLabelText("Trade-offs")).toBeTruthy();
       expect(screen.queryByLabelText("Requirements")).toBeNull();
       expect(screen.queryByLabelText("Estimates")).toBeNull();
-      expect(screen.getByText(/Kojo grades API, Trade-offs\./)).toBeTruthy();
+      expect(screen.getByText(/Kojo grades only API and Trade-offs\./)).toBeTruthy();
     });
 
     it("sends only the focus sections and asks for less writing than a case study", async () => {

@@ -55,14 +55,14 @@ describe("SystemDesign track page", () => {
 
   it("hides Your topics when there are none", async () => {
     renderTrack();
-    await screen.findByText(SD_CONCEPTS[0].title);
+    await screen.findByText(SD_CONCEPTS[0].title, { selector: "[data-testid='sd-concept-title']" });
     expect(screen.queryByText("Your topics")).toBeNull();
   });
 
   it("renders a card per concept in order", async () => {
     renderTrack();
     for (const concept of SD_CONCEPTS) {
-      expect(await screen.findByText(concept.title)).toBeTruthy();
+      expect(await screen.findByText(concept.title, { selector: "[data-testid='sd-concept-title']" })).toBeTruthy();
     }
     const headings = screen.getAllByTestId("sd-concept-title").map((node) => node.textContent);
     expect(headings).toEqual(SD_CONCEPTS.map((concept) => concept.title));
@@ -70,7 +70,7 @@ describe("SystemDesign track page", () => {
 
   it("shows one sub-module chip per part each concept has", async () => {
     renderTrack();
-    await screen.findByText(SD_CONCEPTS[0].title);
+    await screen.findByText(SD_CONCEPTS[0].title, { selector: "[data-testid='sd-concept-title']" });
     for (const concept of SD_CONCEPTS) {
       const chips = screen.getAllByTestId(`sd-chip-${concept.id}`);
       expect(chips).toHaveLength(conceptParts(concept).length);
@@ -121,7 +121,7 @@ describe("SystemDesign track page", () => {
   it("still renders the track when the progress request fails", async () => {
     mockedProgress.mockRejectedValue(new Error("offline"));
     renderTrack();
-    expect(await screen.findByText(SD_CONCEPTS[0].title)).toBeTruthy();
+    expect(await screen.findByText(SD_CONCEPTS[0].title, { selector: "[data-testid='sd-concept-title']" })).toBeTruthy();
   });
 
   it("redirects to /leetcode when betaMode is false", async () => {
@@ -130,6 +130,18 @@ describe("SystemDesign track page", () => {
     expect(await screen.findByText("KojoCode landing")).toBeTruthy();
   });
 });
+
+const pickUpEntry = {
+  notesDone: false,
+  videoDone: false,
+  visualizerDone: false,
+  projectDone: false,
+  quizDone: false,
+  quizBestScore: null,
+  designDone: false,
+  designBestScore: null,
+  completedAt: null,
+};
 
 describe("SystemDesign track layout", () => {
   it("uses the app's back control rather than a stray text link", async () => {
@@ -141,7 +153,7 @@ describe("SystemDesign track layout", () => {
 
   it("frames the page with the shared page-narrow width", async () => {
     const { container } = renderTrack();
-    await screen.findByText(SD_CONCEPTS[0].title);
+    await screen.findByText(SD_CONCEPTS[0].title, { selector: "[data-testid='sd-concept-title']" });
     const root = container.querySelector(".sd-page") as HTMLElement;
     expect(root.classList.contains("page")).toBe(true);
     expect(root.classList.contains("page-narrow")).toBe(true);
@@ -167,6 +179,25 @@ describe("SystemDesign track layout", () => {
     expect(await screen.findByText(/continue with video/i)).toBeTruthy();
   });
 
+  it("offers the topic under way first, and links straight to its next part", async () => {
+    const later = SD_CONCEPTS[SD_CONCEPTS.length - 1];
+    mockedProgress.mockResolvedValue({
+      concepts: { [later.id]: { ...pickUpEntry, notesDone: true } },
+    });
+    renderTrack();
+    const bar = await screen.findByTestId("sd-pickup");
+    expect(bar.textContent).toContain("Pick up where you left off");
+    expect(bar.textContent).toContain(later.title);
+    expect(bar.querySelector("a")!.getAttribute("href")).toBe(`/system-design/${later.id}?part=video`);
+  });
+
+  it("offers the first topic to someone who has not started", async () => {
+    renderTrack();
+    const bar = await screen.findByTestId("sd-pickup");
+    expect(bar.textContent).toContain("Start here");
+    expect(bar.textContent).toContain("Start with notes");
+  });
+
   it("counts progress in words rather than only a bar", async () => {
     renderTrack();
     expect((await screen.findAllByText(/0 of 6 done/i)).length).toBeGreaterThan(0);
@@ -176,7 +207,7 @@ describe("SystemDesign track layout", () => {
 describe("units", () => {
   it("shows every unit in order, including ones not written yet", async () => {
     renderTrack();
-    await screen.findByText(SD_CONCEPTS[0].title);
+    await screen.findByText(SD_CONCEPTS[0].title, { selector: "[data-testid='sd-concept-title']" });
     const headings = SD_UNITS.map((unit) => screen.getByRole("heading", { name: unit.title }));
     expect(headings).toHaveLength(SD_UNITS.length);
     for (let i = 1; i < headings.length; i += 1) {
@@ -188,14 +219,14 @@ describe("units", () => {
   it("files each module under its own unit", async () => {
     renderTrack();
     for (const concept of SD_CONCEPTS) {
-      const card = await screen.findByText(concept.title);
+      const card = await screen.findByText(concept.title, { selector: "[data-testid='sd-concept-title']" });
       expect(card.closest(`[data-testid="sd-unit-${concept.unit}"]`)).toBeTruthy();
     }
   });
 
   it("marks an unwritten unit as pending, naming the unit before it", async () => {
     renderTrack();
-    await screen.findByText(SD_CONCEPTS[0].title);
+    await screen.findByText(SD_CONCEPTS[0].title, { selector: "[data-testid='sd-concept-title']" });
     const empty = SD_UNITS.filter(
       (unit) => unit.number !== null && unit.number > 0 && !SD_CONCEPTS.some((c) => c.unit === unit.id),
     );

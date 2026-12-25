@@ -30,8 +30,8 @@ export type SpokenBlock = { index: number; playing: boolean };
 
 /**
  * The learning module's docked player (play, seek, clock, restart, speed) for
- * one markdown article. `hideAfterId` names the element that follows the
- * article: once it is on screen the dock tucks away, unless audio is playing.
+ * one markdown article. It is mounted only while that article is on screen, so
+ * leaving the notes stops the audio.
  *
  * `blocks` are the article's paragraphs as rendered. `onBlockChange` says which
  * one is being read (null before the first play and after the end), and the
@@ -41,12 +41,10 @@ export function NotesPlayer({
   blocks,
   blockIdPrefix,
   onBlockChange,
-  hideAfterId,
 }: {
   blocks: string[];
   blockIdPrefix: string;
   onBlockChange: (block: SpokenBlock | null) => void;
-  hideAfterId: string;
 }) {
   const spoken = useMemo(() => chunkBlocksForSpeech(blocks), [blocks]);
   const chunks = useMemo(() => spoken.map((chunk) => chunk.text), [spoken]);
@@ -67,7 +65,6 @@ export function NotesPlayer({
   const voiceBoxRef = useRef<HTMLDivElement | null>(null);
   const { supported: deviceVoices, options: voiceOptions, voiceURI, voice, voiceRef, select: saveVoice } = useNarrationVoice();
   const rateMax = maxRateForVoice(voice);
-  const [pastArticle, setPastArticle] = useState(false);
   const speedRef = useRef<HTMLDivElement | null>(null);
   const rateRef = useRef(rate);
   // Each start or stop bumps this so a clip that ends late does nothing.
@@ -143,20 +140,6 @@ export function NotesPlayer({
     }, 250);
     return () => window.clearInterval(timer);
   }, [pos, playing, chunkSeconds]);
-
-  useEffect(() => {
-    const update = () => {
-      const next = document.getElementById(hideAfterId);
-      setPastArticle(!!next && window.scrollY > 8 && next.getBoundingClientRect().top < window.innerHeight * 0.6);
-    };
-    update();
-    window.addEventListener("scroll", update, { passive: true });
-    window.addEventListener("resize", update);
-    return () => {
-      window.removeEventListener("scroll", update);
-      window.removeEventListener("resize", update);
-    };
-  }, [hideAfterId]);
 
   // A saved 3x carried onto a voice that tops out at 2x would show a speed nobody hears.
   useEffect(() => {
@@ -249,10 +232,9 @@ export function NotesPlayer({
   const position = Math.min(dragPos ?? pos + frac, last);
   const elapsed = secondsFor(wordsBefore[pos] ?? 0) + frac * chunkSeconds;
   const seekPercent = last > 0 ? (position / last) * 100 : 0;
-  const hidden = pastArticle && !playing;
 
   return (
-    <div className="lm-audio-player" data-hidden={hidden}>
+    <div className="lm-audio-player">
       <div className="lm-dock-rail" role="group" aria-label="Listen to these notes">
         <button
           className="lm-dock-toggle"

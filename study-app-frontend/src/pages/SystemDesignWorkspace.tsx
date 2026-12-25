@@ -167,7 +167,7 @@ export default function SystemDesignWorkspace() {
       <header className="sd-workspace-bar">
         <Link
           className="flash-back-btn"
-          to={`/system-design/${concept.id}`}
+          to={`/system-design/${concept.id}?part=${kind}`}
           aria-label={`Back to ${concept.title}`}
           title={`Back to ${concept.title}`}
         >
@@ -211,8 +211,8 @@ export default function SystemDesignWorkspace() {
 
       {doneBanner ? (
         <div className="sd-banner sd-banner--done" data-testid="sd-done-banner" role="status">
-          Passed. This sub-module is marked done.{" "}
-          <Link to={`/system-design/${concept.id}`}>Back to {concept.title}</Link>
+          Passed. This part is done.{" "}
+          <Link to={`/system-design/${concept.id}?part=${kind}`}>Back to {concept.title}</Link>
         </div>
       ) : null}
 

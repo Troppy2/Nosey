@@ -26,16 +26,27 @@
 
 .sd-topbar-title {
   min-width: 0;
-  overflow: hidden;
   color: var(--ink);
-  font-weight: 600;
-  text-overflow: ellipsis;
+  font-family: var(--font-serif);
+  font-size: var(--text-lg);
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+/* The bar already shows the title, so on a phone the heading is for screen
+   readers only. */
+.shell--mobile .sd-page .sd-header-main :is(h1, .eyebrow) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
   white-space: nowrap;
 }
 
-/* Anchors and the paragraph being read must not land under the bar. */
-.shell--mobile .sd-page :is(.sd-panel, .lm-lesson-block) {
-  scroll-margin-top: 72px;
+/* The paragraph being read must not land under the title and step bars. */
+.shell--mobile .sd-page .lm-lesson-block {
+  scroll-margin-top: 132px;
 }
 
 /* The desktop shell turns into one column at this width, with its nav on top.

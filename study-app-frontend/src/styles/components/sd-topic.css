@@ -1,0 +1,122 @@
+/* A System Design topic: one part at a time behind a step bar that stays put
+   (SystemDesignConcept.tsx). */
+.sd-steps {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-1);
+  margin-bottom: var(--space-4);
+  background: var(--green-lightest);
+  border-bottom: 1px solid var(--green-light-mid);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.sd-steps::-webkit-scrollbar {
+  display: none;
+}
+
+.sd-step {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+  min-height: 48px;
+  padding: 0 var(--space-3);
+  border-bottom: 3px solid transparent;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.sd-step:hover {
+  color: var(--ink);
+}
+
+.sd-step.is-done svg {
+  color: var(--accent-positive-strong);
+}
+
+.sd-step.is-active {
+  border-bottom-color: var(--green-dark);
+  color: var(--ink);
+}
+
+.sd-steps-count {
+  align-self: center;
+  flex-shrink: 0;
+  margin-left: auto;
+  padding-left: var(--space-3);
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.sd-panels {
+  scroll-margin-top: 64px;
+}
+
+.sd-topic .sd-panel {
+  margin-bottom: 0;
+}
+
+.sd-step-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.sd-step-forward {
+  margin-left: auto;
+}
+
+/* Labels are bold; what you type under them is not. */
+.sd-topic .sd-design .textarea {
+  font-weight: 400;
+}
+
+.sd-topic .sd-quiz-option input {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  margin: 2px 0 0;
+  accent-color: var(--green-dark);
+}
+
+.sd-quiz-mark {
+  margin: 0 0 var(--space-2);
+  color: var(--accent-caution-strong);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.sd-quiz-mark.is-right {
+  color: var(--accent-positive-strong);
+}
+
+/* Same query as useMobileShell.ts. The bar bleeds to the screen edges and sits
+   under .sd-topbar (56px plus the notch). */
+@media (max-width: 760px), (hover: none) and (pointer: coarse) and (max-device-width: 1100px) {
+  .sd-steps {
+    --sd-bar-pad: clamp(16px, 3.5vw, 48px);
+    top: calc(56px + env(safe-area-inset-top));
+    margin-inline: calc(-1 * var(--sd-bar-pad));
+    padding-inline: calc(var(--sd-bar-pad) - var(--space-3));
+  }
+
+  .sd-steps-count {
+    display: none;
+  }
+
+  .sd-panels {
+    scroll-margin-top: calc(120px + env(safe-area-inset-top));
+  }
+
+  .sd-topic .sd-panel {
+    padding: var(--space-4);
+  }
+}

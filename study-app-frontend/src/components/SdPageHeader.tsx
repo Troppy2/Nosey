@@ -32,7 +32,7 @@ export function SdPageHeader({
       {isMobileShell ? (
         <div className="sd-topbar">
           {back}
-          {/* The h1 below already names the page for screen readers. */}
+          {/* The h1 below names the page for screen readers and is hidden on screen (sd-mobile.css). */}
           <span className="sd-topbar-title" aria-hidden="true">
             {title}
           </span>

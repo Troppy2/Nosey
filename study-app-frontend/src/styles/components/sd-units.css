@@ -52,20 +52,177 @@
 /* A unit whose modules are not written yet: visible, so the road ahead is
    clear, but plainly not something to click. */
 .sd-unit-pending {
-  margin: 0;
-  padding: var(--space-4) var(--space-5);
-  border: 1px dashed var(--border);
-  border-radius: var(--radius-md);
+  margin: var(--space-1) 0 0;
   color: var(--muted);
   font-size: var(--text-sm);
 }
 
-.sd-card-kind {
-  display: inline-block;
-  margin-top: var(--space-1);
+/* Next up: the one thing to press on arrival. */
+.sd-pickup {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+  margin-bottom: var(--space-8);
+  padding: var(--space-5);
+  border-radius: var(--radius-lg);
+  background: var(--green-light);
+}
+
+.sd-pickup-main {
+  display: grid;
+  gap: var(--space-1);
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.sd-pickup-label {
+  color: var(--ink);
+  font-size: var(--text-sm);
+}
+
+.sd-pickup-title {
+  color: var(--ink);
+  font-family: var(--font-serif);
+  font-size: var(--text-xl);
+  line-height: 1.3;
+}
+
+.sd-pickup-cta {
+  text-decoration: none;
+}
+
+/* One surface per unit, one line per topic. */
+.sd-unit .sd-track,
+.sd-custom-topics .sd-track {
+  gap: 0;
+  border: 1px solid var(--green-light);
+  border-radius: var(--radius-lg);
+  background: var(--white);
+  overflow: hidden;
+}
+
+.sd-track-item + .sd-track-item {
+  border-top: 1px solid var(--green-light);
+}
+
+.sd-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-5);
+  color: inherit;
+  text-decoration: none;
+  transition: background var(--transition-fast);
+}
+
+.sd-row:hover {
+  background: color-mix(in srgb, var(--green-lightest) 55%, var(--white));
+}
+
+.sd-row:focus-visible {
+  outline-offset: -3px;
+}
+
+.sd-row-title {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 var(--space-2);
+  margin: 0;
+  font-size: var(--text-base);
+  line-height: 1.4;
+}
+
+.sd-row-kind {
+  color: var(--green-dark);
+  font-family: var(--font-sans);
   font-size: var(--text-xs);
   font-weight: 600;
+}
+
+.sd-row-blurb {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+
+.sd-row-progress {
+  display: grid;
+  justify-items: end;
+  gap: var(--space-2);
+}
+
+.sd-row-count {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.sd-row-count.is-complete {
+  color: var(--accent-positive-strong);
+}
+
+/* One mark per part, filled when done. */
+.sd-marks {
+  display: flex;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sd-mark {
+  position: relative;
+  width: 14px;
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--green-light);
+}
+
+.sd-mark.is-done {
+  background: var(--green-dark);
+}
+
+.sd-row-chevron {
   color: var(--green-dark);
+}
+
+@media (max-width: 640px) {
+  .sd-pickup {
+    margin-bottom: var(--space-6);
+    padding: var(--space-4);
+  }
+
+  .sd-pickup-cta {
+    width: 100%;
+  }
+
+  .sd-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--space-2) var(--space-3);
+    padding: var(--space-4);
+  }
+
+  .sd-row-progress {
+    grid-column: 1;
+    grid-row: 2;
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+  }
+
+  .sd-row-chevron {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
 }
 
 /* Flag this: a quiet line at the foot of a module page. */

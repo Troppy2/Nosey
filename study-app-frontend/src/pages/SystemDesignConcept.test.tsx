@@ -6,6 +6,15 @@ import { caching } from "../data/systemDesign/caching/meta";
 import type { ConceptVideo } from "../data/systemDesign/types";
 import SystemDesignConcept from "./SystemDesignConcept";
 
+// This jsdom setup exposes no localStorage; quiz answers are kept there.
+const store = new Map<string, string>();
+vi.stubGlobal("localStorage", {
+  getItem: (key: string) => store.get(key) ?? null,
+  setItem: (key: string, value: string) => void store.set(key, value),
+  removeItem: (key: string) => void store.delete(key),
+  clear: () => store.clear(),
+});
+
 const settings = { betaMode: true };
 const speech = { usable: true as boolean, reason: undefined as string | undefined };
 
@@ -74,9 +83,9 @@ const NOTHING_DONE = {
   completedAt: null,
 };
 
-function renderConcept(conceptId = caching.id) {
+function renderConcept(conceptId = caching.id, part?: string) {
   return render(
-    <MemoryRouter initialEntries={[`/system-design/${conceptId}`]}>
+    <MemoryRouter initialEntries={[`/system-design/${conceptId}${part ? `?part=${part}` : ""}`]}>
       <Routes>
         <Route path="/system-design" element={<div>Track list</div>} />
         <Route path="/system-design/:conceptId" element={<SystemDesignConcept />} />
@@ -86,6 +95,7 @@ function renderConcept(conceptId = caching.id) {
 }
 
 beforeEach(() => {
+  localStorage.clear();
   settings.betaMode = true;
   speech.usable = true;
   videoOverride.value = undefined;
@@ -132,7 +142,7 @@ describe("SystemDesignConcept page", () => {
   });
 
   it("embeds the bundled video without cookies and without a title of its own", async () => {
-    renderConcept();
+    renderConcept(caching.id, "video");
     const frame = (await screen.findByTitle(caching.video!.title)) as HTMLIFrameElement;
     expect(frame.getAttribute("src")).toBe(
       `https://www.youtube-nocookie.com/embed/${caching.video!.youtubeId}`,
@@ -297,6 +307,32 @@ describe("SystemDesignConcept quiz", () => {
     }
   });
 
+  it("marks each choice right or wrong once graded, until it is changed", async () => {
+    mockedGrade.mockResolvedValue({ ...PASSING_RESULT, passed: false });
+    await openQuiz();
+    answerEverything(false);
+    fireEvent.click(screen.getByTestId("sd-quiz-submit"));
+    const question = caching.quiz.mcq[0];
+    expect((await screen.findByTestId(`sd-mcq-mark-${question.id}`)).textContent).toContain("Wrong");
+    fireEvent.click(screen.getByTestId(`sd-mcq-${question.id}-${question.correctIndex}`));
+    expect(screen.queryByTestId(`sd-mcq-mark-${question.id}`)).toBeNull();
+  });
+
+  it("keeps answers across a reload, and drops them after a pass", async () => {
+    mockedGrade.mockResolvedValue(PASSING_RESULT);
+    await openQuiz();
+    answerEverything();
+    cleanup();
+    renderConcept(caching.id, "quiz");
+    const box = (await screen.findByTestId(`sd-frq-${caching.quiz.frq[0].id}`)) as HTMLTextAreaElement;
+    expect(box.value).toBe(GOOD_ANSWER);
+    fireEvent.click(screen.getByTestId("sd-quiz-submit"));
+    await screen.findByTestId("sd-quiz-passed");
+    cleanup();
+    renderConcept(caching.id, "quiz");
+    expect(await screen.findByTestId("sd-start-quiz")).toBeTruthy();
+  });
+
   it("shows a retry prompt rather than a hard fail when the grader is degraded", async () => {
     mockedGrade.mockResolvedValue({
       ...PASSING_RESULT,
@@ -369,11 +405,41 @@ describe("SystemDesignConcept layout", () => {
     expect(back.classList.contains("flash-back-btn")).toBe(true);
   });
 
-  it("makes the sub-module chips jump links to their panels", async () => {
+  const shownPanels = () =>
+    [...document.querySelectorAll<HTMLElement>(".sd-panel")].filter((el) => !el.hidden).map((el) => el.id);
+
+  it("shows one part at a time and switches from the step bar", async () => {
     renderConcept();
-    const chip = await screen.findByTestId("sd-chip-project");
-    expect(chip.getAttribute("href")).toBe("#sd-panel-project");
-    expect(document.getElementById("sd-panel-project")).toBeTruthy();
+    const step = await screen.findByTestId("sd-chip-project");
+    expect(shownPanels()).toEqual(["sd-panel-notes"]);
+    fireEvent.click(step);
+    expect(shownPanels()).toEqual(["sd-panel-project"]);
+    expect(step.getAttribute("aria-current")).toBe("step");
+  });
+
+  it("opens on the part in the link, and on the notes for one that does not exist", async () => {
+    renderConcept(caching.id, "quiz");
+    await screen.findByTestId("sd-start-quiz");
+    expect(shownPanels()).toEqual(["sd-panel-quiz"]);
+    cleanup();
+    renderConcept(caching.id, "nope");
+    await screen.findByTestId("sd-start-quiz");
+    expect(shownPanels()).toEqual(["sd-panel-notes"]);
+  });
+
+  it("walks to the next part, and from the last one back to what was skipped", async () => {
+    renderConcept();
+    expect((await screen.findByTestId("sd-next-part")).textContent).toContain("Next: Video");
+    cleanup();
+    mockedProgress.mockResolvedValue({ concepts: { [caching.id]: { ...NOTHING_DONE, notesDone: true } } });
+    renderConcept(caching.id, "quiz");
+    await waitFor(() => expect(screen.getByTestId("sd-next-part").textContent).toContain("Next: Video"));
+  });
+
+  it("shows the notes player on the notes only", async () => {
+    renderConcept(caching.id, "quiz");
+    await screen.findByTestId("sd-start-quiz");
+    expect(screen.queryByRole("slider", { name: /seek position/i })).toBeNull();
   });
 
   it("shows the concept title once, not twice", async () => {

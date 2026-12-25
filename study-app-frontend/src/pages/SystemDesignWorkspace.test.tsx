@@ -335,7 +335,7 @@ describe("SystemDesignWorkspace layout", () => {
   it("uses the app's back control to the concept page", async () => {
     renderWorkspace();
     const back = await screen.findByLabelText(/back to caching/i);
-    expect(back.getAttribute("href")).toBe(`/system-design/${caching.id}`);
+    expect(back.getAttribute("href")).toBe(`/system-design/${caching.id}?part=visualizer`);
     expect(back.classList.contains("flash-back-btn")).toBe(true);
   });
 });
