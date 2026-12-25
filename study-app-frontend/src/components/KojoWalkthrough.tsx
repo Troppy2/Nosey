@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Loader2 } from "lucide-react";
 import { CloseIcon, PlayIcon, RetryIcon, SpeakerIcon } from "../icons";
 import { fetchLecture, fetchSolutionWalkthrough, recordLectureAudio, recordWalkthroughAudio, scopeKey } from "../lib/api";
 import type { LectureResponse, SolutionWalkthrough, WalkFrame, WalkInk } from "../lib/types";
+import { prefersReducedMotion } from "../lib/motion";
 import { VOICE_OPTIONS } from "../lib/voice";
 import {
   buildLectureTimeline,
@@ -18,6 +19,7 @@ import {
   type Segment,
   type Timeline,
 } from "../lib/walkthroughTimeline";
+import { inkFrames, isPlannedBoard, penAt, type PenStroke } from "../lib/whiteboardInk";
 import { Dropdown } from "./Dropdown";
 import { Button } from "./Button";
 import { LoadingNotice } from "./Loaders";
@@ -863,18 +865,42 @@ function VideoPlayer({
   );
 }
 
+/** Scrolls `pane` (never the page) until `el` sits in its comfortable middle. Nodes made
+ *  in the pop-out window belong to another realm, so `instanceof HTMLElement` is false
+ *  there: only plain element properties are used. */
+function followInPane(pane: HTMLElement | null, el: Element | null | undefined) {
+  if (!pane || !el) return;
+  const view = pane.getBoundingClientRect();
+  const box = el.getBoundingClientRect();
+  if (box.top >= view.top + view.height * 0.15 && box.bottom <= view.top + view.height * 0.8) return;
+  const still = prefersReducedMotion();
+  pane.scrollTo({ top: Math.max(0, pane.scrollTop + box.top - view.top - view.height * 0.35), behavior: still ? "auto" : "smooth" });
+}
+
 function Stage({ seg, progress, local }: { seg: Segment; progress: number; local: number }) {
   const scene = seg.scene;
+  const paneRef = useRef<HTMLDivElement>(null);
+  const shownCount =
+    scene.type === "title"
+      ? scene.from + Math.ceil((scene.to - scene.from) * Math.min(1, progress * 1.4))
+      : scene.type === "cards"
+        ? scene.current
+        : 0;
+  // A small screen or the pop-out does not fit every point or card: follow the newest.
+  useEffect(() => {
+    const pane = paneRef.current;
+    if (!pane) return;
+    followInPane(pane, pane.querySelector(".walk-approach.is-now") ?? pane.querySelector(".walk-points > li:last-child"));
+  }, [shownCount, scene.type]);
   if (scene.type === "title") {
-    const shown = scene.from + Math.ceil((scene.to - scene.from) * Math.min(1, progress * 1.4));
     return (
-      <div className="walk-stage walk-stage--breakdown">
+      <div className="walk-stage walk-stage--breakdown" ref={paneRef}>
         <div className="walk-titlecard">
           <span className="walk-kicker">{scene.kicker}</span>
           <h2>{scene.title}</h2>
         </div>
         <ul className="walk-points">
-          {scene.points.slice(0, shown).map((p, i) => (
+          {scene.points.slice(0, shownCount).map((p, i) => (
             <li key={i} className="walk-pop">
               {p}
             </li>
@@ -885,7 +911,7 @@ function Stage({ seg, progress, local }: { seg: Segment; progress: number; local
   }
   if (scene.type === "cards") {
     return (
-      <div className="walk-stage walk-stage--approaches">
+      <div className="walk-stage walk-stage--approaches" ref={paneRef}>
         {scene.cards.slice(0, scene.current + 1).map((c, i) => (
           <article key={i} className={`walk-approach${i === scene.current ? " is-now walk-pop" : ""}${c.tone ? ` walk-approach--${c.tone}` : ""}`}>
             <div className="walk-approach-head">
@@ -907,6 +933,7 @@ function Stage({ seg, progress, local }: { seg: Segment; progress: number; local
     );
   }
   if (scene.type === "ink") {
+    if (isPlannedBoard(scene.frames)) return <Whiteboard frames={scene.frames} current={scene.current} local={local} dur={seg.dur} />;
     // Show the completed diagram early enough to follow a longer explanation.
     return <InkBoard frames={scene.frames} current={scene.current} progress={Math.max(progress, Math.min(1, local / 3))} />;
   }
@@ -925,13 +952,7 @@ function CodePane({ scene, typeDur, local }: { scene: Extract<Scene, { type: "co
   // pane (never the page) and only when the line would leave the comfortable zone.
   useEffect(() => {
     const pre = preRef.current;
-    const line = pre?.querySelector<HTMLElement>(".walk-code-line.is-now") ?? pre?.lastElementChild;
-    if (!pre || !(line instanceof HTMLElement)) return;
-    const top = line.offsetTop - pre.offsetTop;
-    const view = pre.clientHeight;
-    if (top < pre.scrollTop + view * 0.2 || top + line.offsetHeight > pre.scrollTop + view * 0.75) {
-      pre.scrollTo({ top: Math.max(0, top - view * 0.45), behavior: "smooth" });
-    }
+    followInPane(pre, pre?.querySelector(".walk-code-line.is-now") ?? pre?.lastElementChild);
   }, [lineIdx, scene.lines]);
 
   return (
@@ -957,6 +978,82 @@ function CodePane({ scene, typeDur, local }: { scene: Extract<Scene, { type: "co
           <span>Space {scene.complexity.space || "-"}</span>
         </div>
       )}
+    </div>
+  );
+}
+
+const BoardStroke = memo(function BoardStroke({ stroke, drawn, opacity }: { stroke: PenStroke; drawn: number; opacity: number }) {
+  const clipId = useId();
+  const { text, points } = stroke;
+  if (text) {
+    const left = points[0];
+    const writing = drawn < 1;
+    return (
+      <>
+        {writing ? (
+          <clipPath id={clipId}>
+            <rect x={left - 1} y={text.y - text.fontSize * 1.2} width={1 + text.width * drawn} height={text.fontSize * 1.8} />
+          </clipPath>
+        ) : null}
+        <text
+          x={text.x}
+          y={text.y}
+          textAnchor={left === text.x ? "start" : left + text.width <= text.x + 0.01 ? "end" : "middle"}
+          fontSize={text.fontSize}
+          fill={INK[stroke.color]}
+          stroke="none"
+          className="walk-hand"
+          clipPath={writing ? `url(#${clipId})` : undefined}
+          opacity={opacity < 1 ? opacity : undefined}
+        >
+          {text.value}
+        </text>
+      </>
+    );
+  }
+  return (
+    <path
+      d={stroke.d}
+      pathLength={1}
+      stroke={INK[stroke.color]}
+      strokeWidth={stroke.width}
+      strokeDasharray={drawn < 1 ? "1 1" : undefined}
+      strokeDashoffset={drawn < 1 ? 1 - drawn : undefined}
+      opacity={opacity < 1 ? opacity : undefined}
+    />
+  );
+});
+
+/** A planned board: one pen, in order. What changed is rubbed out first, then rewritten. */
+function Whiteboard({ frames, current, local, dur }: { frames: WalkFrame[]; current: number; local: number; dur: number }) {
+  const board = inkFrames(frames);
+  const pen = penAt(board, current, local, dur);
+  let first = current;
+  while (first > 0 && !board[first].clear) first--;
+  // While wiping, the board being left is still fading.
+  const wiping = board[current].clear && pen.eraseLeft > 0;
+  if (wiping) {
+    first = Math.max(0, current - 1);
+    while (first > 0 && !board[first].clear) first--;
+  }
+  return (
+    <div className="walk-stage walk-stage--ink">
+      <svg viewBox="0 0 100 60" className="walk-ink" role="img" aria-label={`Kojo's whiteboard: ${frames[current].say}`}>
+        <g fill="none" strokeLinecap="round" strokeLinejoin="round">
+          {board.slice(first, current + 1).map((frame, offset) => {
+            const fi = first + offset;
+            return frame.strokes.map((s, si) => {
+              if (s.until !== undefined && s.until < current) return null;
+              const leaving = fi < current && (wiping || s.until === current);
+              const opacity = leaving ? pen.eraseLeft : 1;
+              const drawn = fi < current ? 1 : Math.min(1, Math.max(0, (pen.time - s.start) / s.dur));
+              if (opacity <= 0 || drawn <= 0) return null;
+              return <BoardStroke key={`${fi}:${si}`} stroke={s} drawn={drawn} opacity={opacity} />;
+            });
+          })}
+        </g>
+        {pen.at ? <circle cx={pen.at[0]} cy={pen.at[1]} r={0.55} className="walk-pen" /> : null}
+      </svg>
     </div>
   );
 }

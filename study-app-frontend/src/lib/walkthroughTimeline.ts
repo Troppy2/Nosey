@@ -1,4 +1,5 @@
 import type { KojoLecture, SolutionWalkthrough, WalkFrame } from "./types";
+import { boardSeconds, isPlannedBoard } from "./whiteboardInk";
 
 // Turns a Kojo video (a solution walkthrough or a pattern lecture) into a fixed
 // timeline so it plays, scrubs and seeks like a video. Each segment is one spoken line
@@ -74,9 +75,10 @@ class Drafter {
     this.drafts.push({ chapter, say, scene, dur: Math.max(minDur, this.speech(say) + extra) });
   }
   ink(chapter: number, frames: WalkFrame[]) {
+    const planned = isPlannedBoard(frames);
     frames.forEach((f, current) => {
       // Give the pen time to draw even when the line is short.
-      const inkTime = 1.2 + f.strokes.length * 0.45 + f.labels.length * 0.25;
+      const inkTime = planned ? boardSeconds(frames, current) : 1.2 + f.strokes.length * 0.45 + f.labels.length * 0.25;
       this.add(chapter, f.say, { type: "ink", frames, current }, 0, inkTime);
     });
   }

@@ -268,16 +268,28 @@ class LeetCodeService:
             raise LLMException("Kojo couldn't record a walkthrough for this problem. Try again.") from exc
         if not sw.is_usable(script):
             raise LLMException("Kojo's walkthrough came out incomplete. Try again.")
-        optimal = script["approaches"][-1] if script["approaches"] else {}
-        approach = f"{optimal.get('name', script['title'])}: {optimal.get('idea', '')}"
-        try:
-            frames = sw.normalize_sketch(
-                await llm.generate_walkthrough_sketch(title, statement, approach, sw.code_text(script), provider=provider)
-            )
-        except Exception:
-            frames = []
-        script["frames"] = frames
+        script["frames"] = []
+        await self.sketch_walkthrough(script, title, statement, provider=provider)
         return script
+
+    async def sketch_walkthrough(
+        self, walk: dict[str, object], title: str, statement: str, provider: Optional[str] = None
+    ) -> bool:
+        """Draw (or redraw) the whiteboard chapter of a walkthrough in place. One LLM
+        call. False, with the walkthrough untouched, when no usable board came back."""
+        from src.services import solution_walkthrough as sw
+
+        approaches = walk.get("approaches") or []
+        optimal = approaches[-1] if approaches else {}
+        approach = f"{optimal.get('name', walk.get('title', ''))}: {optimal.get('idea', '')}"
+        try:
+            board = await LLMService().generate_walkthrough_sketch(
+                title, statement, approach, sw.code_text(walk), provider=provider
+            )
+            return sw.draw_board(walk, board)
+        except Exception as exc:
+            logger.warning("walkthrough sketch failed: %s", exc)
+            return False
 
     def _normalize_solution_article(
         self, data: dict[str, object], fallback_code: str = ""

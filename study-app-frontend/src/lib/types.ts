@@ -1605,9 +1605,20 @@ export type WalkFrame = {
   say: string;
   /** Wipe the board before this frame (server layout or Kojo's own choice). */
   clear?: boolean;
-  strokes: { points: number[]; color: WalkInk }[];
-  /** `until`: the frame that rewrote this spot, so this label is erased from then on. */
-  labels: { x: number; y: number; text: string; color: WalkInk; until?: number }[];
+  /** `o` is the drawing order across strokes and labels, `until` the frame that rubs it
+   *  out. `size`, `w` and `align` come only from a planned board (whiteboard_layout.py). */
+  strokes: { points: number[]; color: WalkInk; o?: number; until?: number }[];
+  labels: {
+    x: number;
+    y: number;
+    text: string;
+    color: WalkInk;
+    until?: number;
+    o?: number;
+    size?: number;
+    w?: number;
+    align?: "start" | "middle" | "end";
+  }[];
 };
 export type SolutionWalkthrough = {
   title: string;
@@ -1833,6 +1844,8 @@ export type PTGateItem = {
   kojo_note: string | null;
   solved: boolean | null;
   seconds: number | null;
+  /** Null until the pick is in, then the problem the editor opens. */
+  problem_slug: string | null;
 };
 
 export type PTGateAttempt = {

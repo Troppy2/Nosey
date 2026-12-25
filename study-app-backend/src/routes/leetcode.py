@@ -10,7 +10,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from fastapi.responses import StreamingResponse
 from typing import AsyncIterator
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -860,15 +860,16 @@ async def get_solution_walkthrough(
             )
         )
     ).scalar_one_or_none()
+    cached: Optional[dict] = None
     if row is not None and row.walkthrough_json:
-        try:
-            from src.services.solution_walkthrough import relayout
+        from src.services.solution_walkthrough import needs_new_sketch, relayout
 
-            return LCWalkthroughResponse(
-                slug=slug, solution_code=row.solution_code, walkthrough=relayout(json.loads(row.walkthrough_json))
-            )
-        except ValueError:
-            pass  # unreadable cache: rebuild below
+        try:
+            cached = relayout(json.loads(row.walkthrough_json))
+        except (ValueError, AttributeError):
+            cached = None  # unreadable cache: rebuild below
+        if cached is not None and not needs_new_sketch(cached):
+            return LCWalkthroughResponse(slug=slug, solution_code=row.solution_code, walkthrough=cached)
 
     if slug.startswith("custom-"):
         problem = (
@@ -882,8 +883,26 @@ async def get_solution_walkthrough(
     else:
         title, statement, starter = body.title.strip(), body.statement.strip(), body.starter_code
         if not title or not statement:
+            if cached is not None:
+                return LCWalkthroughResponse(slug=slug, solution_code=row.solution_code, walkthrough=cached)
             raise HTTPException(status_code=400, detail="Send the problem title and statement.")
         await screen_user_input(user, "leetcode_walkthrough", title, statement)
+
+    if cached is not None:
+        # Saved before Kojo planned the whiteboard: keep the script, redraw that chapter
+        # once. The transaction closes first (Neon drops one left idle over an LLM call).
+        row_id, solution_code = row.id, row.solution_code
+        await session.commit()
+        if await LeetCodeService().sketch_walkthrough(
+            cached, title, statement, provider=resolve_request_provider(user, body.provider)
+        ):
+            await session.execute(
+                update(LCSolutionArticle)
+                .where(LCSolutionArticle.id == row_id)
+                .values(walkthrough_json=json.dumps(cached))
+            )
+            await session.commit()
+        return LCWalkthroughResponse(slug=slug, solution_code=solution_code, walkthrough=cached)
 
     try:
         walk = await LeetCodeService().generate_walkthrough(

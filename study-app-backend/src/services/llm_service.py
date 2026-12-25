@@ -5731,11 +5731,11 @@ Return only the JSON object."""
     async def generate_walkthrough_sketch(
         self, title: str, statement: str, approach: str, code: str, provider: Optional[str] = None
     ) -> dict[str, object]:
-        """KojoCode walkthrough, call 2 of 2: the ink sketch frames for the chosen
+        """KojoCode walkthrough, call 2 of 2: the whiteboard plan for the chosen
         approach (needs call 1's code, so it runs after it, never in a provider loop)."""
-        from src.services import solution_walkthrough as sw
+        from src.services.whiteboard_layout import board_prompt
 
-        return await self._complete_json(sw.sketch_prompt(title, statement, approach, code), provider=provider, max_tokens=6000)
+        return await self._complete_json(board_prompt(title, statement, approach, code), provider=provider, max_tokens=6000)
 
     def _build_solution_article_prompt(self, title: str, statement: str, starter_code: str) -> str:
         title_line = (title or "").strip()[:300] or "this problem"

@@ -173,3 +173,35 @@ async def test_partition_lesson_supersedes_saved_cache_without_generation(client
         assert len(data["walkthrough"]["frames"]) == 12
         assert "def partitionLabels" in data["solution_code"]
         generate.assert_not_awaited()
+
+
+BOARD = {
+    "structures": [{"id": "nums", "kind": "array", "values": [2, 7]}],
+    "steps": [{"say": "Look at the 2.", "pointers": [{"name": "i", "on": "nums", "at": 0}]}],
+}
+
+
+@pytest.mark.asyncio
+async def test_old_sketch_is_redrawn_once_and_a_failure_serves_the_old_one(client, db_session_maker, seeded):  # noqa: F811
+    import json
+    from src.models.lc_sync import LCSolutionArticle
+
+    old = {**sw.normalize_script(SCRIPT), "frames": sw.normalize_sketch(SKETCH)}
+    async with db_session_maker() as session:
+        session.add(LCSolutionArticle(user_id=seeded["beta"].id, problem_slug="two-sum", approach_rank=1,
+                                     title="Old", solution_code="kept", walkthrough_json=json.dumps(old)))
+        await session.commit()
+    body = {"title": "Two Sum", "statement": "Find two numbers."}
+    script = AsyncMock()
+    sketch = AsyncMock(side_effect=[RuntimeError("down"), BOARD])
+    with patch("src.services.llm_service.LLMService.generate_walkthrough_script", script), \
+         patch("src.services.llm_service.LLMService.generate_walkthrough_sketch", sketch):
+        failed = (await client.post("/leetcode/walkthrough/two-sum", json=body)).json()["walkthrough"]
+        assert failed["frames"] == old["frames"]
+        redrawn = (await client.post("/leetcode/walkthrough/two-sum", json=body)).json()
+        assert redrawn["solution_code"] == "kept"
+        assert redrawn["walkthrough"]["sketch_v"] == 2 and redrawn["walkthrough"]["breakdown"] == old["breakdown"]
+        again = (await client.post("/leetcode/walkthrough/two-sum", json=body)).json()
+        assert again == redrawn
+    script.assert_not_awaited()
+    assert sketch.await_count == 2
