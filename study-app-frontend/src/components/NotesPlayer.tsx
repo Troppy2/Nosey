@@ -8,7 +8,8 @@ import { maxRateForVoice, useNarrationVoice } from "../lib/useNarrationVoice";
 import "../styles/components/notes-voice.css";
 import { useMobileShell } from "../lib/useMobileShell";
 import { easeChunkProgress, formatClock, formatRate } from "../pages/LearningModuleLesson";
-import { markdownToSpeech, splitForSpeech } from "./episodeSpeech";
+import { chunkBlocksForSpeech } from "../lib/notesSpeech";
+import { prefersReducedMotion } from "../lib/motion";
 
 const RATE_MIN = 0.5;
 const RATE_MAX = 3;
@@ -25,13 +26,30 @@ function savedRate(): number {
   }
 }
 
+export type SpokenBlock = { index: number; playing: boolean };
+
 /**
  * The learning module's docked player (play, seek, clock, restart, speed) for
  * one markdown article. `hideAfterId` names the element that follows the
  * article: once it is on screen the dock tucks away, unless audio is playing.
+ *
+ * `blocks` are the article's paragraphs as rendered. `onBlockChange` says which
+ * one is being read (null before the first play and after the end), and the
+ * element with id `blockIdPrefix` + index is kept in view while it plays.
  */
-export function NotesPlayer({ markdown, hideAfterId }: { markdown: string; hideAfterId: string }) {
-  const chunks = useMemo(() => splitForSpeech(markdownToSpeech(markdown)), [markdown]);
+export function NotesPlayer({
+  blocks,
+  blockIdPrefix,
+  onBlockChange,
+  hideAfterId,
+}: {
+  blocks: string[];
+  blockIdPrefix: string;
+  onBlockChange: (block: SpokenBlock | null) => void;
+  hideAfterId: string;
+}) {
+  const spoken = useMemo(() => chunkBlocksForSpeech(blocks), [blocks]);
+  const chunks = useMemo(() => spoken.map((chunk) => chunk.text), [spoken]);
   const wordsBefore = useMemo(() => {
     const totals = [0];
     for (const chunk of chunks) totals.push(totals[totals.length - 1] + chunk.split(/\s+/).filter(Boolean).length);
@@ -62,6 +80,23 @@ export function NotesPlayer({ markdown, hideAfterId }: { markdown: string; hideA
   }, []);
 
   useEffect(() => stop, [stop]);
+
+  const blockIndex = playing || pos > 0 ? spoken[pos]?.blockIndex : undefined;
+  useEffect(() => {
+    onBlockChange(blockIndex === undefined ? null : { index: blockIndex, playing });
+  }, [blockIndex, playing, onBlockChange]);
+
+  // Follow the reading, but only move the page when the paragraph is not
+  // already comfortably on screen.
+  useEffect(() => {
+    if (!playing || blockIndex === undefined) return;
+    const el = document.getElementById(blockIdPrefix + blockIndex);
+    if (!el) return;
+    const { top, bottom } = el.getBoundingClientRect();
+    if (top >= 80 && bottom <= window.innerHeight - 100) return;
+    const tall = bottom - top > window.innerHeight * 0.6;
+    el.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: tall ? "start" : "center" });
+  }, [blockIndex, playing, blockIdPrefix]);
 
   const playFrom = useCallback(
     (start: number) => {

@@ -1,6 +1,7 @@
 import { ClipboardCheck, Hammer, PlayCircle, Radar } from "lucide-react";
 import { BookIcon, SystemDesignIcon } from "../icons";
-import { ArrowLeftIcon, CheckIcon } from "../icons";
+import { CheckIcon } from "../icons";
+import { SdPageHeader } from "../components/SdPageHeader";
 import { useEffect, useState, type ComponentType } from "react";
 import { Link, Navigate } from "react-router-dom";
 
@@ -147,19 +148,14 @@ export default function SystemDesign() {
 
   return (
     <div className="page page-narrow sd-page">
-      <header className="page-header mode-header">
-        <Link className="flash-back-btn" to="/leetcode" aria-label="Back to KojoCode" title="Back to KojoCode">
-          <ArrowLeftIcon size={18} />
-        </Link>
-        <div className="sd-header-main">
-          <span className="eyebrow">KojoCode</span>
-          <h1>System Design</h1>
-          <p className="muted sd-lede">
-            Everything a system design interview asks of you, built on Designing Data-Intensive
-            Applications. One unit at a time.
-          </p>
-        </div>
-      </header>
+      <SdPageHeader to="/leetcode" backLabel="Back to KojoCode" title="System Design">
+        <span className="eyebrow">KojoCode</span>
+        <h1>System Design</h1>
+        <p className="muted sd-lede">
+          Everything a system design interview asks of you, built on Designing Data-Intensive
+          Applications. One unit at a time.
+        </p>
+      </SdPageHeader>
 
       {error ? (
         <div className="sd-banner sd-banner--warn" role="status">

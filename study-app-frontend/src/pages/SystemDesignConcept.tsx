@@ -1,11 +1,11 @@
-import { ArrowLeftIcon, CheckIcon } from "../icons";
+import { CheckIcon } from "../icons";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
 
 import { Button } from "../components/Button";
 import { MarkdownContent } from "../components/MarkdownContent";
-import { NotesPlayer } from "../components/NotesPlayer";
-import "../styles/components/sd-mobile.css";
+import { NotesPlayer, type SpokenBlock } from "../components/NotesPlayer";
+import { SdPageHeader } from "../components/SdPageHeader";
 import { SdDesignPanel } from "../components/SdDesignPanel";
 import { SdFlagModal } from "../components/SdFlagModal";
 import { speechCapability } from "../components/episodeSpeech";
@@ -70,6 +70,11 @@ export default function SystemDesignConcept() {
   }, [betaMode, concept, refreshProgress]);
 
   const speech = useMemo(() => speechCapability(), []);
+  const notesBlocks = useMemo(
+    () => (concept ? splitLessonBlocks(stripLeadingHeading(concept.notes)) : []),
+    [concept],
+  );
+  const [spokenBlock, setSpokenBlock] = useState<SpokenBlock | null>(null);
 
   const mark = useCallback(
     async (subModule: SystemDesignClientSubModule, done: boolean) => {
@@ -164,21 +169,11 @@ export default function SystemDesignConcept() {
 
   return (
     <div className={`page page-narrow sd-page${speech.usable ? " lm-lesson-page is-docked" : ""}`}>
-      <header className="page-header mode-header">
-        <Link
-          className="flash-back-btn"
-          to="/system-design"
-          aria-label="Back to all concepts"
-          title="Back to all concepts"
-        >
-          <ArrowLeftIcon size={18} />
-        </Link>
-        <div className="sd-header-main">
-          <span className="eyebrow">System Design</span>
-          <h1>{concept.title}</h1>
-          <p className="muted sd-lede">{concept.blurb}</p>
-        </div>
-      </header>
+      <SdPageHeader to="/system-design" backLabel="Back to all concepts" title={concept.title}>
+        <span className="eyebrow">System Design</span>
+        <h1>{concept.title}</h1>
+        <p className="muted sd-lede">{concept.blurb}</p>
+      </SdPageHeader>
 
       {/* Links, not decoration: the page is long, and this is the fastest way to
           the sub-module you came back for. */}
@@ -226,8 +221,14 @@ export default function SystemDesignConcept() {
         </header>
 
         <div className="sd-notes">
-          {splitLessonBlocks(stripLeadingHeading(concept.notes)).map((block, index) => (
-            <div key={index} className="lm-lesson-block">
+          {notesBlocks.map((block, index) => (
+            <div
+              key={index}
+              id={`sd-notes-block-${index}`}
+              className={`lm-lesson-block${
+                spokenBlock?.index === index ? (spokenBlock.playing ? " is-speaking" : " is-cursor") : ""
+              }`}
+            >
               <MarkdownContent content={block} enableCodeCopy />
             </div>
           ))}
@@ -262,7 +263,15 @@ export default function SystemDesignConcept() {
         </div>
       </section>
 
-      {speech.usable ? <NotesPlayer key={concept.id} markdown={concept.notes} hideAfterId="sd-panel-video" /> : null}
+      {speech.usable ? (
+        <NotesPlayer
+          key={concept.id}
+          blocks={notesBlocks}
+          blockIdPrefix="sd-notes-block-"
+          onBlockChange={setSpokenBlock}
+          hideAfterId="sd-panel-video"
+        />
+      ) : null}
 
       <section className="sd-panel" id="sd-panel-video">
         <header className="sd-panel-head">
