@@ -1,0 +1,7 @@
+/* The last focus came from a tap or click (lib/focusRing.ts), so no ring. Text fields
+   keep theirs: they show which box the typing goes into. !important because every
+   feature sheet sets its own ring, at every specificity. */
+:root[data-pointer-focus]
+  :is(button, a, summary, [role="tab"], [role="menuitem"], [role="separator"], [tabindex]):focus-visible:not(input, textarea, [contenteditable="true"]) {
+  outline: none !important;
+}
