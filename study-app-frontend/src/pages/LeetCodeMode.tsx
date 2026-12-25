@@ -7730,7 +7730,7 @@ export default function LeetCodeMode() {
         {trail ? (
           <button type="button" className="lc-back-btn" onClick={leaveTrail} aria-label="Back to the trail">
             <ChevronLeftIcon size={16} />
-            <span className="lc-tb-label">{trail.kind === "gate" ? "Gate" : "Trail"}</span>
+            <span className="lc-tb-label">Trail</span>
           </button>
         ) : lectureOrigin.current ? (
           <button type="button" className="lc-back-btn" onClick={() => setView({ type: "lectures" })} aria-label="Back to lectures">

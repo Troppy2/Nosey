@@ -19,6 +19,7 @@ function item(position: number, over: Partial<PTGateItem> = {}): PTGateItem {
     position,
     difficulty: "Medium",
     time_limit_s: 1500,
+    problem_slug: null,
     picked_key: null,
     correct: null,
     right_pattern: null,
