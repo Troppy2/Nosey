@@ -236,7 +236,7 @@ function DockPanel({ panel, locks, select, attach, reorder, mobile, onOpen, onNa
   }
   function label(tab: Tab) {
     const Icon = icons[tab];
-    return <><Icon size={16} /><span>{tabName(tab)}</span>{locks[tab] ? <CodingLock size={14} aria-label="Locked" /> : null}</>;
+    return <><Icon size={16} /><span data-label={tabName(tab)}>{tabName(tab)}</span>{locks[tab] ? <CodingLock size={14} aria-label="Locked" /> : null}</>;
   }
   function reorderKey(event: React.KeyboardEvent, tab: Tab) {
     if (mobile || !event.altKey || !["ArrowLeft", "ArrowRight"].includes(event.key)) return false;
@@ -255,7 +255,7 @@ function DockPanel({ panel, locks, select, attach, reorder, mobile, onOpen, onNa
       <div className="lc-dock-measure" ref={measure} aria-hidden="true">
         {panel.tabs.map((tab) => <span key={tab} className="lc-dock-tab">{label(tab)}</span>)}
         {/* One More per tab name: the widest wins, because it can show any hidden tab's name. */}
-        {panel.tabs.map((tab) => <span key={"more-" + tab} className="lc-dock-tab lc-dock-more"><span>{tabName(tab)}</span><ChevronDownIcon size={14} /></span>)}
+        {panel.tabs.map((tab) => <span key={"more-" + tab} className="lc-dock-tab lc-dock-more"><span data-label={tabName(tab)}>{tabName(tab)}</span><ChevronDownIcon size={14} /></span>)}
       </div>
       <div className="lc-dock-strip" ref={strip} role="tablist" aria-label={panelName(panel) + " tabs"}
         onDragOver={(event) => {if(dragging.current) event.preventDefault();}}

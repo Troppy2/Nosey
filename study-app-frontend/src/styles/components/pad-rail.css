@@ -141,6 +141,10 @@
   overflow-y: auto;
   overflow-x: hidden;
 }
+/* The panel scrolls; its rows never squash (the preview used to collapse to nothing). */
+.pad-panel-body > * {
+  flex: none;
+}
 
 .pad-tabs {
   display: grid;
@@ -305,6 +309,15 @@
   /* No hover on touch: the remove mark is always there, and small. */
   .pad-preset-remove {
     display: block;
+  }
+  .pad-preset-remove::after {
+    content: "";
+    position: absolute;
+    inset: -8px -8px 0 0;
+  }
+  .pad-presets {
+    gap: var(--space-3);
+    padding-top: var(--space-1);
   }
 }
 

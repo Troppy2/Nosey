@@ -202,6 +202,18 @@ export function PadToolRail({ layout, tool, shapeId, labelText, selectMode, pref
     }
   }, [layout]);
 
+  // On a small pad the panel covers the page, so starting to draw folds it away.
+  useEffect(() => {
+    const root = rootRef.current;
+    const stage = root?.parentElement;
+    if (!open || layout !== "bottom" || !root || !stage) return;
+    const fold = (e: PointerEvent) => {
+      if (!root.contains(e.target as Element)) setOpen(false);
+    };
+    stage.addEventListener("pointerdown", fold);
+    return () => stage.removeEventListener("pointerdown", fold);
+  }, [open, layout]);
+
   function pickTool(next: PadTool, mode?: PadSelectMode) {
     const same = tool === next && (next !== "select" || mode === undefined || mode === selectMode);
     if (same) {

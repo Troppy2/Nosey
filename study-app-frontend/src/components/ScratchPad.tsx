@@ -25,6 +25,7 @@ import { evaluatePadMath, scopeKey } from "../lib/api";
 import type { PadCalcResult } from "../lib/types";
 import { PadCalcBar } from "./PadCalcBar";
 import { buildShape, dropCorners, type ShapeId, type ShapeStroke } from "../lib/padShapes";
+import { isTypingTarget, padOwnsPointer, padTakesKeys } from "../lib/padKeys";
 import { pickStrokeAt, selectInShape } from "../lib/padSelect";
 import { decodeInk, encodeInk } from "../lib/inkCodec";
 import { traceInk } from "../lib/inkTrace";
@@ -1870,6 +1871,8 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
     // the glass is exactly that case, and treating it as an ended gesture is
     // what cut strokes short.
     if (gesturesRef.current.has(e.pointerId)) finalizeGesture(e.pointerId);
+    // Drawing takes the keyboard back from a code editor, so Ctrl+Z undoes ink.
+    if (document.activeElement instanceof HTMLElement && isTypingTarget(document.activeElement)) document.activeElement.blur();
 
     if (e.pointerType === "pen") penDownRef.current.add(e.pointerId);
     // A mouse moves the view with the middle button, or any button while
@@ -2678,6 +2681,7 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
     // or trackpad pinch anywhere over it must zoom the pad, never the browser.
     function onWheel(e: WheelEvent) {
       if (e.ctrlKey) {
+        if (!padOwnsPointer(e.target, containerRef.current)) return;
         e.preventDefault();
         actionsRef.current.previewZoom(zoomRef.current * Math.exp(-e.deltaY * 0.01), { clientX: e.clientX, clientY: e.clientY });
         return;
@@ -2692,7 +2696,9 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
       actionsRef.current.panBy((sideways ? e.deltaY : e.deltaX) * unit, (sideways ? 0 : e.deltaY) * unit);
     }
     // Safari's own pinch-zoom gesture.
-    const stopGesture = (e: Event) => e.preventDefault();
+    const stopGesture = (e: Event) => {
+      if (padOwnsPointer(e.target, containerRef.current)) e.preventDefault();
+    };
     window.addEventListener("wheel", onWheel, { passive: false });
     window.addEventListener("gesturestart", stopGesture);
     window.addEventListener("gesturechange", stopGesture);
@@ -2704,12 +2710,8 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
   }, []);
 
   useEffect(() => {
-    const typingTarget = (t: EventTarget | null) => {
-      const el = t as HTMLElement | null;
-      return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable);
-    };
     function onKey(e: KeyboardEvent) {
-      if (typingTarget(e.target)) return;
+      if (!padTakesKeys(e.target, containerRef.current)) return;
       // Space held turns a mouse drag into a pan. Over the drawing area always;
       // elsewhere not on a focused button, where space presses it.
       if (
@@ -2762,7 +2764,7 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
     }
     const releaseSpace = () => actionsRef.current.setSpacePan(false);
     function onPaste(e: ClipboardEvent) {
-      if (typingTarget(e.target)) return;
+      if (!padTakesKeys(e.target, containerRef.current)) return;
       const data = e.clipboardData;
       if (!data) return;
       // Everything is read now: clipboard data is gone once the handler returns.

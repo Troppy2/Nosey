@@ -153,6 +153,16 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* The open tab is bolder. Every tab holds its bold width, so choosing one never
+   pushes the others along. */
+.lc-dock-tab > span[data-label]::after {
+  content: attr(data-label);
+  display: block;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  font-weight: 600;
+}
 .lc-dock-tab:hover,
 .lc-layout-menu-button:hover {
   color: var(--ink);
@@ -351,7 +361,10 @@
   outline: 2px solid var(--green-dark);
   outline-offset: -2px;
 }
-@media (max-width: 760px), (pointer: coarse) {
+/* Phone shell only. A laptop that flips to tablet mode also reports a coarse pointer:
+   growing the controls there made the tabs jump in size, so big touch screens keep
+   the desktop sizes and get a taller hit area instead (below). */
+@media (max-width: 760px), (hover: none) and (pointer: coarse) and (max-device-width: 1100px) {
   .lc-dock {
     --lc-strip-height: 44px;
   }
@@ -390,19 +403,32 @@
   width: 100%;
 }
 
-@media (max-width: 760px), (pointer: coarse) {
-  .lc-dock-content :is(button, summary),
+/* The scratch pad sizes its own controls (colour dots, preset marks), so it is left out. */
+@media (max-width: 760px), (hover: none) and (pointer: coarse) and (max-device-width: 1100px) {
+  .lc-dock-content :is(button, summary):not(.lc-editor-pad *),
   .lc-layout-menu-button,
   .lc-dock-menu-item,
   .lc-dock-tools .lc-pass-banner-clear {
     min-height: 44px;
   }
-  .lc-dock-content button, .lc-layout-menu-button {
+  .lc-dock-content button:not(.lc-editor-pad *), .lc-layout-menu-button {
     min-width: 44px;
   }
   .lc-dock-content .lc-editor-surface button {
     min-width: unset;
     min-height: unset;
+  }
+}
+
+/* Touch on a big screen: same looks, a finger-sized target around each control. */
+@media (pointer: coarse) {
+  .lc-docked :is(.lc-dock-tab, .lc-coding-tab, .lc-code-tool, .lc-dock-divider) {
+    position: relative;
+  }
+  .lc-docked :is(.lc-dock-tab, .lc-coding-tab, .lc-code-tool)::after {
+    content: "";
+    position: absolute;
+    inset: -6px 0;
   }
 }
 
