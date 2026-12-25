@@ -5726,7 +5726,13 @@ Return only the JSON object."""
         One JSON call, fallback handled inside _complete_json."""
         from src.services import solution_walkthrough as sw
 
-        return await self._complete_json(sw.script_prompt(title, statement, starter_code), provider=provider, max_tokens=6000)
+        return await self._complete_json(sw.script_prompt(title, statement, starter_code), provider=provider, max_tokens=8000)
+
+    async def generate_walkthrough_voice(self, prompt: str) -> dict[str, object]:
+        """KojoCode walkthrough, last call: the finished video in, what Kojo says out.
+        Strongest provider first: small models hand the notes back reworded instead of
+        talking, and it runs once per problem, then the video is cached."""
+        return await self._complete_json_strongest(prompt)
 
     async def generate_walkthrough_sketch(
         self, title: str, statement: str, approach: str, code: str, provider: Optional[str] = None

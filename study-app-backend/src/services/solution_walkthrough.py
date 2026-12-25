@@ -15,9 +15,11 @@ trust the shape.
 """
 from __future__ import annotations
 
+import ast
+import re
 from typing import Any
 
-from src.services.whiteboard_layout import SKETCH_VERSION, compile_board
+from src.services.whiteboard_layout import SKETCH_VERSION, compile_board, spoken
 
 # Sketch canvas. Pattern lectures still send raw strokes on it (normalize_sketch).
 CANVAS_W = 100
@@ -25,6 +27,8 @@ CANVAS_H = 60
 INK_COLORS = ("ink", "red", "blue", "green")
 VERDICTS = ("optimal", "works", "too slow", "fails")
 
+# Bump when the script itself gets better: saved videos are recorded again once.
+SCRIPT_VERSION = 2
 MAX_BREAKDOWN = 5
 MAX_APPROACHES = 3
 MAX_FRAMES = 7
@@ -32,11 +36,17 @@ MAX_STROKES_PER_FRAME = 30
 MAX_POINTS_PER_STROKE = 24
 MAX_LABELS_PER_FRAME = 16
 MAX_CODE_LINES = 80
-SAY_CHARS = 400
+SAY_CHARS = 500
 
 
 def _text(value: Any, limit: int) -> str:
     return str(value or "").strip()[:limit]
+
+
+def _say(value: Any) -> str:
+    if isinstance(value, list):  # sentences sent one by one
+        value = " ".join(str(v) for v in value)
+    return _text(spoken(str(value or "")), SAY_CHARS)
 
 
 def _num(value: Any, high: float) -> float | None:
@@ -62,23 +72,81 @@ STARTER CODE (match this Solution class, method name and parameters exactly):
 {(starter_code or "# (no starter code provided)").strip()[:6000]}
 ```
 
-Write the script Kojo speaks, in a friendly, clear teaching voice. Return a JSON object ONLY (no prose, no code fences) with EXACTLY these keys:
-- "title": short name of the optimal approach, e.g. "Two pointers".
-- "breakdown": 2 to 4 short spoken lines reading the problem and breaking it down: what is given, what is asked, the key constraint or insight to notice. Each line 1 to 2 sentences.
-- "key_points": 2 to 4 very short on-screen bullets (under 10 words each) summarizing the breakdown.
-- "approaches": 2 or 3 objects from brute force to optimal, each {{"name": "...", "time": "O(...)", "space": "O(...)", "verdict": one of "optimal", "works", "too slow", "fails", "idea": "one sentence on how it works", "why": "one sentence on why it works, is too slow, or fails", "say": "1 to 2 spoken sentences Kojo says about it"}}. The last one is the optimal approach with verdict "optimal".
-- "code": the complete optimal solution as an array of lines in order, each {{"line": "<one source line, verbatim with its indentation>", "say": "<what this line does and why, 1 short spoken sentence, or \\"\\" for trivial lines>"}}. Joined with newlines the lines must form a runnable `class Solution:` with the SAME method name and parameters as the starter code. No comments inside the code.
-- "time_complexity": e.g. "O(n)".
-- "space_complexity": e.g. "O(1)".
-- "complexity_say": 1 to 2 spoken sentences on why the time and space are what they are.
+Solve it first, then teach it. Return a JSON object ONLY (no prose, no code fences) with EXACTLY these keys, in this order:
+- "solution": the complete optimal solution as one string, a runnable `class Solution:` with the SAME method name and parameters as the starter code. No comments. Clear variable names.
+- "check": run "solution" by hand on the first example of the statement, line by line, and write the values as they change, ending with what it returns. If that is not the expected output, or a loop never ends, fix "solution" and check again.
+- "title": short name of the technique "solution" uses, e.g. "Two pointers".
+- "breakdown": an array of 3 to 5 spoken lines.
+- "key_points": an array of 2 to 4 very short on-screen bullets (under 10 words each).
+- "approaches": 2 or 3 objects from brute force to optimal, each {{"name": "...", "time": "O(...)", "space": "O(...)", "verdict": one of "optimal", "works", "too slow", "fails", "idea": "one sentence on how it works", "why": "one sentence on why it works, is too slow, or fails", "say": "2 to 3 spoken sentences"}}. Only the last one is "optimal", and it must be the technique "solution" uses, with the same name as "title".
+- "code": "solution" again as an array with one object per source line, in order, each {{"line": "<exactly one source line with its indentation>", "say": "<spoken, or \\"\\">"}}.
+- "time_complexity" and "space_complexity" of "solution", e.g. "O(n)".
+- "complexity_say": 1 to 2 spoken sentences on where the time and space go in this code.
 
-Spoken lines are read aloud: no Markdown, no code symbols beyond simple names, say "n" not "$n$".
+HOW KOJO TALKS (every "say", "breakdown" and "complexity_say")
+Kojo is a good friend who is great at this, sitting next to a student at a whiteboard. It is one continuous talk: each line picks up where the last one stopped.
+- Say why, not what. The student can see the code and the board; they need the reason behind it.
+- Raise the question before the answer, the way a person thinks: "So how do we know nothing bigger is coming? We would have to look at everything to the right."
+- Talk to "you" and "we", with contractions. Mix short and longer sentences. Do not open two lines in a row the same way.
+- Use the real numbers of the example when it helps.
+- Never read out a line of code or open with "Initialize", "Loop through", "Check if", "Update", "Return the", "This approach", "We are given". No filler like "simply", "efficiently", "Let's dive in".
+- Only words a person says out loud: no Markdown, brackets, arrows, underscores or symbols like < and =.
+
+"breakdown" tells the story up to the idea: what the problem wants in plain words with its example, what makes it hard or which detail people miss, then the observation that cracks it. Do not explain the full algorithm yet.
+In "approaches", each "say" leads to the next one: what you would try first, exactly where it wastes work, and how the last one stops wasting it.
+In "code", put the "say" on the first line of each small group of lines that do one job, and cover the whole group there. The other lines get "". 4 to 8 spoken lines in total.
+
+Flat: "Initialize the previous pointer to None and loop through each node."
+Kojo: "We'll walk the list once and flip every arrow as we go. To flip one we need to know who came before it, so that's what previous is for."
+
 Return only the JSON object."""
 
 
+def _lines(value: Any) -> list[Any]:
+    """A list of lines. Models sometimes send one string, which must not be read letter by
+    letter: cut it into sentences."""
+    if isinstance(value, str):
+        return re.split(r"(?<=[.!?])\s+|\n+", value.strip())
+    return value if isinstance(value, list) else []
+
+
+def _code_lines(data: dict[str, Any]) -> list[dict[str, str]]:
+    """The code to type, one source line each. "solution" is what the model checked, so if
+    the lines drifted from it, the solution wins and keeps the narration that still fits."""
+    lines: list[dict[str, str]] = []
+    for item in _lines(data.get("code")):
+        if not isinstance(item, dict) or not isinstance(item.get("line"), str):
+            continue
+        for n, line in enumerate(item["line"].split("\n")):
+            lines.append({"line": line.rstrip()[:300], "say": _say(item.get("say")) if n == 0 else ""})
+    solution = data.get("solution")
+    if not isinstance(solution, str) or "class Solution" not in solution:
+        return lines
+    source = [line.rstrip()[:300] for line in solution.strip("\n").split("\n")]
+    if not parses("\n".join(source)) or [x for x in source if x] == [x["line"] for x in lines if x["line"]]:
+        return lines
+    out, at = [], 0
+    for line in source:
+        found = next((i for i in range(at, len(lines)) if lines[i]["line"].strip() == line.strip()), None)
+        if line.strip() and found is not None:
+            out.append({"line": line, "say": lines[found]["say"]})
+            at = found + 1
+        else:
+            out.append({"line": line, "say": ""})
+    return out
+
+
+def parses(code: str) -> bool:
+    try:
+        ast.parse(code)
+    except (SyntaxError, ValueError):
+        return False
+    return True
+
+
 def normalize_script(data: dict[str, Any]) -> dict[str, Any]:
-    breakdown = [_text(x, SAY_CHARS) for x in (data.get("breakdown") or []) if _text(x, SAY_CHARS)][:MAX_BREAKDOWN]
-    key_points = [_text(x, 120) for x in (data.get("key_points") or []) if _text(x, 120)][:MAX_BREAKDOWN]
+    breakdown = [_say(x) for x in _lines(data.get("breakdown")) if _say(x)][:MAX_BREAKDOWN]
+    key_points = [_text(x, 120) for x in _lines(data.get("key_points")) if _text(x, 120)][:MAX_BREAKDOWN]
     approaches = []
     for item in data.get("approaches") or []:
         if not isinstance(item, dict) or not _text(item.get("name"), 80):
@@ -91,13 +159,11 @@ def normalize_script(data: dict[str, Any]) -> dict[str, Any]:
             "verdict": verdict if verdict in VERDICTS else "works",
             "idea": _text(item.get("idea"), SAY_CHARS),
             "why": _text(item.get("why"), SAY_CHARS),
-            "say": _text(item.get("say"), SAY_CHARS),
+            "say": _say(item.get("say")),
         })
-    approaches = approaches[:MAX_APPROACHES]
-    code = []
-    for item in data.get("code") or []:
-        if isinstance(item, dict) and isinstance(item.get("line"), str):
-            code.append({"line": item["line"].rstrip()[:300], "say": _text(item.get("say"), SAY_CHARS)})
+    # The drawing and the code follow the last one, so the optimal approach goes last.
+    approaches = sorted(approaches[:MAX_APPROACHES], key=lambda a: a["verdict"] == "optimal")
+    code = _code_lines(data)
     code = code[:MAX_CODE_LINES]
     # Drop leading/trailing blank lines so the typing animation starts on real code.
     while code and not code[0]["line"].strip():
@@ -112,7 +178,8 @@ def normalize_script(data: dict[str, Any]) -> dict[str, Any]:
         "code": code,
         "time_complexity": _text(data.get("time_complexity"), 40),
         "space_complexity": _text(data.get("space_complexity"), 40),
-        "complexity_say": _text(data.get("complexity_say"), SAY_CHARS),
+        "complexity_say": _say(data.get("complexity_say")),
+        "script_v": SCRIPT_VERSION,
     }
 
 
@@ -283,10 +350,109 @@ def normalize_sketch(data: dict[str, Any]) -> list[dict[str, Any]]:
     return layout_frames(frames[:MAX_FRAMES])
 
 
+_VOICE_EXAMPLE = """b1: So here's what we're after. We get a list of numbers and a target, say 2, 7, 11 and 9, and we need the two spots that add up to it.
+b2: Checking every pair would get us there, but notice how much of that is wasted. Once I'm holding the 2, there's only one number in the world I care about, and that's a 7.
+a1: You'd probably start here, and that's fine. Pick a number, then walk the rest of the list looking for its partner. The trouble is we keep rereading the same numbers.
+a2: So let's stop rereading. If we write down every number as we pass it, asking whether we've seen a 7 is one quick lookup.
+d1: Okay, first up is the 2. It wants a 7, and we haven't seen anything yet, so no luck.
+d2: But that 7 might still be coming, and when it does it'll want this 2. So we jot down where the 2 lives.
+d3: And there's the 7. Have we seen a 2? We have, at index 0. Done, and we never looked back once.
+c1: Alright, let's write it. First we need somewhere to jot things down, and since we'll be asking for a number and wanting its position, a dictionary fits perfectly.
+c3: Now one walk through the list, and we want the position along with the number, because positions are what we hand back.
+c4: This is the whole trick right here. What would this number need to hit the target, and did it already go by?
+c7: Notice we save the number after we check. Flip those two and a number could end up paired with itself.
+e1: One trip through the list, so that's linear time. We paid for it with the dictionary, which could end up holding nearly everything."""
+
+
+def voice_prompt(walk: dict[str, Any], statement: str) -> str:
+    """The whole video in play order, for one pass that only does the talking."""
+    rows = [f"b{i}: {x}" for i, x in enumerate(walk["breakdown"], 1)]
+    rows += [f"a{i}: ({a['name']}, {a['time']}, {a['verdict']}) {a['idea']} {a['why']}" for i, a in enumerate(walk["approaches"], 1)]
+    rows += [f"d{i}: {f.get('say', '')}" for i, f in enumerate(walk.get("frames") or [], 1)]
+    code = "\n".join(f"c{i}: {c['line']}" for i, c in enumerate(walk["code"], 1) if c["line"].strip())
+    return f"""You are Kojo. You are about to record a video where you teach a friend one coding problem at a whiteboard. Everything is worked out already, in rough notes. Your only job is to say it well.
+
+PROBLEM: {statement.strip()[:3000]}
+
+THE NOTES, in the order they play. b = explaining the problem, a = the approaches, d = drawing the example step by step, then you type the code:
+{chr(10).join(rows)}
+
+THE CODE, one id per line, typed on screen while you talk:
+{code}
+
+e1: {walk['complexity_say']} (time {walk['time_complexity']}, space {walk['space_complexity']})
+
+The notes are facts, not sentences to reuse. Turn them into what you actually say. It must sound like one person thinking out loud from start to finish, not a list of captions.
+
+This is the sound to aim for, from a video on another problem:
+{_VOICE_EXAMPLE}
+
+What makes that good, and what yours must do:
+- Every line gives the reason, not the action. The viewer sees the pointer move and the code appear, so never narrate that ("move to the next node", "start the counter at zero", "loop through every row").
+- Lines hang together: "so", "but", "which means", "remember that 8?". No two lines open the same way.
+- It is spoken: contractions, "we" and "you", short sentences next to longer ones. A real question now and then, answered right after. No hype and no jokes that need explaining.
+- Say names the way a person would: "the biggest value so far", not "max val". No symbols, brackets, code or Big-O notation; say "linear time".
+- Keep every fact, number, name and decision in the notes. The drawing changes with every d note, so there are exactly {len(walk.get("frames") or [])} d lines and each one talks only about its own note. Never merge two, even when a step is small: then say little. Use no numbers that are not in the notes or the problem.
+- 1 to 3 sentences a line, at most 45 words.
+
+For the code, pick only the 4 to 7 lines where there is something worth saying: a choice you made, the line that does the trick, or the mistake people make there. Skip the class, the method and obvious lines entirely.
+
+Return a JSON object ONLY: {{"lines": {{"b1": "...", "a1": "...", "d1": "...", "c3": "...", "e1": "..."}}}} with every b, a, d and e id, and the c ids you picked."""
+
+
+def _digits(text: str) -> set[str]:
+    return set(re.findall(r"\d+", text))
+
+
+def apply_voice(walk: dict[str, Any], data: Any, statement: str) -> bool:
+    """Puts the spoken pass on the walkthrough. A line that brings in a number nobody
+    worked out keeps its original words. False, and nothing changed, if too little came back."""
+    if not isinstance(data, dict):
+        return False
+    raw = data.get("lines", data)  # some models leave the wrapper out
+    if not isinstance(raw, dict):
+        return False
+    frames = walk.get("frames") or []
+    known = _digits(" ".join([
+        statement, *walk["breakdown"], *(a["say"] + a["idea"] + a["why"] for a in walk["approaches"]),
+        *(str(f.get("say", "")) for f in frames), code_text(walk), walk["complexity_say"],
+    ]))
+    said = {str(k).strip().lower(): _say(v) for k, v in raw.items()}
+    said = {k: v for k, v in said.items() if v and _digits(v) <= known}
+    wanted = [f"b{i}" for i in range(1, len(walk["breakdown"]) + 1)] + [f"d{i}" for i in range(1, len(frames) + 1)]
+    # A missing drawing line means steps were merged and the rest slid out of place, so the
+    # speech would run ahead of the ink: that chapter keeps its own words.
+    if any(f"d{i}" not in raw for i in range(1, len(frames) + 1)):
+        said = {k: v for k, v in said.items() if not k.startswith("d")}
+        wanted = [k for k in wanted if not k.startswith("d")]
+    code = [i for i in range(1, len(walk["code"]) + 1) if f"c{i}" in said]
+    if sum(k in said for k in wanted) * 2 < len(wanted) or len(code) < 2:
+        return False
+    walk["breakdown"] = [said.get(f"b{i}", x) for i, x in enumerate(walk["breakdown"], 1)]
+    for i, item in enumerate(walk["approaches"], 1):
+        item["say"] = said.get(f"a{i}", item["say"])
+    for i, frame in enumerate(frames, 1):
+        frame["say"] = said.get(f"d{i}", frame["say"])
+    # The plan keeps the words too: a later layout redraws the frames from it.
+    steps = (walk.get("board") or {}).get("steps") if isinstance(walk.get("board"), dict) else None
+    if isinstance(steps, list) and len(steps) == len(frames):
+        for step, frame in zip(steps, frames):
+            if isinstance(step, dict):
+                step["say"] = frame["say"]
+    for i, line in enumerate(walk["code"], 1):
+        line["say"] = said.get(f"c{i}", "")
+    walk["complexity_say"] = said.get("e1", walk["complexity_say"])
+    return True
+
+
 def is_usable(script: dict[str, Any]) -> bool:
-    """A walkthrough needs a breakdown and code with a Solution class to be worth caching."""
-    joined = "\n".join(line["line"] for line in script["code"])
-    return bool(script["breakdown"]) and "class Solution" in joined
+    """A walkthrough needs a breakdown and a Solution class that parses to be worth caching."""
+    code = code_text(script)
+    return bool(script["breakdown"]) and "class Solution" in code and parses(code)
+
+
+def needs_new_script(walk: dict[str, Any]) -> bool:
+    return walk.get("script_v") != SCRIPT_VERSION
 
 
 def code_text(script: dict[str, Any]) -> str:

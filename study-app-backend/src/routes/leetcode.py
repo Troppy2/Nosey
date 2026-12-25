@@ -850,14 +850,20 @@ async def get_solution_walkthrough(
         )
     ).scalar_one_or_none()
     cached: Optional[dict] = None
+    # An older script is recorded again once; it still plays if that fails.
+    outdated: Optional[dict] = None
     if row is not None and row.walkthrough_json:
-        from src.services.solution_walkthrough import needs_new_sketch, relayout
+        from src.services.solution_walkthrough import is_usable, needs_new_script, needs_new_sketch, relayout
 
         try:
             cached = relayout(json.loads(row.walkthrough_json))
-        except (ValueError, AttributeError):
+            if not is_usable(cached):
+                cached = None
+        except (ValueError, AttributeError, KeyError, TypeError):
             cached = None  # unreadable cache: rebuild below
-        if cached is not None and not needs_new_sketch(cached):
+        if cached is not None and needs_new_script(cached):
+            outdated, cached = cached, None
+        elif cached is not None and not needs_new_sketch(cached):
             return LCWalkthroughResponse(slug=slug, solution_code=row.solution_code, walkthrough=cached)
 
     if slug.startswith("custom-"):
@@ -872,8 +878,8 @@ async def get_solution_walkthrough(
     else:
         title, statement, starter = body.title.strip(), body.statement.strip(), body.starter_code
         if not title or not statement:
-            if cached is not None:
-                return LCWalkthroughResponse(slug=slug, solution_code=row.solution_code, walkthrough=cached)
+            if cached is not None or outdated is not None:
+                return LCWalkthroughResponse(slug=slug, solution_code=row.solution_code, walkthrough=cached or outdated)
             raise HTTPException(status_code=400, detail="Send the problem title and statement.")
         await screen_user_input(user, "leetcode_walkthrough", title, statement)
 
@@ -893,12 +899,16 @@ async def get_solution_walkthrough(
             await session.commit()
         return LCWalkthroughResponse(slug=slug, solution_code=solution_code, walkthrough=cached)
 
+    old_code = row.solution_code if row is not None else ""
+    await session.commit()  # no transaction left open over the LLM calls
     try:
         walk = await LeetCodeService().generate_walkthrough(
             title=title, statement=statement, starter_code=starter,
             provider=resolve_request_provider(user, body.provider),
         )
     except LLMException as exc:
+        if outdated is not None:
+            return LCWalkthroughResponse(slug=slug, solution_code=old_code, walkthrough=outdated)
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     from src.services.solution_walkthrough import code_text

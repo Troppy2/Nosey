@@ -42,6 +42,76 @@ def test_normalize_script_and_sketch():
     assert [label["text"] for label in frames[0]["labels"]] == ["2"]
 
 
+def test_a_breakdown_sent_as_one_string_is_never_read_letter_by_letter():
+    script = sw.normalize_script({**SCRIPT, "breakdown": "We want two numbers. They add to 9!"})
+    assert script["breakdown"] == ["We want two numbers.", "They add to 9!"]
+
+
+def test_the_optimal_approach_always_goes_last():
+    script = sw.normalize_script({**SCRIPT, "approaches": SCRIPT["approaches"][::-1]})
+    assert [a["verdict"] for a in script["approaches"]] == ["too slow", "optimal"]
+
+
+def test_code_entries_holding_two_lines_are_split_and_the_checked_solution_wins():
+    code = [{"line": "class Solution:\n    def f(self, n):", "say": "Hi."}, {"line": "while n:", "say": "Why."},
+            {"line": "        n -= 1", "say": ""}, {"line": "        return n", "say": "Out."}]
+    split = sw.normalize_script({**SCRIPT, "code": code})
+    assert [c["line"] for c in split["code"]][:2] == ["class Solution:", "    def f(self, n):"]
+    assert not sw.is_usable(split)  # bad indentation never gets saved
+    solution = "class Solution:\n    def f(self, n):\n        while n:\n            n -= 1\n        return n"
+    fixed = sw.normalize_script({**SCRIPT, "code": code, "solution": solution})
+    assert sw.code_text(fixed) == solution and sw.is_usable(fixed)
+    assert [c["say"] for c in fixed["code"]] == ["Hi.", "", "Why.", "", "Out."]
+
+
+def test_voice_pass_keeps_facts_and_only_speaks_where_it_matters():
+    walk = {**sw.normalize_script(SCRIPT), "frames": [{"say": "Look at 2."}, {"say": "Then 7."}],
+            "board": {"steps": [{"say": "Look at 2."}, {"say": "Then 7."}]}}
+    lines = {"b1": "So, two numbers.", "b2": "We want 99 of them.", "a1": ["You'd try pairs.", "It drags."], "d1": "The 2 needs a friend.",
+             "d2": "And there's the 7.", "c2": "We hand back spots.", "c3": "That's it.", "e1": "One trip."}
+    assert sw.apply_voice(walk, {"lines": lines}, "Two Sum")
+    assert walk["breakdown"] == ["So, two numbers.", "Return two indexes."]  # 99 came from nowhere
+    assert walk["approaches"][0]["say"] == "You'd try pairs. It drags."
+    assert [f["say"] for f in walk["frames"]] == [s["say"] for s in walk["board"]["steps"]] == ["The 2 needs a friend.", "And there's the 7."]
+    assert [c["say"] for c in walk["code"]] == ["", "We hand back spots.", "That's it."]
+    merged = {k: v for k, v in lines.items() if k != "d2"} | {"d1": "Both at once.", "b1": "Again."}
+    assert sw.apply_voice(walk, merged, "")  # no wrapper, and a drawing step missing
+    assert walk["breakdown"][0] == "Again." and walk["frames"][0]["say"] == "The 2 needs a friend."
+    before = walk["breakdown"]
+    assert not sw.apply_voice(walk, {"lines": {"b1": "Only one."}}, "") and walk["breakdown"] == before
+
+
+@pytest.mark.parametrize("raw, said", [
+    ("Since 3 < 8, max_val = 8", "Since 3 is less than 8, max val is 8"),
+    ("5 -> 2 \u2192 13", "5, then 2, then 13"),
+    ("It is O(n^2), not `O(n)`", "It is O of n squared, not O of n"),
+    ("Look at nums[i], start at -\u221e", "Look at nums at i, start at negative infinity"),
+    ("We don't stop, so 9 stays.", "We don't stop, so 9 stays."),
+])
+def test_spoken_lines_carry_no_symbols(raw, said):
+    from src.services.whiteboard_layout import spoken
+
+    assert spoken(raw) == said
+
+
+@pytest.mark.asyncio
+async def test_an_older_script_is_recorded_again_once_and_still_plays_if_that_fails(client, db_session_maker, seeded):  # noqa: F811
+    import json
+    from src.models.lc_sync import LCSolutionArticle
+
+    old = {**sw.normalize_script({**SCRIPT, "title": "Old"}), "frames": [], "script_v": 1}
+    async with db_session_maker() as session:
+        session.add(LCSolutionArticle(user_id=seeded["beta"].id, problem_slug="two-sum", approach_rank=1,
+                                     title="Old", solution_code="kept", walkthrough_json=json.dumps(old)))
+        await session.commit()
+    body = {"title": "Two Sum", "statement": "Find two numbers."}
+    script = AsyncMock(side_effect=[RuntimeError("down"), SCRIPT])
+    with patch("src.services.llm_service.LLMService.generate_walkthrough_script", script), \
+         patch("src.services.llm_service.LLMService.generate_walkthrough_sketch", AsyncMock(return_value=BOARD)):
+        titles = [(await client.post("/leetcode/walkthrough/two-sum", json=body)).json()["walkthrough"]["title"] for _ in range(3)]
+    assert titles == ["Old", "Hash map", "Hash map"] and script.await_count == 2
+
+
 @pytest.mark.asyncio
 async def test_walkthrough_route_builds_once_then_caches(client) -> None:  # noqa: F811
     script = AsyncMock(return_value=SCRIPT)

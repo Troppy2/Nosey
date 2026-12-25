@@ -101,6 +101,37 @@ def test_only_what_changed_is_erased_and_redrawn():
     assert next(label for label in frames[0]["labels"] if label["text"] == "7 not in seen")["until"] == 1
 
 
+def _links(pairs, first=None):
+    steps = [{"say": "a"}, *([{"say": "b", "links": {"on": "h", "pairs": first}}] if first else []),
+             {"say": "c", "links": {"on": "h", "pairs": pairs}}]
+    frames = wb.compile_board({"structures": [{"id": "h", "kind": "list", "values": [5, 2, 13, 3]}], "steps": steps})
+    return [p for p in _on_board(frames, len(frames) - 1, "strokes")]
+
+
+def test_changing_one_arrow_keeps_the_others():
+    # A plan names only the arrow it moves; 13 -> 3 used to vanish with it.
+    reds = [p for p in _links([[0, 2]]) if p.get("color") == "red"]
+    inks = lambda ps: len([p for p in ps if p.get("color") == "ink"])
+    assert len(reds) == 2 and len(reds[0]["points"]) > 36
+    # Cutting 13 -> 3 takes one more arrow (a line and its head) off the board.
+    assert inks(_links([[0, 2]])) - inks(_links([[0, 2], [2, None]])) == 2
+
+
+def test_a_removed_node_loses_its_arrows():
+    step = {"say": "b", "links": {"on": "h", "pairs": [[0, 2]]}, "marks": {"on": "h", "at": 1, "style": "done"}}
+    data = {"structures": [{"id": "h", "kind": "list", "values": [5, 2, 13, 3]}]}
+    board = lambda s: len(_on_board(wb.compile_board({**data, "steps": [{"say": "a"}, s]}), 1, "strokes"))
+    kept = {**step, "marks": {"on": "h", "at": 3, "style": "bad"}}
+    # 2 -> 13 goes with the crossed off 2; 13 -> 3 stays. An arrow is a line and a head.
+    assert board(step) == board(kept) - 2
+
+
+def test_a_list_with_no_nodes_is_left_off_the_board():
+    frames = wb.compile_board({"structures": [{"id": "head", "kind": "list", "values": [1, 2]}, {"id": "rev", "kind": "list", "values": []}],
+                               "steps": [{"say": "a", "pointers": [{"name": "cur", "on": "rev", "at": 0}]}, {"say": "b"}]})
+    assert "rev" not in [p["text"] for p in _on_board(frames, 1, "labels")]
+
+
 def test_empty_helper_is_drawn_when_first_used():
     frames = wb.compile_board(TWO_SUM)
     assert not any(label["text"] == "seen" for label in frames[0]["labels"])

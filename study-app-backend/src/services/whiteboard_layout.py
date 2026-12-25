@@ -16,6 +16,7 @@ also carry size (cap height), w (room they must fit in) and align.
 from __future__ import annotations
 
 import math
+import re
 from typing import Any, Callable, Optional
 
 SKETCH_VERSION = 2
@@ -348,15 +349,22 @@ class Structure:
                 self._mark(out, f"out{i}", "done", mid(i), y + ch / 2, cw * 0.34, ch * 0.36)
         if self.kind == "list":
             links = state["links"].get(sid)
+            # Once arrows move, a crossed off node is out of the list: none of them touch it.
+            gone = {at for at, style in state["marks"].get(sid, {}).items() if style == "done"} if links is not None else set()
             for a, b in links if links is not None else [(i, i + 1) for i in range(n - 1)]:
+                if a in gone or b in gone:
+                    continue
                 if abs(a - b) == 1:
                     side = 1 if b > a else -1
                     x0, x1 = mid(a) + side * (cw / 2 + 0.4 * k), mid(b) - side * (cw / 2 + 0.4 * k)
                     strokes = _arrow(x0, y + ch / 2, x1, y + ch / 2, "ink" if b > a else "red", 1.1 * k)
                 else:
-                    top = y - 3.2 * k
-                    points = [mid(a), y - 0.4 * k, mid(a) + (mid(b) - mid(a)) * 0.2, top, mid(a) + (mid(b) - mid(a)) * 0.8, top]
-                    strokes = [_line(points, "red"), *_arrow(points[4], top, mid(b), y - 0.4 * k, "red", 1.1 * k)]
+                    # One curve over the nodes it skips; enough points for the pen to round it.
+                    foot, points = y - 0.4 * k, []
+                    for step in range(25):
+                        t = step / 24
+                        points += [mid(a) + (mid(b) - mid(a)) * t, foot - 2.8 * k * math.sin(math.pi * t) ** 0.7]
+                    strokes = [_line(points, "red"), _arrow(points[-6], points[-5], points[-2], points[-1], "red", 1.1 * k)[1]]
                 out[f"{sid}:link:{a}:{b}"] = _item(strokes)
         if self.kind == "array" and n:
             out[f"{sid}:index"] = _item(labels=[_label(mid(i), y + ch + 2.7 * k, str(i), 2.0 * k, cw * 0.6) for i in range(n)])
@@ -598,8 +606,20 @@ def _apply(step: dict[str, Any], structures: dict[str, Structure], state: dict[s
         s = target(raw)
         if s is None or s.kind != "list":
             continue
-        pairs = [(s.index(p[0]), s.index(p[1])) for p in _list(raw.get("pairs")) if isinstance(p, list) and len(p) == 2]
-        state["links"][s.sid] = [(a, b) for a, b in pairs if a is not None and b is not None and a != b]
+        pairs = [(s.index(p[0]), None if p[1] is None else s.index(p[1]), p[1] is None)
+                 for p in _list(raw.get("pairs")) if isinstance(p, list) and len(p) == 2]
+        # A node has one next. The plan names the ones that change; every other arrow stays.
+        links = state["links"].get(s.sid)
+        nexts = dict(links if links is not None else [(i, i + 1) for i in range(len(s.cells) - 1)])
+        for a, b, cut in pairs:
+            if a is None or a == b or (b is None and not cut):
+                continue
+            nexts.pop(a, None)
+            if b is not None:
+                nexts[a] = b
+                if nexts.get(b) == a:
+                    del nexts[b]
+        state["links"][s.sid] = sorted(nexts.items())
         touch(s)
 
     if isinstance(step.get("vars"), dict):
@@ -624,7 +644,7 @@ def _build(data: dict[str, Any]) -> dict[str, Structure]:
             continue
         sid = _s(raw.get("id"), 14) or f"s{n}"
         s = Structure(sid, kind, raw)
-        if kind in ("grid", "tree", "graph") and not s.cells:
+        if kind in ("grid", "tree", "graph", "list") and not s.cells:
             continue
         out[sid] = s
     return out
@@ -733,7 +753,7 @@ def compile_board(data: Any) -> list[dict[str, Any]]:
             width = min(80.0, _text_w(text, 2.8))
             board[f"answer:{text}"] = _item(
                 [_line([4.0, 59.2, 4.0 + width, 59.0], "green")], [_label(4.0, 58.0, text, 2.8, 80.0, "green", "start")])
-        boards.append((_s(step.get("say"), 400), board))
+        boards.append((spoken(_s(step.get("say"), 400)), board))
 
     _run(data, structures, draw)
     return _to_frames(boards)
@@ -787,6 +807,34 @@ def _to_frames(boards: list[tuple[str, Board]]) -> list[dict[str, Any]]:
     return frames
 
 
+_SPOKEN = [(re.compile(p), r) for p, r in (
+    (r"[`*]", ""),
+    (r"\bO\(\s*n\s*(?:\^\s*2|\*\*\s*2|²)\s*\)", "O of n squared"),
+    (r"\bO\(([^()]*(?:\([^()]*\))?[^()]*)\)", r"O of \1"),
+    (r"(?:-\s*∞|-\s*inf\b)", "negative infinity"),
+    (r"∞", "infinity"),
+    (r"(\w)\[(\w+)\]", r"\1 at \2"),
+    (r"\s*(?:<=|≤)\s*", " is at most "),
+    (r"\s*(?:>=|≥)\s*", " is at least "),
+    (r"\s*(?:!=|≠)\s*", " is not "),
+    (r"\s*(?:->|→|⟶|=>)\s*", ", then "),
+    (r"\s*==?\s*", " is "),
+    (r"\s*<\s*", " is less than "),
+    (r"\s*>\s*", " is greater than "),
+    (r"[\[\]{}]", ""),
+    (r"(?<=\w)_(?=\w)", " "),
+    (r"\s*[\u2013\u2014]\s*", ", "),
+    (r"\s{2,}", " "),
+)]
+
+
+def spoken(text: str) -> str:
+    """A line as it is said: the voice reads symbols badly and captions look like code."""
+    for pattern, words in _SPOKEN:
+        text = pattern.sub(words, text)
+    return text.strip()
+
+
 def join_boards(parts: list[list[dict[str, Any]]]) -> list[dict[str, Any]]:
     """Several boards in one video: each one after the first starts on a clean board."""
     out: list[dict[str, Any]] = []
@@ -802,13 +850,13 @@ def join_boards(parts: list[list[dict[str, Any]]]) -> list[dict[str, Any]]:
 
 
 def board_prompt(title: str, statement: str, approach: str, code: str) -> str:
-    return f"""You are Kojo, a coding-interview coach at a whiteboard, working through one small example by hand before you code it, the way NeetCode does.
+    return f"""You are Kojo, a coding-interview coach at a whiteboard, working through one small example by hand before you code it, the way NeetCode does. You have already explained the problem and the idea; now you show it happening.
 
 PROBLEM: {(title or "this problem").strip()[:300]}
 STATEMENT:
 {(statement or "").strip()[:6000]}
 
-THE APPROACH YOU ARE ABOUT TO CODE: {approach.strip()[:600]}
+THE APPROACH YOU ARE ABOUT TO CODE: {approach.strip()[:1500]}
 ```python
 {code.strip()[:4000]}
 ```
@@ -822,9 +870,9 @@ Return a JSON object ONLY (no prose, no code fences):
    {{"id": "seen", "kind": "map", "values": {{}}}}
  ],
  "steps": [
-   {{"say": "Start at the 2. We need a 7 to reach 9, and we have not seen one.", "pointers": [{{"name": "i", "on": "nums", "at": 0}}], "vars": {{"need": 7}}, "note": "7 not in seen"}},
-   {{"say": "So remember where the 2 was.", "set": [{{"on": "seen", "at": "2", "value": 0}}]}},
-   {{"say": "At the 7 we need a 2, and it is in the map.", "pointers": [{{"name": "i", "on": "nums", "at": 1}}], "vars": {{"need": 2}}, "marks": [{{"on": "seen", "at": "2", "style": "good"}}], "answer": "return [0, 1]"}}
+   {{"say": "Let's start at the 2. To get to 9 we'd need a 7, and we haven't seen one yet.", "pointers": [{{"name": "i", "on": "nums", "at": 0}}], "vars": {{"need": 7}}, "note": "7 not in seen"}},
+   {{"say": "But a 7 might show up later, and it'll be looking for this 2. So we write down where it is.", "set": [{{"on": "seen", "at": "2", "value": 0}}]}},
+   {{"say": "And here's the 7. It needs a 2, and look, we already have one at index 0. That's our pair, and we never had to look back.", "pointers": [{{"name": "i", "on": "nums", "at": 1}}], "vars": {{"need": 2}}, "marks": [{{"on": "seen", "at": "2", "style": "good"}}], "answer": "return [0, 1]"}}
  ]}}
 
 That JSON is Two Sum, only to show the format. Use a small example of THIS problem (one from the statement when it is short enough), with its own names and values.
@@ -834,23 +882,25 @@ Structures (1 to 3, only what the algorithm really uses, and only these kinds; p
 - "grid": rows as a list of lists, at most 6 by 7. Optional "row_labels" and "col_labels".
 - "tree": level order with null, as LeetCode writes it, at most 9 nodes. Cells are addressed by index in that list.
 - "graph": "nodes": ["A", "B"], "edges": [["A", "B"]] (a third item is a weight), optional "directed": true. At most 7 nodes, addressed by id.
-- "list": a linked list, its node values in order.
+- "list": a linked list, its node values in order. Never empty: nodes cannot be added later. If the code reverses the list before it scans, plan the reversed list alone, in its reversed order.
 - "stack", "queue", "set": values, usually [] at the start. "map": an object, usually {{}} at the start.
 
 Each step may have (leave out what does not change):
-- "say": 1 to 2 short spoken sentences. Required.
+- "say": what Kojo says out loud while drawing this, 1 to 3 sentences. Required. Say why the move happens: what we compare, what that tells us, what we do about it. Talk to a friend with "we" and contractions, vary how lines open, and link each line to the one before. No symbols, arrows, brackets or underscores; say "8 is bigger than 3". Never "Move to node 3. Since 3 < 8, remove it."; rather "Next is the 3. There's an 8 sitting to its right, so the 3 can't stay."
 - "pointers": ALL pointers on the board after this step. Leaving the key out keeps them where they are.
 - "marks": circles for this step only, {{"on", "at", "style"}} with style "current", "good" or "bad"; or "done" to cross a cell off for the rest of the video (visited). "at" is an index, [row, col] in a grid, a key in a map, or a list of those.
 - "window": {{"on", "from", "to", "label"}}, a bracket over part of an array.
 - "set": write a value into a cell, or add or change a map entry. "push": {{"on", "value"}} and "pop": {{"on"}} for a stack or queue, {{"on", "value"}} for a set or map.
-- "links": {{"on", "pairs": [[1, 0], [1, 2]]}}, every arrow of a linked list after this step, when they change.
+- "links": {{"on", "pairs": [[0, 2], [3, null]]}}, only the arrows of a linked list that change: node 0 now points to node 2, node 3 to nothing.
 - "vars": running values such as {{"count": 1}}. A value stays until you change it. Do not repeat a pointer here.
 - "note": the one short thought you would write at the bottom, under 40 characters. It is rubbed out on the next step.
 - "answer": the result, on the last step only.
 
 Rules:
 - 4 to {MAX_STEPS} steps. Pick an example small enough to finish, and one that shows the interesting case.
-- Trace the code honestly: every index, value and answer must be exactly what the code above produces on this example. Check each step before you write it.
+- Trace the code, not the description: draw the structures the code really uses, and when the two disagree the code wins. Trace it honestly: every index, value and answer must be exactly what the code above produces on this example. Check each step before you write it. With an example from the statement, the answer is the output the statement gives for it.
 - The first step introduces the example. Each later step changes one or two things, and "say" talks about exactly what changes on the board.
+- The pointer stands on the cell you are talking about. When "say" moves to another cell, move the pointer in the same step.
+- Show what "say" does. Removing a linked list node means "links" that skip it and a "done" mark on it.
 - Skip steps that repeat the same idea. Finish with the answer.
 Return only the JSON object."""

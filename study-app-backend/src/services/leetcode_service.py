@@ -270,6 +270,12 @@ class LeetCodeService:
             raise LLMException("Kojo's walkthrough came out incomplete. Try again.")
         script["frames"] = []
         await self.sketch_walkthrough(script, title, statement, provider=provider)
+        try:
+            data = await llm.generate_walkthrough_voice(sw.voice_prompt(script, statement))
+            if not sw.apply_voice(script, data, statement):
+                logger.warning("walkthrough voice pass came back incomplete, keeping the script's own lines")
+        except Exception as exc:
+            logger.warning("walkthrough voice pass failed: %s", exc)
         return script
 
     async def sketch_walkthrough(
@@ -282,6 +288,9 @@ class LeetCodeService:
         approaches = walk.get("approaches") or []
         optimal = approaches[-1] if approaches else {}
         approach = f"{optimal.get('name', walk.get('title', ''))}: {optimal.get('idea', '')}"
+        said = " ".join([*(walk.get("breakdown") or []), str(optimal.get("say", ""))]).strip()
+        if said:
+            approach += f"\nWHAT YOU JUST SAID (carry on from here, do not repeat it): {said}"
         try:
             board = await LLMService().generate_walkthrough_sketch(
                 title, statement, approach, sw.code_text(walk), provider=provider
