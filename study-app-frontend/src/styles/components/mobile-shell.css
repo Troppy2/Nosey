@@ -369,9 +369,10 @@
     font-size: 0.84rem;
   }
 
-  /* Nothing in the mobile shell may scroll the page sideways. */
+  /* Nothing in the mobile shell may scroll the page sideways. clip, not hidden:
+     hidden makes this a scroll container, and sticky bars inside stop sticking. */
   .shell--mobile {
-    overflow-x: hidden;
+    overflow-x: clip;
   }
 
   /* 44px minimum tap targets on the small icon-only controls. */
