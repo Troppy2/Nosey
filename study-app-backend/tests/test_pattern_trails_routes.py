@@ -412,6 +412,10 @@ async def test_pick_verdict_is_the_servers_and_slot_is_released(client, db_sessi
     assert res.status_code == 200, res.text
     body = res.json()
     assert body["correct"] is True and body["right_pattern"]["key"] == right
+    # The editor needs the slug to open the problem: only the picked one has it.
+    slugs = {i["id"]: i["problem_slug"] for i in body["attempt"]["items"]}
+    assert slugs.pop(item["id"]).startswith("gate-")
+    assert set(slugs.values()) == {None}
     assert body["kojo_note"] == "That is wrong."
     assert "Their pick is RIGHT" in client.notes["prompts"][-1]
     assert client.slots[-1].released == 1 and all(s.released == 1 for s in client.slots)

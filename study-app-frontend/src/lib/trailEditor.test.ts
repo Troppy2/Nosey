@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { clock, readTrailRun, trailLimit } from "./trailEditor";
+import { gateEditorUrl } from "./trailGate";
 
 describe("readTrailRun", () => {
   it("reads steps and redos, ignores plain links", () => {
@@ -14,5 +15,12 @@ describe("readTrailRun", () => {
     expect(trailLimit("Easy")).toBe(900);
     expect(trailLimit("Medium")).toBe(1500);
     expect(clock(605)).toBe("10:05");
+  });
+});
+
+describe("gate links", () => {
+  it("reads the link the gate page makes, which has no problem slug", () => {
+    const url = gateEditorUrl(7, 103, "arrays");
+    expect(readTrailRun(url.slice(url.indexOf("?")))).toEqual({ kind: "gate", attemptId: 7, itemId: 103, topicSlug: "arrays" });
   });
 });

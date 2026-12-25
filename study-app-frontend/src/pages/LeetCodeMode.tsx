@@ -49,7 +49,9 @@ import {
   fetchLCProgress,
   fetchLCNotes,
   syncLCNotes,
+  fetchTrailGateAttempt,
   fetchTrailRedos,
+  postTrailGateSolve,
   fetchTrailFight,
   fetchTrailPlayer,
   submitTrailFight,
@@ -110,9 +112,11 @@ import { PROBLEM_ROWS as TAXONOMY_PROBLEM_ROWS, SUBTOPICS_BY_TOPIC } from "../da
 import { ExecutionVisualizer } from "../components/ExecutionVisualizer";
 import { Link, useNavigate } from "react-router-dom";
 import { clock, readTrailRun, trailLimit, type TrailRun } from "../lib/trailEditor";
+import { gateUrl } from "../lib/trailGate";
+import { TrailProblemLoading } from "../components/trails/TrailProblemLoading";
 import { TrailWriteup } from "../components/trails/TrailWriteup";
 import { FightBarEnd, FightBarStart, FightResult, KojoWriting } from "../components/trails/rpg/Fight";
-import { addRoundAway, caseCounts, HELPER_NAMES, roundAwayMs, roundElapsed } from "../lib/trailFight";
+import { addRoundAway, caseCounts, HELPER_NAMES, rewardLines, roundAwayMs, roundElapsed } from "../lib/trailFight";
 import { formatAway, SLEEP_GAP_MS, useAwayGaps } from "../lib/awayClock";
 import { useMobileShell } from "../lib/useMobileShell";
 import type { PTFight, PTFightSubmitResult, PTPlayer, PTStepResult } from "../lib/types";
@@ -2171,6 +2175,9 @@ export default function LeetCodeMode() {
   // Pattern Trails: a step or a redo run opened from the trail pages (one sitting, no 24h waits).
   const navigate = useNavigate();
   const [trail, setTrail] = useState<TrailRun | null>(() => readTrailRun(window.location.search));
+  // True until the trail's problem is on screen: a loading screen covers the dashboard.
+  const [trailOpening, setTrailOpening] = useState(() => trail !== null);
+  const [gateLimitS, setGateLimitS] = useState<number | null>(null);
   const [trailWriteup, setTrailWriteup] = useState<{ code: string } | null>(null);
   const trailTimeUp = useRef(false);
   const [trailStartedAt, setTrailStartedAt] = useState<number | null>(null);
@@ -5089,10 +5096,11 @@ export default function LeetCodeMode() {
     const category = CATEGORIES.find((c) => c.problems.some((p) => p.slug === slug));
     if (!category) {
       toast.error("This problem is not in KojoCode yet");
-      setTrail(null);
+      leaveTrail();
       return;
     }
     openProblem(category.id, slug);
+    setTrailOpening(false);
     // Its own tab, starting from the function signature, so other work on the problem stays put.
     setTrailBlank({ slug, name: "Trail", pass: 1 });
     trailTimeUp.current = false;
@@ -5119,6 +5127,22 @@ export default function LeetCodeMode() {
         .catch((e) => {
           toast.error("Could not load this fight", e instanceof Error ? e.message : undefined);
           navigate(backTo);
+        });
+      return;
+    }
+    if (trail.kind === "gate") {
+      const backTo = gateUrl(trail.topicSlug, trail.attemptId);
+      fetchTrailGateAttempt(trail.attemptId)
+        .then((attempt) => {
+          const item = attempt.items.find((i) => i.id === trail.itemId);
+          // Not picked yet, or already solved (a reload, the back button): the gate knows what is next.
+          if (!item?.problem_slug || item.solved != null) return navigate(backTo, { replace: true });
+          setGateLimitS(item.time_limit_s);
+          openTrailProblem(item.problem_slug);
+        })
+        .catch((e) => {
+          toast.error("Could not open this gate problem", e instanceof Error ? e.message : undefined);
+          navigate(backTo, { replace: true });
         });
       return;
     }
@@ -5180,7 +5204,7 @@ export default function LeetCodeMode() {
           ? scopeKey(`nosey_pt_clock_seen_s${trail.stepId}`)
           : trail.kind === "redo"
             ? scopeKey(`nosey_pt_clock_seen_r${trail.ids[trailRedoIndex]}`)
-            : null;
+            : scopeKey(`nosey_pt_clock_seen_g${trail.attemptId}_${trail.itemId}`);
   const trailAway = useAwayGaps(trailClockKey, trailStartedAt, (awayMs) => {
     setTrailStartedAt((started) => (started == null ? started : started + awayMs));
     if (trail?.kind === "fight" && fight) addRoundAway(fight.id, fight.round_index, awayMs);
@@ -5190,7 +5214,11 @@ export default function LeetCodeMode() {
   }, [trailAway.note]);
 
   const trailLimitS =
-    trail?.kind === "fight" && fight?.problem ? fight.problem.time_limit_s : trailLimit(currentProblem?.difficulty);
+    trail?.kind === "fight" && fight?.problem
+      ? fight.problem.time_limit_s
+      : trail?.kind === "gate" && gateLimitS != null
+        ? gateLimitS
+        : trailLimit(currentProblem?.difficulty);
   const trailElapsed = trailStartedAt == null ? 0 : (trailNow - trailStartedAt) / 1000;
 
   // The clock ran out before the tests passed: the attempt counts as missed.
@@ -5200,13 +5228,14 @@ export default function LeetCodeMode() {
     if (trail.kind === "fight") return;
     if (trailElapsed <= trailLimitS) return;
     trailTimeUp.current = true;
-    toast.info("Time is up", "Kojo stays put and this one comes back as a redo.");
+    toast.info("Time is up", trail.kind === "gate" ? undefined : "Kojo stays put and this one comes back as a redo.");
     void trailSettleAttempt(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [trailElapsed > trailLimitS]);
 
   function leaveTrail() {
-    if ((trail?.kind === "step" || trail?.kind === "fight") && trail.pathSlug) navigate(`/pattern-trails/${trail.pathSlug}`);
+    if (trail?.kind === "gate") navigate(gateUrl(trail.topicSlug, trail.attemptId));
+    else if ((trail?.kind === "step" || trail?.kind === "fight") && trail.pathSlug) navigate(`/pattern-trails/${trail.pathSlug}`);
     else navigate("/pattern-trails");
   }
 
@@ -5248,6 +5277,7 @@ export default function LeetCodeMode() {
         if (mine) persistCustomProblems([...customProblems.filter((cp) => cp.slug !== slug), mine]);
       }
       openProblem(CUSTOM_CATEGORY_ID, slug);
+      setTrailOpening(false);
       trailTimeUp.current = false;
     } else {
       openTrailProblem(slug);
@@ -5291,6 +5321,8 @@ export default function LeetCodeMode() {
       } catch {
         setKojoWriting(false);
         toast.error("Could not set up this round", e instanceof Error ? e.message : undefined);
+        // Nothing to fight with: back to the path, never a dead end on the dashboard.
+        if (!current.problem) leaveTrail();
       }
     }
   }
@@ -5436,6 +5468,26 @@ export default function LeetCodeMode() {
         } else {
           finishTrailStep(res);
         }
+        return;
+      }
+      if (trail.kind === "gate") {
+        const res = await postTrailGateSolve(trail.attemptId, { item_id: trail.itemId, accepted, seconds });
+        setTrailStartedAt(null);
+        if (res.solved) {
+          const slug = currentProblem.slug;
+          setProgress((prev) => {
+            const next = { ...prev, [slug]: true };
+            saveProgress(next);
+            return next;
+          });
+        }
+        if (res.rewards) {
+          const lines = rewardLines(res.rewards);
+          toast.success(`+${res.rewards.xp} XP`, lines.length ? lines.join(", ") : undefined);
+        }
+        navigate(gateUrl(trail.topicSlug, trail.attemptId), {
+          state: { gateSolve: { itemId: res.item_id, solved: res.solved, slow: res.slow, redoDueAt: res.redo?.due_at ?? null } },
+        });
         return;
       }
       if (trail.kind !== "redo") return;
@@ -6262,6 +6314,16 @@ export default function LeetCodeMode() {
           Clear filters
         </button>
       </div>
+    );
+  }
+
+  // A trail problem still on its way: say so, instead of leaving the dashboard up.
+  if (trail && (trailOpening || (kojoWriting && !fight?.problem))) {
+    return (
+      <>
+        <TrailProblemLoading kind={trail.kind} onBack={leaveTrail} />
+        {kojoWriting && fight ? <KojoWriting fight={fight} /> : null}
+      </>
     );
   }
 
@@ -7646,7 +7708,7 @@ export default function LeetCodeMode() {
   ) : null;
 
   // Fights live in the tabbed editor's top bar (spec: same editor, HUD in the top bar).
-  if (classicEditor && trail?.kind !== "fight") {
+  if (classicEditor && trail?.kind !== "fight" && trail?.kind !== "gate") {
     shortcutsRef.current = { run: () => void handleRunCode(), submit: () => void handleRunCode() };
     return (
     <div className="lc-shell lc-shell--editor">
@@ -7668,7 +7730,7 @@ export default function LeetCodeMode() {
         {trail ? (
           <button type="button" className="lc-back-btn" onClick={leaveTrail} aria-label="Back to the trail">
             <ChevronLeftIcon size={16} />
-            <span className="lc-tb-label">Trail</span>
+            <span className="lc-tb-label">{trail.kind === "gate" ? "Gate" : "Trail"}</span>
           </button>
         ) : lectureOrigin.current ? (
           <button type="button" className="lc-back-btn" onClick={() => setView({ type: "lectures" })} aria-label="Back to lectures">
@@ -8548,7 +8610,9 @@ export default function LeetCodeMode() {
           // A fight round never shows an answer: Solutions and Kojo wait for the fight.
           // Before a Run (and in the streak challenge) the tab opens for the lesson notes;
           // only the approaches stay locked (solutionLock below).
-          Similar: trail?.kind === "fight"
+          Similar: trail?.kind === "gate"
+            ? "Similar problems open after the gate."
+            : trail?.kind === "fight"
             ? "Similar problems open after the fight."
             : assistsLocked
             ? drillLock
@@ -8557,12 +8621,16 @@ export default function LeetCodeMode() {
               : interviewRealism
                 ? "Turn off interview realism to see similar problems."
                 : undefined,
-          Solutions: trail?.kind === "fight"
+          Solutions: trail?.kind === "gate"
+            ? "Solutions open after the gate."
+            : trail?.kind === "fight"
             ? "Solutions open after the fight."
             : assistsLocked
             ? drillLock
             : undefined,
-          Kojo: trail?.kind === "fight"
+          Kojo: trail?.kind === "gate"
+            ? "Kojo opens after the gate."
+            : trail?.kind === "fight"
             ? "Kojo opens after the fight."
             : assistsLocked
             ? drillLock
@@ -8619,7 +8687,7 @@ export default function LeetCodeMode() {
             ) : trail ? (
               <button type="button" className="lc-back-btn" onClick={leaveTrail} aria-label="Back to the trail">
                 <ChevronLeftIcon size={16} />
-                <span className="lc-tb-label">Trail</span>
+                <span className="lc-tb-label">{trail.kind === "gate" ? "Gate" : "Trail"}</span>
               </button>
             ) : lectureOrigin.current ? (
               <button
@@ -8691,7 +8759,7 @@ export default function LeetCodeMode() {
                 <FightBarEnd fight={fight} elapsedS={trailElapsed} busy={trailBusy} onHelper={(key) => void spendFightHelper(key)} />
               ) : trail ? (
                 <span className={`lc-trail-chip${trailElapsed > trailLimitS * 0.8 ? " is-late" : ""}`}>
-                  {trail.kind === "redo" ? "Redo" : "Trail step"}
+                  {trail.kind === "redo" ? "Redo" : trail.kind === "gate" ? "Gate problem" : "Trail step"}
                   {trailStartedAt != null ? `, ${clock(trailElapsed)} of ${clock(trailLimitS)}` : ", explain it"}
                 </span>
               ) : null}
@@ -9133,7 +9201,7 @@ export default function LeetCodeMode() {
               provider={generationProvider}
               onReveal={recordSolutionView}
               onWatch={openWalkthrough}
-              showLessons={!interviewRealism && trail?.kind !== "fight"}
+              showLessons={!interviewRealism && trail?.kind !== "fight" && trail?.kind !== "gate"}
               solutionLock={
                 isStreakChallengeProblem
                   ? "Approaches open after the streak challenge."

@@ -254,8 +254,8 @@ class PTRedoResultResponse(BaseModel):
 
 
 class PTGateItemOut(BaseModel):
-    """Never carries the problem slug, title or tags. After the pick it carries the
-    verdict, the right pattern and the cue."""
+    """Carries no problem slug, title or tags until the pick is in. After the pick it
+    carries the verdict, the right pattern, the cue and the slug the editor opens."""
 
     id: int
     position: int
@@ -268,6 +268,7 @@ class PTGateItemOut(BaseModel):
     kojo_note: Optional[str] = None
     solved: Optional[bool] = None
     seconds: Optional[int] = None
+    problem_slug: Optional[str] = None
 
 
 class PTGateAttemptOut(BaseModel):

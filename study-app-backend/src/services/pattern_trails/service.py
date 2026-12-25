@@ -867,6 +867,8 @@ class PatternTrailService:
                     kojo_note=answer.kojo_note,
                     solved=answer.solved,
                     seconds=answer.seconds,
+                    # The pick is locked in, so the slug can no longer give it away.
+                    problem_slug=item.problem_slug if picked else None,
                 )
             )
         # Every drawn item's answer must be pickable, even if content changed since.
