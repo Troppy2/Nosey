@@ -390,7 +390,7 @@ function SysDesignRunner({ stored }: { stored: MockProgress | null }) {
               summary={result.feedback}
               rows={result.rows}
             />
-            <SdSolutionVideo questionId={prompt?.id} />
+            <SdSolutionVideo questionId={prompt?.id} question={prompt?.prompt} />
           </>
         ) : (
           SD_DESIGN_SECTIONS.map((section) => (

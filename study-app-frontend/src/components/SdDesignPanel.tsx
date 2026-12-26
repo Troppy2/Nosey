@@ -240,7 +240,7 @@ export function SdDesignPanel({ conceptId, design, done, onGraded }: Props) {
           <MarkdownContent content={design.reference} />
         </details>
       ) : null}
-      {attempts > 0 ? <SdSolutionVideo questionId={conceptId} /> : null}
+      {attempts > 0 ? <SdSolutionVideo questionId={conceptId} question={design.prompt} /> : null}
     </div>
   );
 }

@@ -157,7 +157,7 @@ function SummaryView({ stored }: { stored: MockProgress | null }) {
         <section className="debrief-section">
           <h2>System design</h2>
           <SdGradeResult rows={result.sysdesign_rows} />
-          <SdSolutionVideo questionId={stored?.sysdesign?.prompt?.id} />
+          <SdSolutionVideo questionId={stored?.sysdesign?.prompt?.id} question={stored?.sysdesign?.prompt?.prompt} />
         </section>
       )}
 

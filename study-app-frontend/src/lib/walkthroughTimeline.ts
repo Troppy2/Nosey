@@ -1,4 +1,6 @@
 import type { KojoLecture, SolutionWalkthrough, WalkFrame } from "./types";
+import type { SdVideo } from "../data/sdVideos/types";
+import { sdBoardFrames } from "./sdBoard";
 import { boardSeconds, isPlannedBoard } from "./whiteboardInk";
 
 // Turns a Kojo video (a solution walkthrough or a pattern lecture) into a fixed
@@ -155,6 +157,28 @@ export function buildLectureTimeline(lecture: KojoLecture, problemTitle: string,
   const cx = lecture.complexity_say || `Time ${lecture.time_complexity}, space ${lecture.space_complexity}.`;
   d.add(3, cx, { type: "code", label: "Solution code", lines: lecture.code, current: lecture.code.length, complexity: { time: lecture.time_complexity, space: lecture.space_complexity } }, 1);
   return d.done(LECTURE_CHAPTERS);
+}
+
+/** A System Design answer: each chapter works a step, then gives the words to say. */
+export function buildSdTimeline(video: SdVideo, spoken?: Map<string, number>): Timeline {
+  const d = new Drafter(spoken);
+  const kicker = "Kojo explains";
+  d.add(0, video.intro, { type: "title", kicker, title: video.title, points: [], from: 0, to: 0 }, 0.6);
+  video.chapters.forEach((chapter, c) => {
+    for (const scene of chapter.scenes) {
+      if (scene.type === "board") d.ink(c, sdBoardFrames(scene.steps));
+      else if (scene.type === "listing") d.code(c, scene.label, scene.lines);
+      else {
+        const points = scene.points.map((p) => p.point);
+        scene.points.forEach((p, i) => d.add(c, p.say, { type: "title", kicker: chapter.name, title: scene.title, points, from: i, to: i + 1 }));
+      }
+    }
+    if (chapter.sayThis) {
+      const card: Card = { title: "Say this", badge: "out loud", tone: "optimal", body: `"${chapter.sayThis.quote}"` };
+      d.add(c, chapter.sayThis.say, { type: "cards", cards: [card], current: 0 }, 0.4);
+    }
+  });
+  return d.done(video.chapters.map((chapter) => chapter.name));
 }
 
 /** Every spoken line, in play order, without repeats: what Kojo records in one pass. */

@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import bankRaw from "../../../study-app-backend/src/data/sd_mock_prompts.json?raw";
 import { SD_CONCEPTS } from "../data/systemDesign";
@@ -8,6 +8,8 @@ import { SdSolutionVideo } from "./SdSolutionVideo";
 
 const bank = JSON.parse(bankRaw) as Array<{ id: string }>;
 
+// The player is lazy: load it first, so a busy machine does not time the test out.
+beforeAll(() => import("./SdKojoVideo"));
 afterEach(cleanup);
 
 function open(label: string) {
@@ -33,6 +35,15 @@ describe("SdSolutionVideo", () => {
   it("renders nothing for a question without a video", () => {
     const { container } = render(<SdSolutionVideo questionId="paste-bin" />);
     expect(container.innerHTML).toBe("");
+  });
+
+  it("offers Kojo's own video where there is one, and opens it", async () => {
+    render(<SdSolutionVideo questionId="interview-framework" question="Design a polling app." />);
+    fireEvent.click(screen.getByRole("button", { name: "Watch Kojo explain it" }));
+    const dialog = await screen.findByRole("dialog", { name: "Kojo explains: Design a polling app" });
+    expect(dialog.textContent).toContain("Design a polling app.");
+    fireEvent.click(screen.getByRole("button", { name: "Close video" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("only lists questions that exist", () => {

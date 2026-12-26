@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { Loader2 } from "lucide-react";
 import { CloseIcon, PlayIcon, RetryIcon, SpeakerIcon } from "../icons";
@@ -84,8 +84,8 @@ function clipFromBase64(b64: string): Promise<Clip> {
   });
 }
 
-type Recorder = (voice: string, lines: string[]) => Promise<{ clips: string[] }>;
-type Builder = (spoken?: Map<string, number>) => Timeline;
+export type Recorder = (voice: string, lines: string[]) => Promise<{ clips: string[] }>;
+export type Builder = (spoken?: Map<string, number>) => Timeline;
 
 /** Records every spoken line of a video in one AI voice (cached on the server) and
  *  measures each clip, so the timeline matches the real audio. Browser voice needs none. */
@@ -157,7 +157,7 @@ type Props = {
 /** Hosts a Kojo video: an overlay on this page that can pop out into a Document
  *  Picture-in-Picture window. The player renders into one host element that moves
  *  between the two documents, so React state (and playback) survives the move. */
-function usePopOutHost(windowTitle: string) {
+export function usePopOutHost(windowTitle: string) {
   const [host] = useState(() => document.createElement("div"));
   const [pip, setPip] = useState<Window | null>(null);
 
@@ -217,11 +217,61 @@ function usePopOutHost(windowTitle: string) {
   return { host, pip, popOut: pipApi() ? popOut : undefined, popIn };
 }
 
+/** Keeps focus inside the video while it covers the page, and closes it on Escape. */
+export function useDialogFocus(dialogRef: RefObject<HTMLDivElement>, host: HTMLElement, pip: Window | null, onClose: () => void, content: unknown) {
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  useEffect(() => {
+    if (pip) return;
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const background = Array.from(document.body.children)
+      .filter((element): element is HTMLElement => element instanceof HTMLElement && element !== host)
+      .map((element) => ({ element, inert: element.inert }));
+    background.forEach(({ element }) => { element.inert = true; });
+    const focusable = () => Array.from(dialogRef.current?.querySelectorAll<HTMLElement>(
+      'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), [tabindex="0"]',
+    ) ?? []).filter((element) => element.getClientRects().length > 0);
+    dialogRef.current?.querySelector<HTMLButtonElement>(".walk-close")?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (document.querySelector(".dropdown-panel")) return;
+      if (event.key === "Escape" && !document.fullscreenElement) {
+        event.preventDefault();
+        event.stopPropagation();
+        closeRef.current();
+      }
+      if (event.key !== "Tab") return;
+      const controls = focusable();
+      const first = controls[0];
+      const last = controls[controls.length - 1];
+      const outside = !dialogRef.current?.contains(document.activeElement);
+      if (event.shiftKey && (document.activeElement === first || outside)) {
+        event.preventDefault();
+        last?.focus();
+      } else if (!event.shiftKey && (document.activeElement === last || outside)) {
+        event.preventDefault();
+        first?.focus();
+      }
+    };
+    document.addEventListener("keydown", onKey, true);
+    return () => {
+      document.removeEventListener("keydown", onKey, true);
+      background.forEach(({ element, inert }) => { element.inert = inert; });
+      if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
+    };
+  }, [dialogRef, host, pip]);
+
+  useEffect(() => {
+    if (!pip && !dialogRef.current?.contains(document.activeElement)) {
+      dialogRef.current?.querySelector<HTMLButtonElement>(".walk-close")?.focus();
+    }
+  }, [dialogRef, content, pip]);
+}
+
 type LoadingCopy = { title: string; estimate?: string; slowNote?: string };
 
 // Stacked spinner over the copy. The copy can run to two lines; a side-by-side spinner
 // then sat at the far left of the wrapped text and got squeezed out of round.
-function LoadingShell({ error, copy, onRetry, onClose }: { error: string | null; copy: LoadingCopy; onRetry: () => void; onClose: () => void }) {
+export function LoadingShell({ error, copy, onRetry, onClose }: { error: string | null; copy: LoadingCopy; onRetry: () => void; onClose: () => void }) {
   return (
     <div className="walk-shell walk-shell--loading">
       <Button variant="ghost" className="walk-close" onClick={onClose} aria-label="Close video" icon={<CloseIcon size={18} />} />
@@ -314,55 +364,10 @@ export function KojoLecture({
   const [problemError, setProblemError] = useState<string | null>(null);
   const { host, pip, popOut, popIn } = usePopOutHost(data?.title ?? "Lecture");
   const dialogRef = useRef<HTMLDivElement>(null);
-  const closeRef = useRef(onClose);
-  closeRef.current = onClose;
   const onLoadErrorRef = useRef(onLoadError);
   onLoadErrorRef.current = onLoadError;
 
-  useEffect(() => {
-    if (pip) return;
-    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const background = Array.from(document.body.children)
-      .filter((element): element is HTMLElement => element instanceof HTMLElement && element !== host)
-      .map((element) => ({ element, inert: element.inert }));
-    background.forEach(({ element }) => { element.inert = true; });
-    const focusable = () => Array.from(dialogRef.current?.querySelectorAll<HTMLElement>(
-      'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), [tabindex="0"]',
-    ) ?? []).filter((element) => element.getClientRects().length > 0);
-    dialogRef.current?.querySelector<HTMLButtonElement>(".walk-close")?.focus();
-    const onKey = (event: KeyboardEvent) => {
-      if (document.querySelector(".dropdown-panel")) return;
-      if (event.key === "Escape" && !document.fullscreenElement) {
-        event.preventDefault();
-        event.stopPropagation();
-        closeRef.current();
-      }
-      if (event.key !== "Tab") return;
-      const controls = focusable();
-      const first = controls[0];
-      const last = controls[controls.length - 1];
-      const outside = !dialogRef.current?.contains(document.activeElement);
-      if (event.shiftKey && (document.activeElement === first || outside)) {
-        event.preventDefault();
-        last?.focus();
-      } else if (!event.shiftKey && (document.activeElement === last || outside)) {
-        event.preventDefault();
-        first?.focus();
-      }
-    };
-    document.addEventListener("keydown", onKey, true);
-    return () => {
-      document.removeEventListener("keydown", onKey, true);
-      background.forEach(({ element, inert }) => { element.inert = inert; });
-      if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
-    };
-  }, [host, pip]);
-
-  useEffect(() => {
-    if (!pip && !dialogRef.current?.contains(document.activeElement)) {
-      dialogRef.current?.querySelector<HTMLButtonElement>(".walk-close")?.focus();
-    }
-  }, [data, pip]);
+  useDialogFocus(dialogRef, host, pip, onClose, data);
 
   useEffect(() => {
     let cancelled = false;
@@ -423,7 +428,7 @@ export function KojoLecture({
   );
 }
 
-function VideoPlayer({
+export function VideoPlayer({
   audioKey,
   kicker,
   title,

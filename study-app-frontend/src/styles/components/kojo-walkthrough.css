@@ -240,6 +240,10 @@ body:has(.walk-overlay) .dropdown-panel { z-index: 1300; min-width: 220px; }
 .walk-overlay--lecture .walk-chapters {
   min-width: 0;
 }
+/* The row scrolls: a squeezed chip would print its name over the next one. */
+.walk-chapters .walk-chip {
+  flex-shrink: 0;
+}
 .walk-overlay--lecture .walk-btn:focus-visible,
 .walk-overlay--lecture .walk-chip:focus-visible,
 .walk-overlay--lecture .walk-close:focus-visible {
