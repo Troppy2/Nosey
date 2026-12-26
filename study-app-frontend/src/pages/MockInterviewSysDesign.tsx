@@ -16,6 +16,7 @@ import {
   type ScratchPadData,
 } from "../components/ScratchPad";
 import { SdGradeResult } from "../components/SdGradeResult";
+import { SdSolutionVideo } from "../components/SdSolutionVideo";
 import { VoiceRoom } from "../components/VoiceRoom";
 import { VoiceStartCard } from "../components/VoiceStart";
 import { COMPANY_OPTIONS, type CompanyKey } from "../data/mockInterviewProblems";
@@ -366,11 +367,14 @@ function SysDesignRunner({ stored }: { stored: MockProgress | null }) {
           </>
         ) : null}
         {result ? (
-          <SdGradeResult
-            score={{ verdict: result.verdict, total: result.total, maxTotal: result.max_total, passed: result.passed }}
-            summary={result.feedback}
-            rows={result.rows}
-          />
+          <>
+            <SdGradeResult
+              score={{ verdict: result.verdict, total: result.total, maxTotal: result.max_total, passed: result.passed }}
+              summary={result.feedback}
+              rows={result.rows}
+            />
+            <SdSolutionVideo questionId={prompt?.id} />
+          </>
         ) : (
           SD_DESIGN_SECTIONS.map((section) => (
             <TextArea

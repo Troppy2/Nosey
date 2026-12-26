@@ -9,6 +9,7 @@ import { clearActiveMockSession, type MockProgress } from "../lib/mockInterview"
 import { MockProgressGate } from "../components/MockProgressGate";
 import { MarkdownContent } from "../components/MarkdownContent";
 import { SdGradeResult } from "../components/SdGradeResult";
+import { SdSolutionVideo } from "../components/SdSolutionVideo";
 import "../styles/components/mock-debrief.css";
 import { LOOP_STAGES, recommendationMeta, verdictMeta } from "../data/mockInterviewLoop";
 
@@ -156,6 +157,7 @@ function SummaryView({ stored }: { stored: MockProgress | null }) {
         <section className="debrief-section">
           <h2>System design</h2>
           <SdGradeResult rows={result.sysdesign_rows} />
+          <SdSolutionVideo questionId={stored?.sysdesign?.prompt?.id} />
         </section>
       )}
 

@@ -152,3 +152,7 @@
     grid-column: 1 / -1;
   }
 }
+
+.sd-solution-title {
+  margin: var(--space-2) 0;
+}

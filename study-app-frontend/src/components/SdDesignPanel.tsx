@@ -9,6 +9,7 @@ import { TextArea } from "./Field";
 import { InlineLoading } from "./Loaders";
 import { MarkdownContent } from "./MarkdownContent";
 import { SdGradeResult } from "./SdGradeResult";
+import { SdSolutionVideo } from "./SdSolutionVideo";
 import {
   ScratchPadTrigger,
   emptyScratchPad,
@@ -239,6 +240,7 @@ export function SdDesignPanel({ conceptId, design, done, onGraded }: Props) {
           <MarkdownContent content={design.reference} />
         </details>
       ) : null}
+      {attempts > 0 ? <SdSolutionVideo questionId={conceptId} /> : null}
     </div>
   );
 }

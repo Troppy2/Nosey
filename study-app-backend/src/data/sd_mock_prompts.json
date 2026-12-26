@@ -74,5 +74,9 @@
   {"id": "exchange-ledger", "title": "Wallet and ledger", "difficulty": 3, "companies": ["amazon", "google", "microsoft"],
    "prompt": "Design a wallet service that holds balances and moves money between users.",
    "scope": "10,000 transfers a second, balances must never go negative, every change auditable.",
-   "reference": "Append only double entry ledger, serializable or conditional balance update, idempotency keys, partitioning by account with cross partition transfer protocol, reconciliation."}
+   "reference": "Append only double entry ledger, serializable or conditional balance update, idempotency keys, partitioning by account with cross partition transfer protocol, reconciliation."},
+  {"id": "coding-judge", "title": "Online coding judge", "difficulty": 2, "companies": ["meta", "google", "amazon"],
+   "prompt": "Design a coding practice site like LeetCode where people browse problems, submit code and see whether it passes.",
+   "scope": "Contests with 100,000 people at once, results within 5 seconds, a live leaderboard during a contest.",
+   "reference": "Problems and submissions in a database, submissions run asynchronously through a queue. Isolated containers with CPU, memory and time limits and no network. Client polls for the verdict. Leaderboard in a sorted set. Workers scale on queue depth ahead of a contest."}
 ]
