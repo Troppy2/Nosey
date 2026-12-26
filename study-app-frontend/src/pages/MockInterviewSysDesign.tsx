@@ -122,6 +122,7 @@ function SysDesignRunner({ stored }: { stored: MockProgress | null }) {
       ...(previous ?? { sessionId: numericSessionId, company: rawCompany, selectedStages, updatedAt: Date.now() }),
       sessionId: numericSessionId,
       company: rawCompany,
+      customCompany: state?.session?.custom_company ?? previous?.customCompany,
       selectedStages,
       updatedAt: Date.now(),
       sysdesign: {
@@ -148,6 +149,7 @@ function SysDesignRunner({ stored }: { stored: MockProgress | null }) {
         setPrompt(chosen);
         setMessages([{ role: "interviewer", content: opening.reply }]);
         setStartedAt(Date.now());
+        setNow(Date.now());
       } catch (error) {
         if (!cancelled) setInitError(error instanceof Error ? error.message : "Failed to start interview.");
       } finally {
