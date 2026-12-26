@@ -1,6 +1,6 @@
 import { BoxSelect, Clipboard, ClipboardPaste, Eraser, Hand, Highlighter, ImageDown, LassoSelect, ZoomIn, ZoomOut } from "lucide-react";
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ChevronUpIcon, CopyIcon, FitIcon, MathIcon, PencilIcon, PlusIcon, ShapesIcon, TrashIcon, UndoIcon } from "../icons";
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { ChevronDownIcon, ChevronRightIcon, CopyIcon, FitIcon, MathIcon, PencilIcon, PlusIcon, ShapesIcon, TrashIcon, UndoIcon } from "../icons";
 import { scopeKey } from "../lib/api";
 import type { ShapeId } from "../lib/padShapes";
 import { PadShapeTray } from "./PadShapeTray";
@@ -72,6 +72,8 @@ export type PadRailActions = {
   toggleFinger: () => void;
 };
 
+/** How far a swipe carries the tools from in place to off the edge. */
+const SWIPE_PX = 80;
 const HIDDEN_KEY = "nosey_scratchpad_tools_hidden";
 
 function loadHidden() {
@@ -205,8 +207,18 @@ export function PadToolRail({ layout, tool, shapeId, labelText, selectMode, pref
   const [hidden, setHidden] = useState(loadHidden);
   const rootRef = useRef<HTMLDivElement>(null);
 
-  function toggleHidden() {
-    const next = !hidden;
+  const railRef = useRef<HTMLDivElement>(null);
+  const swipeRef = useRef<{ id: number; x: number; y: number; from: number; out: number; v: number; at: number; active: boolean } | null>(null);
+  const swipedRef = useRef(false);
+
+  // Put away, the tools stay mounted (they slide back) but nothing can reach them.
+  useEffect(() => {
+    railRef.current?.toggleAttribute("inert", hidden);
+  }, [hidden]);
+
+  function putAway(next: boolean) {
+    // --pad-out is 0 in place, 1 off the edge. A swipe may have left it in between.
+    rootRef.current?.style.setProperty("--pad-out", next ? "1" : "0");
     setHidden(next);
     try {
       localStorage.setItem(scopeKey(HIDDEN_KEY), next ? "1" : "0");
@@ -237,6 +249,55 @@ export function PadToolRail({ layout, tool, shapeId, labelText, selectMode, pref
     return () => stage.removeEventListener("pointerdown", fold);
   }, [open, layout]);
 
+  // Swipe the tools off the edge they sit on, or back in from the grip there.
+  const swipe = {
+    onPointerDown: (e: ReactPointerEvent<HTMLDivElement>) => {
+      swipedRef.current = false;
+      const from = hidden ? 1 : 0;
+      swipeRef.current = { id: e.pointerId, x: e.clientX, y: e.clientY, from, out: from, v: 0, at: e.timeStamp, active: false };
+    },
+    onPointerMove: (e: ReactPointerEvent<HTMLDivElement>) => {
+      const s = swipeRef.current;
+      const root = rootRef.current;
+      if (!s || !root || s.id !== e.pointerId) return;
+      const dx = e.clientX - s.x;
+      const dy = e.clientY - s.y;
+      const [along, across] = layout === "side" ? [dx, dy] : [dy, dx];
+      if (!s.active) {
+        const toward = s.from ? -along : along;
+        if (toward < 8 || Math.abs(across) > toward) return;
+        s.active = true;
+        swipedRef.current = true;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        root.classList.add("is-swiping");
+      }
+      const out = Math.min(1, Math.max(0, s.from + along / SWIPE_PX));
+      s.v = (out - s.out) / Math.max(1, e.timeStamp - s.at);
+      s.out = out;
+      s.at = e.timeStamp;
+      root.style.setProperty("--pad-out", String(out));
+    },
+    onPointerUp: (e: ReactPointerEvent<HTMLDivElement>) => endSwipe(e, false),
+    onPointerCancel: (e: ReactPointerEvent<HTMLDivElement>) => endSwipe(e, true),
+    // The press that began a swipe must not also press the tool under it.
+    onClickCapture: (e: { stopPropagation: () => void }) => {
+      if (!swipedRef.current) return;
+      swipedRef.current = false;
+      e.stopPropagation();
+    },
+  };
+
+  function endSwipe(e: ReactPointerEvent<HTMLDivElement>, cancelled: boolean) {
+    const s = swipeRef.current;
+    if (!s || s.id !== e.pointerId) return;
+    swipeRef.current = null;
+    rootRef.current?.classList.remove("is-swiping");
+    if (!s.active) return;
+    // A flick decides by its direction, a slow drag by where it was let go.
+    const flick = Math.abs(s.v) > 0.004 && e.timeStamp - s.at < 80;
+    putAway(cancelled ? s.from === 1 : flick ? s.v > 0 : s.out > 0.5);
+  }
+
   function pickTool(next: PadTool, mode?: PadSelectMode) {
     const same = tool === next && (next !== "select" || mode === undefined || mode === selectMode);
     if (same) {
@@ -249,23 +310,27 @@ export function PadToolRail({ layout, tool, shapeId, labelText, selectMode, pref
 
   const inkTool = tool === "pen" || tool === "highlight";
   const side = layout === "side";
-  const ToggleIcon = hidden ? (side ? ChevronLeftIcon : ChevronUpIcon) : side ? ChevronRightIcon : ChevronDownIcon;
+  const ToggleIcon = side ? ChevronRightIcon : ChevronDownIcon;
   const SelectIcon = selectMode === "box" ? BoxSelect : LassoSelect;
 
   return (
-    <div ref={rootRef} className={`pad-rail-root pad-rail-root--${layout}`}>
+    <div
+      ref={rootRef}
+      className={`pad-rail-root pad-rail-root--${layout}${hidden ? " is-hidden" : ""}`}
+      style={{ "--pad-out": hidden ? 1 : 0 } as CSSProperties}
+    >
       <button
         type="button"
         className="pad-rail-toggle"
         aria-expanded={!hidden}
         aria-label={hidden ? "Show tools" : "Hide tools"}
         title={hidden ? "Show tools" : "Hide tools"}
-        onClick={toggleHidden}
+        onClick={() => putAway(!hidden)}
       >
         <ToggleIcon size={20} />
       </button>
-      {open && !hidden ? (
-        <section className="pad-panel" aria-label="Tool options">
+      {open ? (
+        <section className="pad-panel" aria-label="Tool options" aria-hidden={hidden || undefined}>
           <div className="pad-panel-body">
             {inkTool ? (
               <>
@@ -368,8 +433,9 @@ export function PadToolRail({ layout, tool, shapeId, labelText, selectMode, pref
         </section>
       ) : null}
 
-      {hidden ? null : (
-      <div className="pad-rail" role="toolbar" aria-label="Scratch pad tools">
+      {/* Swipe only: a palm resting here must not bring the tools back. */}
+      <div className="pad-rail-grip" aria-hidden="true" {...swipe} />
+      <div ref={railRef} className="pad-rail" role="toolbar" aria-label="Scratch pad tools" aria-hidden={hidden || undefined} {...swipe}>
         <RailButton label="Pen" active={inkTool && tool === "pen"} onClick={() => pickTool("pen")}>
           <PencilIcon size={22} />
         </RailButton>
@@ -397,7 +463,6 @@ export function PadToolRail({ layout, tool, shapeId, labelText, selectMode, pref
           <TrashIcon size={22} />
         </RailButton>
       </div>
-      )}
 
       <div className="pad-view" role="group" aria-label="View">
         <div className="pad-zoom" role="group" aria-label="Zoom">

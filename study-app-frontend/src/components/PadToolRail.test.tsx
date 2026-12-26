@@ -53,6 +53,23 @@ function renderRail(overrides: Partial<React.ComponentProps<typeof PadToolRail>>
 }
 
 describe("PadToolRail", () => {
+  it("swipes the tools off the edge without pressing the one under the finger", () => {
+    const a = renderRail();
+    const clear = screen.getByRole("button", { name: "Clear the page" });
+    const rail = screen.getByRole("toolbar");
+    rail.setPointerCapture = vi.fn();
+    // jsdom has no PointerEvent, so these are mouse events with a pointer id.
+    const send = (type: string, clientX: number) =>
+      fireEvent(clear, Object.assign(new MouseEvent(type, { bubbles: true, clientX, clientY: 100 }), { pointerId: 1 }));
+    send("pointerdown", 100);
+    send("pointermove", 180);
+    send("pointerup", 180);
+    fireEvent.click(clear);
+    expect(a.clear).not.toHaveBeenCalled();
+    expect(screen.queryByRole("toolbar")).toBeNull();
+    expect(screen.getByRole("button", { name: "Show tools" })).toBeTruthy();
+  });
+
   it("hides the tools, Clear included, and brings them back", () => {
     renderRail();
     fireEvent.click(screen.getByRole("button", { name: "Hide tools" }));

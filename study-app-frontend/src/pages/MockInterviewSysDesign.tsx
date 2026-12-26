@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 
 import { Button } from "../components/Button";
@@ -38,6 +38,7 @@ import {
   type MockCompany,
   type MockProgress,
 } from "../lib/mockInterview";
+import { EASE_SETTLE, prefersReducedMotion } from "../lib/motion";
 import { toast } from "../lib/toast";
 import type {
   InterviewChatMessage,
@@ -217,6 +218,53 @@ function SysDesignRunner({ stored }: { stored: MockProgress | null }) {
     return () => window.clearTimeout(timer);
   }, [confirmEnd]);
 
+  // Full screen grows out of the board's own spot and shrinks back into it. Only
+  // the clip moves, so the canvas is laid out once, not on every frame.
+  const boardRef = useRef<HTMLElement>(null);
+  const boardSpot = useRef<string | null>(null);
+  const closingBoard = useRef(false);
+
+  function animateBoard(from: string, to: string) {
+    const board = boardRef.current;
+    if (!board?.animate || prefersReducedMotion()) return undefined;
+    return board.animate({ clipPath: [from, to] }, { duration: 420, easing: EASE_SETTLE, fill: "both" });
+  }
+
+  function openBoard() {
+    const spot = boardRef.current?.getBoundingClientRect();
+    if (spot) {
+      const right = document.documentElement.clientWidth - spot.right;
+      const bottom = window.innerHeight - spot.bottom;
+      boardSpot.current = `inset(${Math.max(0, spot.top)}px ${Math.max(0, right)}px ${Math.max(0, bottom)}px ${Math.max(0, spot.left)}px round 12px)`;
+    }
+    setBoardFull(true);
+  }
+
+  function closeBoard() {
+    if (closingBoard.current) return;
+    const shrink = boardSpot.current ? animateBoard("inset(0px round 0px)", boardSpot.current) : undefined;
+    if (!shrink) {
+      setBoardFull(false);
+      return;
+    }
+    closingBoard.current = true;
+    shrink.onfinish = () => {
+      closingBoard.current = false;
+      setBoardFull(false);
+      // Let go of the clip only once the board is back in its place.
+      requestAnimationFrame(() => shrink.cancel());
+    };
+  }
+
+  useLayoutEffect(() => {
+    if (!boardFull || !boardSpot.current) return;
+    const grow = animateBoard(boardSpot.current, "inset(0px round 0px)");
+    if (grow) grow.onfinish = () => grow.cancel();
+  }, [boardFull]);
+
+  const closeBoardRef = useRef(closeBoard);
+  closeBoardRef.current = closeBoard;
+
   // The pad takes Escape first when something is selected on it.
   useEffect(() => {
     if (!boardFull) return;
@@ -225,7 +273,7 @@ function SysDesignRunner({ stored }: { stored: MockProgress | null }) {
       return;
     }
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !event.defaultPrevented) setBoardFull(false);
+      if (event.key === "Escape" && !event.defaultPrevented) closeBoardRef.current();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -441,7 +489,7 @@ function SysDesignRunner({ stored }: { stored: MockProgress | null }) {
         onChange={setNotesPct}
         onReset={() => setNotesPct(null)}
       />
-      <section className={`sysd-board${boardFull ? " sysd-board--full" : ""}`} aria-label="Whiteboard">
+      <section ref={boardRef} className={`sysd-board${boardFull ? " sysd-board--full" : ""}`} aria-label="Whiteboard">
         <div className="sysd-board-head">
           <span className="sysd-board-title">Whiteboard</span>
           {boardFull ? (
@@ -463,7 +511,7 @@ function SysDesignRunner({ stored }: { stored: MockProgress | null }) {
             className="sysd-full-btn"
             aria-label={boardFull ? "Exit full screen" : "Full screen"}
             title={boardFull ? "Exit full screen (Esc)" : "Full screen"}
-            onClick={() => setBoardFull((full) => !full)}
+            onClick={boardFull ? closeBoard : openBoard}
             disabled={submitted}
           >
             {boardFull ? <RestoreIcon size={20} /> : <MaximizeIcon size={20} />}

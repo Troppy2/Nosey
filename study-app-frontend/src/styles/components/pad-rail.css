@@ -21,6 +21,8 @@
   inset: 0;
   z-index: 6;
   pointer-events: none;
+  /* The tools slide off the edge, so they must not spill out of the pad. */
+  overflow: clip;
 }
 .pad-rail-root > * {
   pointer-events: auto;
@@ -136,9 +138,135 @@
   display: none;
 }
 
+/* Putting the tools away. --pad-out runs 0 (in place) to 1 (off the edge): a
+   swipe sets it under the finger, and letting go or tapping the arrow eases it
+   the rest of the way. The tools trail each other a little on the way. */
+.pad-rail {
+  transition: transform 480ms cubic-bezier(0.3, 0, 0, 1), visibility 480ms;
+}
+.pad-rail-root--side .pad-rail {
+  transform: translateX(calc(var(--pad-out) * (100% + var(--pad-gap) * 2)));
+  touch-action: pan-y;
+}
+.pad-rail-root--bottom .pad-rail {
+  transform: translateY(calc(var(--pad-out) * (100% + var(--space-2) * 2)));
+  touch-action: pan-x;
+}
+.pad-rail-root.is-hidden:not(.is-swiping) :is(.pad-rail, .pad-panel) {
+  visibility: hidden;
+}
+.pad-rail > .pad-rail-btn {
+  --pad-trail: calc(var(--pad-out) * var(--pad-i, 0) * 7px);
+  transition: transform 600ms cubic-bezier(0.3, 0, 0, 1);
+}
+.pad-rail-root--side .pad-rail > .pad-rail-btn {
+  transform: translateX(var(--pad-trail));
+}
+.pad-rail-root--bottom .pad-rail > .pad-rail-btn {
+  transform: translateY(var(--pad-trail));
+}
+.pad-rail > :nth-child(2) { --pad-i: 1; }
+.pad-rail > :nth-child(3) { --pad-i: 2; }
+.pad-rail > :nth-child(4) { --pad-i: 3; }
+.pad-rail > :nth-child(5) { --pad-i: 4; }
+.pad-rail > :nth-child(7) { --pad-i: 5; }
+.pad-rail > :nth-child(8) { --pad-i: 6; }
+.pad-rail > :nth-child(10) { --pad-i: 7; }
+
+/* The arrow turns with the tools. */
+.pad-rail-toggle svg {
+  transform: rotate(calc(var(--pad-out) * 180deg));
+  transition: transform 480ms cubic-bezier(0.3, 0, 0, 1);
+}
+
+/* The sliver left on the edge: swipe it in to bring the tools back. */
+.pad-rail-grip {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  opacity: var(--pad-out);
+  touch-action: none;
+  cursor: grab;
+  transition: opacity 260ms ease;
+}
+.pad-rail-root > .pad-rail-grip {
+  pointer-events: none;
+}
+.pad-rail-root.is-hidden > .pad-rail-grip {
+  pointer-events: auto;
+}
+.pad-rail-root--side .pad-rail-grip {
+  top: 50%;
+  right: 0;
+  width: 28px;
+  height: 96px;
+  margin-top: -48px;
+}
+.pad-rail-root--bottom .pad-rail-grip {
+  left: 50%;
+  bottom: 0;
+  width: 96px;
+  height: 28px;
+  margin-left: -48px;
+}
+.pad-rail-grip::before {
+  content: "";
+  border-radius: var(--radius-pill);
+  background: var(--green-dark);
+}
+.pad-rail-root--side .pad-rail-grip::before {
+  width: 5px;
+  height: 48px;
+}
+.pad-rail-root--bottom .pad-rail-grip::before {
+  width: 48px;
+  height: 5px;
+}
+
+/* Under the finger there is no easing: it goes where the finger goes. */
+.pad-rail-root.is-swiping :is(.pad-rail, .pad-panel, .pad-rail-btn, .pad-rail-grip, .pad-rail-toggle svg) {
+  transition: none;
+}
+
+/* The options panel leaves with the tools, fading as it goes. */
+.pad-panel {
+  opacity: calc(1 - var(--pad-out) * 1.6);
+  translate: var(--pad-panel-out);
+  transition: opacity 340ms ease, translate 480ms cubic-bezier(0.3, 0, 0, 1), visibility 480ms;
+  animation: pad-panel-in 280ms cubic-bezier(0.3, 0, 0, 1);
+}
+.pad-rail-root--side .pad-panel {
+  --pad-panel-from: 24px 0;
+  --pad-panel-out: calc(var(--pad-out) * 72px) 0;
+}
+.pad-rail-root--bottom .pad-panel {
+  --pad-panel-from: 0 24px;
+  --pad-panel-out: 0 calc(var(--pad-out) * 72px);
+}
+/* `translate`, not `transform`: the bottom panel is centred with transform. */
+@keyframes pad-panel-in {
+  from {
+    opacity: 0;
+    translate: var(--pad-panel-from);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pad-rail,
+  .pad-rail > .pad-rail-btn,
+  .pad-rail-toggle svg,
+  .pad-rail-grip {
+    transition: none;
+  }
+  .pad-panel {
+    transition: none;
+    animation: none;
+  }
+}
+
 /* Options panel */
 .pad-panel {
   position: absolute;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   border: 1px solid var(--border);

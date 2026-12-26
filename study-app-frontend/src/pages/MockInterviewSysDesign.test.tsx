@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -117,6 +117,12 @@ describe("system design round", () => {
   });
 
   it("opens the whiteboard in full screen and Escape closes it", async () => {
+    const running: { onfinish?: () => void }[] = [];
+    const animate = vi.spyOn(Element.prototype, "animate").mockImplementation(() => {
+      const animation: { onfinish?: () => void; cancel: () => void } = { cancel: () => {} };
+      running.push(animation);
+      return animation as unknown as Animation;
+    });
     await startRound();
     const board = screen.getByRole("region", { name: "Whiteboard" });
     const pad = screen.getByRole("button", { name: "Draw a box" });
@@ -124,6 +130,10 @@ describe("system design round", () => {
     expect(board.className).toContain("sysd-board--full");
     expect(screen.getByRole("button", { name: "Draw a box" })).toBe(pad);
     fireEvent.keyDown(window, { key: "Escape" });
+    // Still covering the room while it shrinks back.
+    expect(board.className).toContain("sysd-board--full");
+    act(() => running[running.length - 1].onfinish?.());
+    animate.mockRestore();
     expect(board.className).not.toContain("sysd-board--full");
   });
 
