@@ -18,7 +18,7 @@ it("only covers questions that exist", () => {
 describe.each(SD_VIDEO_IDS)("the %s video", (id) => {
   it("is short enough for Kojo's recorded voice, and every chapter plays", async () => {
     const timeline = buildSdTimeline(await loadSdVideo(id));
-    expect(requiresBrowserVoice(timeline)).toBe(false);
+    expect(requiresBrowserVoice(timeline), `${Math.round(timeline.total)} s`).toBe(false);
     timeline.chapters.forEach((_, c) => expect(timeline.segments.some((s) => s.chapter === c)).toBe(true));
   });
 
@@ -46,6 +46,16 @@ describe.each(SD_VIDEO_IDS)("the %s video", (id) => {
         .filter((b) => a.from < b.until && b.from < a.until && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom)
         .map((b) => `${a.text} / ${b.text}`));
       expect(clashes).toEqual([]);
+      // No arrow runs through a box it does not belong to.
+      const boxes = scene.steps.flatMap((step) => step.add ?? []).flatMap((p) => (p.kind === "box" && p.text ? [p] : []));
+      for (const p of scene.steps.flatMap((step) => step.add ?? [])) {
+        if (p.kind !== "arrow") continue;
+        for (let f = 0.05; f < 1; f += 0.05) {
+          const [x, y] = [0, 1].map((k) => p.from[k] + (p.to[k] - p.from[k]) * f);
+          const hit = boxes.find((b) => x > b.x + 0.2 && x < b.x + b.w - 0.2 && y > b.y + 0.2 && y < b.y + b.h - 0.2);
+          expect(hit ? `${p.id} crosses ${hit.id}` : "").toBe("");
+        }
+      }
       const ids = new Set<string>();
       for (const step of scene.steps) {
         (step.erase ?? []).forEach((e) => expect(ids.delete(e)).toBe(true));

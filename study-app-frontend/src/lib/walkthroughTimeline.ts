@@ -162,7 +162,7 @@ export function buildLectureTimeline(lecture: KojoLecture, problemTitle: string,
 /** A System Design answer: each chapter works a step, then gives the words to say. */
 export function buildSdTimeline(video: SdVideo, spoken?: Map<string, number>): Timeline {
   const d = new Drafter(spoken);
-  const kicker = "Kojo explains";
+  const kicker = video.style === "interview" ? "Kojo answers as the candidate" : "Kojo explains";
   d.add(0, video.intro, { type: "title", kicker, title: video.title, points: [], from: 0, to: 0 }, 0.6);
   video.chapters.forEach((chapter, c) => {
     for (const scene of chapter.scenes) {

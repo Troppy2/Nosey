@@ -33,7 +33,7 @@ describe("SdSolutionVideo", () => {
   });
 
   it("renders nothing for a question without a video", () => {
-    const { container } = render(<SdSolutionVideo questionId="paste-bin" />);
+    const { container } = render(<SdSolutionVideo questionId="no-such-question" />);
     expect(container.innerHTML).toBe("");
   });
 

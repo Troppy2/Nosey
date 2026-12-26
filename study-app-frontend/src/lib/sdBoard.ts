@@ -7,7 +7,7 @@ import type { WalkFrame, WalkInk } from "./types";
 type Point = [number, number];
 type Base = { id: string; color?: WalkInk };
 export type BoardPart =
-  /** Leave `text` empty to draw a box around something. */
+  /** `text` may have two lines. Leave it empty to draw a box around something. */
   | (Base & { kind: "box"; x: number; y: number; w: number; h: number; text: string })
   /** A named table: one row per field, `mark` rows written in green. */
   | (Base & { kind: "table"; x: number; y: number; w: number; text: string; rows: string[]; mark?: string[] })
@@ -17,7 +17,7 @@ export type BoardPart =
 export type BoardStep = { say: string; add?: BoardPart[]; erase?: string[] };
 
 export const TEXT = 2.3;
-const HEAD = 2.6;
+const HEAD = 2.4;
 const ROW = 5.2;
 
 type Stroke = WalkFrame["strokes"][number];
@@ -29,11 +29,16 @@ function draw(part: BoardPart): { strokes: Stroke[]; labels: Label[] } {
   const color = part.color ?? "ink";
   const line = (points: number[]): Stroke => ({ points, color });
   switch (part.kind) {
-    case "box":
+    case "box": {
+      const lines = part.text ? part.text.split("\n") : [];
+      const middle = part.y + part.h / 2 + HEAD / 2;
       return {
         strokes: [line(rect(part.x, part.y, part.w, part.h))],
-        labels: part.text ? [{ x: part.x + part.w / 2, y: part.y + part.h / 2 + HEAD / 2, text: part.text, color, size: HEAD, w: part.w - 2, align: "middle" }] : [],
+        labels: lines.map((text, i): Label => ({
+          x: part.x + part.w / 2, y: middle + (i - (lines.length - 1) / 2) * (HEAD + 1.6), text, color, size: HEAD, w: part.w - 1.4, align: "middle",
+        })),
       };
+    }
     case "table": {
       const top = part.y + ROW + 1;
       return {
@@ -50,8 +55,12 @@ function draw(part: BoardPart): { strokes: Stroke[]; labels: Label[] } {
       const [[x0, y0], [x1, y1]] = [part.from, part.to];
       const angle = Math.atan2(y1 - y0, x1 - x0);
       const tip = (turn: number): Point => [x1 + 1.5 * Math.cos(angle + turn), y1 + 1.5 * Math.sin(angle + turn)];
+      // Beside a sloping line, above (or under) a flat one.
+      const sloping = Math.abs(y1 - y0) > Math.abs(x1 - x0) / 8;
       const labels: Label[] = part.text
-        ? [{ x: (x0 + x1) / 2, y: (y0 + y1) / 2 + (part.under ? TEXT + 1.6 : -1.2), text: part.text, color, size: TEXT, w: Math.abs(x1 - x0) - 1, align: "middle" }]
+        ? [sloping
+            ? { x: (x0 + x1) / 2 + 1.6, y: (y0 + y1) / 2 + ((x1 - x0) * (y1 - y0) < 0 ? 2.8 : x1 === x0 ? 1 : -0.8), text: part.text, color, size: TEXT, w: 20, align: "start" }
+            : { x: (x0 + x1) / 2, y: (y0 + y1) / 2 + (part.under ? TEXT + 1.6 : -1.2), text: part.text, color, size: TEXT, w: Math.abs(x1 - x0) - 1, align: "middle" }]
         : [];
       return { strokes: [line([x0, y0, x1, y1]), line([...tip(2.6), x1, y1, ...tip(-2.6)])], labels };
     }

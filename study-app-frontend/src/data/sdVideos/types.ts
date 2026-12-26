@@ -19,4 +19,10 @@ export type SdVideoChapter = {
  * A System Design answer Kojo explains, written ahead from the reference design.
  * The last chapter draws the finished design and sums up how it all works together.
  */
-export type SdVideo = { title: string; intro: string; chapters: SdVideoChapter[] };
+export type SdVideo = {
+  title: string;
+  intro: string;
+  /** "interview": Kojo answers as the candidate, in the order and words of a real round. */
+  style?: "interview";
+  chapters: SdVideoChapter[];
+};
