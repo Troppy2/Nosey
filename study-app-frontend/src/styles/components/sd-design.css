@@ -78,6 +78,10 @@
   border-bottom: 1px solid var(--border);
 }
 
+.sd-design-row--note {
+  grid-template-columns: 11rem 1fr;
+}
+
 .sd-design-row-label {
   font-weight: 600;
   color: var(--ink);
@@ -146,6 +150,11 @@
 @media (max-width: 640px) {
   .sd-design-row {
     grid-template-columns: 1fr auto;
+  }
+
+  .sd-design-row--note {
+    grid-template-columns: 1fr;
+    gap: var(--space-1);
   }
 
   .sd-design-row-note {

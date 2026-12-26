@@ -11,10 +11,12 @@ type Props = {
   score?: { verdict: SdVerdict; total: number; maxTotal: number; passed: boolean; passTotal?: number };
   summary?: string;
   rows: SdDesignRow[];
+  /** Notes only, for a low-stakes round that has no verdicts. */
+  notesOnly?: boolean;
 };
 
 /** A design graded on the shared rubric, with the modules to revisit for weak rows. */
-export function SdGradeResult({ score, summary, rows }: Props) {
+export function SdGradeResult({ score, summary, rows, notesOnly }: Props) {
   const weakRows = rows.filter((row) => row.verdict === "borderline" || row.verdict === "needs_work");
   return (
     <section className="sd-design-result" aria-label="Kojo's grade" aria-live="polite">
@@ -36,7 +38,7 @@ export function SdGradeResult({ score, summary, rows }: Props) {
       {summary ? <div className="sd-design-summary">
           <MarkdownContent content={summary} />
         </div> : null}
-      <SdRubricRows rows={rows} />
+      <SdRubricRows rows={rows} notesOnly={notesOnly} />
       {weakRows.length ? (
         <div className="sd-design-revisit">
           <h3>Revisit</h3>
@@ -64,15 +66,17 @@ export function SdGradeResult({ score, summary, rows }: Props) {
   );
 }
 
-function SdRubricRows({ rows }: { rows: SdDesignRow[] }) {
+function SdRubricRows({ rows, notesOnly }: Pick<Props, "rows" | "notesOnly">) {
   return (
     <ul className="sd-design-rows">
       {rows.map((row) => (
-        <li key={row.id} className="sd-design-row">
+        <li key={row.id} className={`sd-design-row${notesOnly ? " sd-design-row--note" : ""}`}>
           <span className="sd-design-row-label">{row.label}</span>
-          <span className={`mock-verdict-badge verdict-${row.verdict.replace("_", "-")}`}>
-            {SD_VERDICT_LABELS[row.verdict] ?? row.verdict}
-          </span>
+          {notesOnly ? null : (
+            <span className={`mock-verdict-badge verdict-${row.verdict.replace("_", "-")}`}>
+              {SD_VERDICT_LABELS[row.verdict] ?? row.verdict}
+            </span>
+          )}
           <div className="sd-design-row-note">
             <MarkdownContent content={row.note} />
           </div>

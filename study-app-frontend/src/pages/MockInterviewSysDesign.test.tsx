@@ -99,6 +99,23 @@ afterEach(() => {
 });
 
 describe("system design round", () => {
+  it("runs a unit mock for 25 minutes and gives notes without a verdict", async () => {
+    mockedPrompt.mockResolvedValue({ id: "rate-limiter", title: "Rate limiter", prompt: "Design one.", scope: "", unit: "foundations" });
+    mockedSubmit.mockResolvedValue({
+      feedback: "Good start.", verdict: "needs_work", total: 4, max_total: 24, passed: false,
+      rows: SD_RUBRIC.map((row) => ({ id: row.id, label: row.label, verdict: "needs_work" as const, note: "Say more." })),
+    });
+    await startRound();
+    expect(screen.getByText(/^2[45]:\d\d left$/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "End round" }));
+    fireEvent.click(screen.getByRole("button", { name: "End and get feedback?" }));
+    expect(await screen.findByText("Good start.")).toBeTruthy();
+    expect(screen.queryByText("Needs work")).toBeNull();
+    expect(screen.queryByText(/Not passed/)).toBeNull();
+    expect(screen.getByText("Watch a solution")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Back to System Design" })).toBeTruthy();
+  });
+
   it("shows the problem and Kojo's opening question", async () => {
     await startRound();
     expect(screen.getByRole("heading", { name: "Chat application" })).toBeTruthy();

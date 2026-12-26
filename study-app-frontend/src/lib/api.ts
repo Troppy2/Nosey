@@ -83,6 +83,7 @@ import type {
   SysDesignPrompt,
   SysDesignResult,
   SysDesignTurnEvent,
+  UnitMocks,
   ProviderStatus,
   QuestionCreate,
   QuestionEditable,
@@ -2941,6 +2942,15 @@ export async function submitAiCoding(
     method: "POST",
     body: JSON.stringify(body),
   });
+}
+
+export async function listUnitMocks(): Promise<UnitMocks> {
+  return (await request<{ units: UnitMocks }>("/system-design/unit-mocks")).units;
+}
+
+/** Opens the unit's mock: the unfinished run when there is one, else a new one. */
+export async function startUnitMock(unitId: string): Promise<MockInterviewSession> {
+  return request<MockInterviewSession>(`/system-design/unit-mocks/${unitId}`, { method: "POST" });
 }
 
 export async function fetchSysDesignPrompt(sessionId: number): Promise<SysDesignPrompt> {

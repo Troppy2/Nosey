@@ -35,6 +35,25 @@ PHASE_LABELS = {
 }
 _MAX_DOC_CHARS = 16000
 
+# The low-stakes mock at the end of a study unit: shorter, no pass or fail. Keyed
+# by the frontend's unit id. `questions` are bank ids in order of preference; the
+# first one the user has not had is used. A unit is added when its modules are.
+UNIT_MINUTES = 25
+UNIT_FOLLOWUP_CAP = 1
+UNIT_TURN_CAP = 16
+UNIT_MOCKS: dict[str, dict] = {
+    "interview": {
+        "title": "How the interview works",
+        "questions": ("coding-judge", "video-streaming"),
+        "focus": "the order of the interview framework, and estimates that change a design decision",
+    },
+    "foundations": {
+        "title": "Foundations",
+        "questions": ("rate-limiter", "nearby"),
+        "focus": "reliability and scale targets, the path a request takes, how services talk, and caching",
+    },
+}
+
 
 @lru_cache(maxsize=1)
 def _bank() -> tuple[dict, ...]:
@@ -58,6 +77,18 @@ def pick_prompt(company: str, level: str, used: set[str], rng: random.Random) ->
     fresh = [p for p in fits if p["id"] not in used] or [p for p in bank if p["id"] not in used] or fits
     weights = [_COMPANY_WEIGHT if company in p["companies"] else 1 for p in fresh]
     return _public(rng.choices(fresh, weights=weights, k=1)[0])
+
+
+def pick_unit_prompt(unit_id: str, used: set[str]) -> dict:
+    """The unit's question, marked with its unit so the round knows it is low stakes."""
+    unit = UNIT_MOCKS[unit_id]
+    chosen = next((q for q in unit["questions"] if q not in used), unit["questions"][0])
+    entry = next(p for p in _bank() if p["id"] == chosen)
+    return {**_public(entry), "unit": unit_id}
+
+
+def unit_of(prompt: dict) -> Optional[dict]:
+    return UNIT_MOCKS.get(prompt.get("unit") or "")
 
 
 def custom_prompt(index: int, text: str) -> dict:
@@ -138,9 +169,18 @@ def turn_prompt(
     if event == "checkpoint" and message and has_image:
         this_turn += "\nTheir whiteboard is attached: check it against what they said."
     clock = f"About {minutes_left} minutes remain.\n" if minutes_left is not None else ""
-    return (
-        f"You are Kojo, an engineer at {company_label} running a 45-minute system design interview with "
+    unit = unit_of(prompt)
+    role = (
+        f"You are Kojo, running a relaxed {UNIT_MINUTES}-minute system design practice with {candidate}, who just "
+        f"finished studying a unit on {unit['title']}. It is not graded pass or fail. Be warm, keep the pace up, "
+        "and still ask what an interviewer would ask.\n"
+        f"The unit taught {unit['focus']}: aim your follow-ups there.\n"
+        if unit
+        else f"You are Kojo, an engineer at {company_label} running a 45-minute system design interview with "
         f"{candidate} for a {level_label} role.\n"
+    )
+    return (
+        f"{role}"
         f"Calibrate to the level: {rigor}\n"
         f"Problem: {prompt['title']}. {prompt['prompt']} {prompt.get('scope', '')}\n"
         f"Reference design (private, one good answer among many; never recite it): "
@@ -173,9 +213,17 @@ def grading_prompt(
     hire_scale: str,
 ) -> str:
     image_line = "The attached image is their whiteboard. Count it as part of the design.\n" if has_image else ""
-    return (
-        f"You are writing the interviewer feedback for a system design interview at {company_label} "
+    unit = unit_of(prompt)
+    role = (
+        f"You are Kojo, writing feedback on a short, low-stakes system design practice after a study unit on "
+        f"{unit['title']} ({unit['focus']}). Write to the student as you. Never say they passed or failed. "
+        f"They had {UNIT_MINUTES} minutes, so judge the main ideas over completeness.\n"
+        if unit
+        else f"You are writing the interviewer feedback for a system design interview at {company_label} "
         f"for a {level_label} candidate.\n"
+    )
+    return (
+        f"{role}"
         f"Level bar: {rigor}\n"
         f"Problem: {prompt['title']}. {prompt['prompt']} {prompt.get('scope', '')}\n"
         f"Reference design (one good answer among many): {reference_for(prompt['id']) or '(none)'}\n"

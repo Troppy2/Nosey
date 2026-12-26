@@ -3,7 +3,7 @@ import { ArrowRightIcon, CheckIcon, ChevronRightIcon, NotebookIcon, SystemDesign
 import { Skeleton } from "../components/Skeletons";
 import { SdPageHeader } from "../components/SdPageHeader";
 import { useEffect, useState, type ComponentType } from "react";
-import { Link, Navigate } from "react-router-dom";
+import { Link, Navigate, useNavigate } from "react-router-dom";
 
 import "../styles/components/sd-custom-topics.css";
 import "../styles/components/sd-units.css";
@@ -16,9 +16,10 @@ import {
   type ModuleKind,
   type SdUnit,
 } from "../data/systemDesign";
-import { getSystemDesignProgress, listSystemDesignCustomTopics } from "../lib/api";
+import { getSystemDesignProgress, listSystemDesignCustomTopics, listUnitMocks, startUnitMock } from "../lib/api";
+import { toast } from "../lib/toast";
 import { useSettings } from "../lib/useSettings";
-import type { SystemDesignProgressEntry, SystemDesignSubModule } from "../lib/types";
+import type { SystemDesignProgressEntry, SystemDesignSubModule, UnitMocks } from "../lib/types";
 
 export const SD_SUB_MODULES: Array<{
   key: SystemDesignSubModule;
@@ -137,6 +138,7 @@ export default function SystemDesign() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [customTopics, setCustomTopics] = useState<Concept[]>([]);
+  const [unitMocks, setUnitMocks] = useState<UnitMocks>({});
 
   useEffect(() => {
     if (!betaMode) return;
@@ -145,6 +147,11 @@ export default function SystemDesign() {
     listSystemDesignCustomTopics()
       .then((topics) => {
         if (!cancelled) setCustomTopics(topics ?? []);
+      })
+      .catch(() => undefined);
+    listUnitMocks()
+      .then((units) => {
+        if (!cancelled) setUnitMocks(units ?? {});
       })
       .catch(() => undefined);
     return () => {
@@ -220,6 +227,7 @@ export default function SystemDesign() {
             previous={index > 0 ? SD_UNITS[index - 1] : null}
             modules={modulesInUnit(SD_CONCEPTS, unit.id)}
             progress={progress}
+            mock={unitMocks[unit.id]}
           />
         ))}
       </div>
@@ -246,11 +254,14 @@ function UnitSection({
   previous,
   modules,
   progress,
+  mock,
 }: {
   unit: SdUnit;
   previous: SdUnit | null;
   modules: Concept[];
   progress: Record<string, SystemDesignProgressEntry>;
+  /** Unset while loading, or when the unit has no mock. */
+  mock?: UnitMocks[string];
 }) {
   const headingId = `sd-unit-${unit.id}`;
   const complete = modules.filter((concept) =>
@@ -277,6 +288,7 @@ function UnitSection({
           {modules.map((concept) => (
             <ConceptRow key={concept.id} concept={concept} entry={progress[concept.id] ?? SD_EMPTY_PROGRESS} />
           ))}
+          {mock ? <UnitMockRow unitId={unit.id} mock={mock} /> : null}
         </ol>
       ) : (
         <p className="sd-unit-pending" data-testid={`sd-unit-pending-${unit.id}`}>
@@ -288,6 +300,59 @@ function UnitSection({
         </p>
       )}
     </section>
+  );
+}
+
+/** The unit's last row: an optional talk with Kojo on a question the unit did not cover. */
+function UnitMockRow({ unitId, mock }: { unitId: string; mock: UnitMocks[string] }) {
+  const navigate = useNavigate();
+  const [opening, setOpening] = useState(false);
+
+  async function open() {
+    setOpening(true);
+    try {
+      const session = await startUnitMock(unitId);
+      navigate(`/mock-interview/${session.id}/sysdesign`, { state: { session, selectedStages: ["sysdesign"] } });
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Could not open the mock. Try again.");
+      setOpening(false);
+    }
+  }
+
+  return (
+    <li className="sd-track-item">
+      <button
+        type="button"
+        className="sd-row sd-row--mock"
+        data-testid={`sd-unit-mock-${unitId}`}
+        onClick={() => void open()}
+        disabled={opening}
+        aria-busy={opening}
+      >
+        <span className="sd-row-main">
+          <span className="sd-row-title">
+            Unit mock
+            <span className="sd-row-kind">Optional</span>
+          </span>
+          <span className="sd-row-blurb">Talk through a new design with Kojo for 25 minutes. No pass or fail.</span>
+        </span>
+        <span className="sd-row-progress">
+          <span className={`sd-row-count${mock.done && !mock.in_progress ? " is-complete" : ""}`}>
+            {mock.in_progress ? (
+              "In progress"
+            ) : mock.done ? (
+              <>
+                <CheckIcon size={14} />
+                Done
+              </>
+            ) : (
+              "Not started"
+            )}
+          </span>
+        </span>
+        <ChevronRightIcon className="sd-row-chevron" size={18} />
+      </button>
+    </li>
   );
 }
 

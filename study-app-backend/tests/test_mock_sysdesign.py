@@ -11,11 +11,13 @@ from unittest.mock import AsyncMock
 import pytest
 import pytest_asyncio
 from httpx import AsyncClient
+from sqlalchemy import select
 
 from src.database import get_session
 from src.dependencies import get_beta_user, get_current_user
 from src.limiter import limiter
 from src.main import app
+from src.models.lc_sync import LCActivityDate
 from src.models.mock_interview import MockInterviewSession
 from src.models.user import User
 from src.services import sd_mock_service
@@ -355,3 +357,79 @@ async def test_sections_and_history_are_bounded_before_use(client, monkeypatch) 
     assert list(saved["sections"]) == ["requirements"]
     assert len(saved["sections"]["requirements"]) == 6000
     assert "h" * 12001 not in prompt
+
+
+# ── Unit mocks ────────────────────────────────────────────────────────────────
+
+async def _start_unit(client, unit: str = "foundations") -> dict:
+    res = await client.http.post(f"/system-design/unit-mocks/{unit}")
+    assert res.status_code == 200, res.text
+    return res.json()
+
+
+def test_every_unit_mock_question_is_in_the_bank() -> None:
+    ids = {p["id"] for p in sd_mock_service.load_bank()}
+    for unit in sd_mock_service.UNIT_MOCKS.values():
+        assert unit["questions"] and set(unit["questions"]) <= ids
+
+
+@pytest.mark.asyncio
+async def test_a_unit_mock_opens_one_run_and_resumes_it(client) -> None:
+    first = await _start_unit(client)
+    assert json.loads(first["stages_config"]) == ["sysdesign"]
+    prompt = json.loads(first["sysdesign_prompt"])
+    assert prompt["id"] == "rate-limiter" and prompt["unit"] == "foundations" and "reference" not in prompt
+    assert (await _start_unit(client))["id"] == first["id"]
+    units = (await client.http.get("/system-design/unit-mocks")).json()["units"]
+    assert units["foundations"] == {"done": False, "in_progress": True}
+    assert units["interview"] == {"done": False, "in_progress": False}
+
+
+@pytest.mark.asyncio
+async def test_a_unit_mock_skips_a_question_already_had(client) -> None:
+    client.row.sysdesign_prompt = json.dumps({"id": "rate-limiter", "title": "t", "prompt": "p", "scope": ""})
+    await client.session.commit()
+    assert json.loads((await _start_unit(client))["sysdesign_prompt"])["id"] == "nearby"
+
+
+@pytest.mark.asyncio
+async def test_an_unwritten_unit_has_no_mock(client) -> None:
+    assert (await client.http.post("/system-design/unit-mocks/files-search")).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_kojo_runs_a_unit_mock_as_practice(client, monkeypatch) -> None:
+    kojo = AsyncMock(return_value=json.dumps({"reply": "Hi.", "answered": False}))
+    monkeypatch.setattr(LLMService, "call_kojo", kojo)
+    run = await _start_unit(client)
+    await client.http.post(f"/mock-interview/{run['id']}/sysdesign/message", json={})
+    prompt = kojo.await_args.args[0]
+    assert "25-minute" in prompt and "caching" in prompt and "45-minute" not in prompt
+
+
+@pytest.mark.asyncio
+async def test_finishing_a_unit_mock_counts_one_solved_once(client, monkeypatch) -> None:
+    grade = AsyncMock(return_value=_graded("needs_work"))
+    monkeypatch.setattr(SDDesignGrader, "grade", grade)
+    run = await _start_unit(client)
+    for _ in range(2):
+        res = await client.http.post(f"/mock-interview/{run['id']}/sysdesign/submit", json=_SUBMIT)
+        assert res.status_code == 200, res.text
+    assert "Never say they passed or failed" in grade.await_args.args[0]
+    counts = (await client.session.execute(
+        select(LCActivityDate.count).where(LCActivityDate.user_id == client.user.id)
+    )).scalars().all()
+    assert counts == [1]
+    units = (await client.http.get("/system-design/unit-mocks")).json()["units"]
+    assert units["foundations"] == {"done": True, "in_progress": False}
+    # A finished one can be done again, on the other question.
+    again = await _start_unit(client)
+    assert again["id"] != run["id"] and json.loads(again["sysdesign_prompt"])["id"] == "nearby"
+
+
+@pytest.mark.asyncio
+async def test_an_ordinary_round_is_not_counted_at_submit(client, monkeypatch) -> None:
+    monkeypatch.setattr(SDDesignGrader, "grade", AsyncMock(return_value=_graded()))
+    await client.http.post(f"{client.base}/submit", json=_SUBMIT)
+    assert (await _reload(client)).status == "sysdesign_complete"
+    assert (await client.session.execute(select(LCActivityDate))).scalars().all() == []

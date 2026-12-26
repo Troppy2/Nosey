@@ -4,7 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { SkeletonList } from "../components/Skeletons";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { deleteMockInterviewSession, listMockInterviewSessions } from "../lib/api";
-import { hydrateMockProgress, resumeRouteFor } from "../lib/mockInterview";
+import { hydrateMockProgress, resumeRouteFor, sessionSdPrompt } from "../lib/mockInterview";
 import type { MockInterviewSession } from "../lib/types";
 import { COMPANY_OPTIONS, type CompanyKey } from "../data/mockInterviewProblems";
 import { RECOMMENDATIONS, recommendationMeta } from "../data/mockInterviewLoop";
@@ -18,7 +18,13 @@ const LEVEL_LABELS: Record<string, string> = {
   senior: "Senior",
 };
 
+/** A study unit's low-stakes mock: one round, feedback, no hiring call. */
+function isUnitMock(session: MockInterviewSession): boolean {
+  return Boolean(sessionSdPrompt(session)?.unit);
+}
+
 function recommendationOf(session: MockInterviewSession): string | null {
+  if (isUnitMock(session)) return null;
   if (session.skill_ratings) {
     try {
       const call = (JSON.parse(session.skill_ratings) as { call?: string }).call;
@@ -74,6 +80,10 @@ export default function MockInterviewHistory() {
   // from its snapshot at the stage it stopped on, and a run that was never started (or
   // was set up by an AI app) opens its first stage with the session in hand.
   async function openSession(session: MockInterviewSession) {
+    if (isUnitMock(session)) {
+      navigate(`/mock-interview/${session.id}/sysdesign`, { state: { session, selectedStages: ["sysdesign"] } });
+      return;
+    }
     if (session.status === "complete") {
       navigate(`/mock-interview/${session.id}/summary`);
       return;

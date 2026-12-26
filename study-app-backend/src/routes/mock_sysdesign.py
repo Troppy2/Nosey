@@ -21,13 +21,17 @@ from src.models.user import User
 from src.routes.kojo import _kojo_gate
 from src.routes.mock_interview import (
     HIRE_SCALE,
+    STATUS_COMPLETE,
+    STATUS_PENDING,
     _candidate_name,
     _clean_writeup,
     _clip_history,
     _company_label,
+    _count_loop_as_solved,
     _level_config,
     _load_session,
     _record_transcript,
+    _to_response,
     _transcript_text,
 )
 from src.routes.system_design import _check_png
@@ -37,17 +41,23 @@ from src.schemas.mock_sysdesign_schema import (
     SysDesignPromptResponse,
     SysDesignSubmitRequest,
     SysDesignSubmitResponse,
+    UnitMocksResponse,
+    UnitMockState,
 )
+from src.schemas.mock_interview_schema import MockInterviewSessionResponse
 from src.schemas.system_design_schema import SDDesignRow
 from src.services import sd_mock_service, sd_rubric
 from src.services.account_safety_service import screen_user_input
 from src.services.llm_service import LLMService
 from src.services.mock_interview_turns import model_flag, normalize_covered, plan_turn, resolve_turn, scrub_reply
 from src.services.sd_design_service import SDDesignGrader
+from src.services.solve_ledger import client_tz_offset
 from src.utils.exceptions import LLMException
 from src.utils.provider_policy import resolve_request_provider
 
 router = APIRouter(prefix="/mock-interview", tags=["mock-interview"], dependencies=[Depends(get_beta_user)])
+# Lives under /system-design because the study track offers these, not the interview loop.
+unit_router = APIRouter(prefix="/system-design/unit-mocks", tags=["system-design"], dependencies=[Depends(get_beta_user)])
 logger = logging.getLogger(__name__)
 
 FEATURE = "kojo_mock_sd"
@@ -110,6 +120,75 @@ async def _ensure_prompt(row: MockInterviewSession, db: AsyncSession) -> dict:
     return prompt
 
 
+def _unit_id(row: MockInterviewSession) -> str | None:
+    """The study unit this session closes, or None for an ordinary interview."""
+    try:
+        prompt = json.loads(row.sysdesign_prompt) if row.sysdesign_prompt else {}
+    except ValueError:
+        return None
+    unit = prompt.get("unit") if isinstance(prompt, dict) else None
+    return unit if unit in sd_mock_service.UNIT_MOCKS else None
+
+
+async def _unit_sessions(db: AsyncSession, user_id: int) -> list[tuple[str, MockInterviewSession]]:
+    """This user's unit mocks, newest first."""
+    rows = (
+        await db.execute(
+            select(MockInterviewSession)
+            .where(
+                MockInterviewSession.user_id == user_id,
+                MockInterviewSession.sysdesign_prompt.contains('"unit"'),
+            )
+            .order_by(MockInterviewSession.id.desc())
+        )
+    ).scalars().all()
+    return [(unit, row) for row in rows if (unit := _unit_id(row))]
+
+
+@unit_router.get("", response_model=UnitMocksResponse)
+async def list_unit_mocks(
+    db: AsyncSession = Depends(get_session),
+    user: User = Depends(get_current_user),
+) -> UnitMocksResponse:
+    """Every unit that has a mock, and where the user is with it."""
+    units = {unit: UnitMockState() for unit in sd_mock_service.UNIT_MOCKS}
+    for unit, row in await _unit_sessions(db, user.id):
+        if row.status == STATUS_COMPLETE:
+            units[unit].done = True
+        else:
+            units[unit].in_progress = True
+    return UnitMocksResponse(units=units)
+
+
+@unit_router.post("/{unit_id}", response_model=MockInterviewSessionResponse)
+async def start_unit_mock(
+    unit_id: str,
+    db: AsyncSession = Depends(get_session),
+    user: User = Depends(get_current_user),
+) -> MockInterviewSessionResponse:
+    """Open the unit's mock: the unfinished run when there is one, else a new one."""
+    unit = sd_mock_service.UNIT_MOCKS.get(unit_id)
+    if unit is None:
+        raise HTTPException(status_code=404, detail="This unit has no mock yet.")
+    for found, row in await _unit_sessions(db, user.id):
+        if found == unit_id and row.status != STATUS_COMPLETE:
+            return _to_response(row)
+    prompt = sd_mock_service.pick_unit_prompt(unit_id, await _used_prompt_ids(db, user.id, 0))
+    row = MockInterviewSession(
+        user_id=user.id,
+        company="custom",
+        custom_company=f"Unit mock: {unit['title']}",
+        level="intern",
+        stages_config=json.dumps(["sysdesign"]),
+        status=STATUS_PENDING,
+        sysdesign_prompt=json.dumps(prompt),
+    )
+    db.add(row)
+    await db.commit()
+    await db.refresh(row)
+    return _to_response(row)
+
+
 @router.post("/{session_id}/sysdesign/prompt", response_model=SysDesignPromptResponse)
 async def sysdesign_prompt(
     session_id: int,
@@ -140,7 +219,10 @@ async def sysdesign_message(
 
     goals = sd_mock_service.GOALS
     covered = normalize_covered(body.covered_goals, goals)
-    plan = plan_turn(covered, goals, body.followups_on_current, sd_mock_service.FOLLOWUP_CAP)
+    unit = sd_mock_service.unit_of(prompt)
+    followup_cap = sd_mock_service.UNIT_FOLLOWUP_CAP if unit else sd_mock_service.FOLLOWUP_CAP
+    turn_cap = sd_mock_service.UNIT_TURN_CAP if unit else sd_mock_service.TURN_CAP
+    plan = plan_turn(covered, goals, body.followups_on_current, followup_cap)
     image = body.image_b64 if body.event in _LOOK_EVENTS else None
     history_text = _clip_history("\n".join(
         f"{'You (Interviewer)' if m.role == 'interviewer' else candidate}: {m.content}" for m in body.history
@@ -198,7 +280,7 @@ async def sysdesign_message(
     is_done = (
         body.event == "time_up"
         or (answered_turn and plan.current is None)
-        or (answered_turn and turns + 1 >= sd_mock_service.TURN_CAP)
+        or (answered_turn and turns + 1 >= turn_cap)
     )
     reply = scrub_reply(str(parsed.get("reply") or "")) or "Go on."
     _record_transcript(row, "sysdesign", body.history, body.message, reply)
@@ -222,6 +304,7 @@ async def sysdesign_submit(
     body: SysDesignSubmitRequest,
     db: AsyncSession = Depends(get_session),
     user: User = Depends(get_current_user),
+    tz_offset: int = Depends(client_tz_offset),
 ) -> SysDesignSubmitResponse:
     spoken = [m.content for m in body.history if m.role == "user" and m.content.strip()]
     typed = [v for v in body.sections.values() if v.strip()]
@@ -276,7 +359,16 @@ async def sysdesign_submit(
         "time_up": body.time_up,
     })
     _record_transcript(row, "sysdesign", body.history, None, "")
-    row.status = STATUS_SYSDESIGN_COMPLETE
+    if sd_mock_service.unit_of(prompt):
+        # The whole session is this one round, so there is no hiring debrief: the
+        # feedback is the ending, and it counts as one solved the first time.
+        first_finish = row.status != STATUS_COMPLETE
+        row.overall_feedback = feedback
+        row.status = STATUS_COMPLETE
+        if first_finish:
+            await _count_loop_as_solved(db, user.id, row.id, tz_offset)
+    else:
+        row.status = STATUS_SYSDESIGN_COMPLETE
     await db.commit()
     return SysDesignSubmitResponse(
         feedback=feedback,

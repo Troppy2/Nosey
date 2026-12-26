@@ -353,6 +353,15 @@ export function nextStageName(selectedStages: string[], current: LoopStageKey): 
   return STAGE_NAMES[nextStageKey(selectedStages, current)];
 }
 
+/** The session's system design question, null before one is picked. */
+export function sessionSdPrompt(session: { sysdesign_prompt?: string | null } | null | undefined): SysDesignPrompt | null {
+  try {
+    return session?.sysdesign_prompt ? (JSON.parse(session.sysdesign_prompt) as SysDesignPrompt) : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Phases where the drawing matters enough to look at it along with an answer. */
 const BOARD_PHASES = ["high_level", "deep_dive"];
 

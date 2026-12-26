@@ -118,6 +118,24 @@
   transition: background var(--transition-fast);
 }
 
+/* The unit's mock is a button, set like the topic links above it. */
+.sd-row--mock {
+  width: 100%;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sd-row--mock .sd-row-title {
+  font-weight: 700;
+}
+
+.sd-row--mock .sd-row-blurb {
+  display: block;
+}
+
 .sd-row:hover {
   background: color-mix(in srgb, var(--green-lightest) 55%, var(--white));
 }

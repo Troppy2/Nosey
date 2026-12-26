@@ -26,11 +26,13 @@ import { fetchSysDesignPrompt, scopeKey, sendSysDesignMessage, submitSysDesign }
 import { formatAway, useAwayGaps } from "../lib/awayClock";
 import {
   answerTooLong,
+  clearActiveMockSession,
   loadMockProgress,
   nextStageName,
   nextStageRoute,
   saveMockProgress,
   sendableHistory,
+  sessionSdPrompt,
   shouldSendBoard,
   type MockCompany,
   type MockProgress,
@@ -47,7 +49,9 @@ import { useInterviewerVoice } from "../lib/voice";
 import "../styles/components/mock-debrief.css";
 import "../styles/components/mock-sysdesign.css";
 
-const ROUND_MS = 45 * 60 * 1000;
+const ROUND_MINUTES = 45;
+/** A unit mock is shorter and has no pass or fail. */
+const UNIT_MINUTES = 25;
 const PHASES = SD_DESIGN_SECTIONS.map((section) => section.id);
 const STEP_NAMES = SD_DESIGN_SECTIONS.map((section) => section.label);
 const MAX_SECTION = 6000;
@@ -83,7 +87,10 @@ function SysDesignRunner({ stored }: { stored: MockProgress | null }) {
   const [sections, setSections] = useState<Record<string, string>>(() => saved?.sections ?? {});
   const [pad, setPad] = useState<ScratchPadData>(() => (saved?.pad ? parseScratchPadJson(saved.pad) : emptyScratchPad()));
   const [sentPad, setSentPad] = useState(() => saved?.sentPad ?? "");
-  const [prompt, setPrompt] = useState<SysDesignPrompt | null>(() => saved?.prompt ?? null);
+  const [prompt, setPrompt] = useState<SysDesignPrompt | null>(() => saved?.prompt ?? sessionSdPrompt(state?.session));
+  const isUnitMock = Boolean(prompt?.unit);
+  const roundMinutes = isUnitMock ? UNIT_MINUTES : ROUND_MINUTES;
+  const home = isUnitMock ? "/system-design" : "/mock-interview";
   const [coveredGoals, setCoveredGoals] = useState<string[]>(() => saved?.coveredGoals ?? []);
   const [followups, setFollowups] = useState(() => saved?.followups ?? 0);
   const [startedAt, setStartedAt] = useState(() => saved?.startedAt ?? Date.now());
@@ -122,6 +129,8 @@ function SysDesignRunner({ stored }: { stored: MockProgress | null }) {
         startedAt, pausedAt, timeUp, submitted, result,
       },
     });
+    // Its feedback is the ending: nothing left for Mock Interviews to offer to resume.
+    if (isUnitMock && submitted) clearActiveMockSession();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [messages, sections, serializedPad, sentPad, prompt, coveredGoals, followups, startedAt, pausedAt, timeUp, submitted, result]);
 
@@ -150,7 +159,7 @@ function SysDesignRunner({ stored }: { stored: MockProgress | null }) {
     };
   }, [numericSessionId, initializing, started]);
 
-  const remainingMs = Math.max(0, startedAt + ROUND_MS - (pausedAt ?? now));
+  const remainingMs = Math.max(0, startedAt + roundMinutes * 60 * 1000 - (pausedAt ?? now));
   const paused = pausedAt !== null && !submitted;
 
   function pause() {
@@ -174,7 +183,7 @@ function SysDesignRunner({ stored }: { stored: MockProgress | null }) {
       }
     }
     voice.stop();
-    navigate("/mock-interview");
+    navigate(home);
   }
 
   useEffect(() => {
@@ -298,15 +307,16 @@ function SysDesignRunner({ stored }: { stored: MockProgress | null }) {
   if (!started) {
     return (
       <VoiceStartCard
-        title="System design interview"
+        title={isUnitMock ? "System design practice" : "System design interview"}
         subtitle={companyLabel}
         points={[
-          "A 45 minute voice call with Kojo, a whiteboard and a notes doc.",
+          `A ${roundMinutes} minute voice call with Kojo, a whiteboard and a notes doc.`,
+          ...(isUnitMock ? ["Low stakes: you get feedback, not a pass or fail. Finishing counts as one problem solved today."] : []),
           "Work from requirements to trade-offs. Ask Kojo to take a look at your board any time.",
           "The clock starts when you press Start. Pick Kojo's voice first.",
         ]}
         onStart={() => setStarted(true)}
-        onBack={() => navigate("/mock-interview")}
+        onBack={() => navigate(home)}
       />
     );
   }
@@ -329,8 +339,8 @@ function SysDesignRunner({ stored }: { stored: MockProgress | null }) {
           <AlertIcon size={20} />
           <p>{initError}</p>
           <div className="button-row">
-            <Button type="button" variant="ghost" onClick={() => navigate("/mock-interview")}>
-              Back to Setup
+            <Button type="button" variant="ghost" onClick={() => navigate(home)}>
+              {isUnitMock ? "Back to System Design" : "Back to Setup"}
             </Button>
             <Button
               type="button"
@@ -369,7 +379,12 @@ function SysDesignRunner({ stored }: { stored: MockProgress | null }) {
         {result ? (
           <>
             <SdGradeResult
-              score={{ verdict: result.verdict, total: result.total, maxTotal: result.max_total, passed: result.passed }}
+              score={
+                isUnitMock
+                  ? undefined
+                  : { verdict: result.verdict, total: result.total, maxTotal: result.max_total, passed: result.passed }
+              }
+              notesOnly={isUnitMock}
               summary={result.feedback}
               rows={result.rows}
             />
@@ -422,7 +437,7 @@ function SysDesignRunner({ stored }: { stored: MockProgress | null }) {
         onClick={() => (confirmEnd ? void finishRound(messages, timeUp) : setConfirmEnd(true))}
         disabled={grading || sending || messages.length === 0}
       >
-        {grading ? "Grading..." : confirmEnd ? "End and grade?" : "End round"}
+        {grading ? "Grading..." : confirmEnd ? (isUnitMock ? "End and get feedback?" : "End and grade?") : "End round"}
       </button>
     </>
   );
@@ -452,7 +467,7 @@ function SysDesignRunner({ stored }: { stored: MockProgress | null }) {
       )}
       {paused && <MockPauseOverlay onResume={resume} />}
       <VoiceRoom
-        title="System design interview"
+        title={isUnitMock ? "System design practice" : "System design interview"}
         subtitle={companyLabel}
         interviewerName="Kojo"
         messages={messages}
@@ -468,8 +483,8 @@ function SysDesignRunner({ stored }: { stored: MockProgress | null }) {
         headerExtra={headerExtra}
         nextLabel={nextStageName(selectedStages, "sysdesign")}
         doneAction={
-          <button type="button" className="voice-send" onClick={goOn}>
-            Continue
+          <button type="button" className="voice-send" onClick={isUnitMock ? () => navigate(home) : goOn}>
+            {isUnitMock ? "Back to System Design" : "Continue"}
           </button>
         }
       />

@@ -21,6 +21,18 @@ class SysDesignPromptResponse(BaseModel):
     title: str
     prompt: str
     scope: str = ""
+    # Set on a unit mock: the study unit it closes.
+    unit: Optional[str] = None
+
+
+class UnitMockState(BaseModel):
+    done: bool = False
+    # An unfinished run, so the page can say Resume.
+    in_progress: bool = False
+
+
+class UnitMocksResponse(BaseModel):
+    units: dict[str, UnitMockState]
 
 
 class _SysDesignBoard(BaseModel):

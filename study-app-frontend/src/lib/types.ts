@@ -1261,11 +1261,16 @@ export type AiCodingResult = {
   rows: AiCodingRubricRow[];
 };
 
+/** Where the user is with each study unit's mock, keyed by unit id. */
+export type UnitMocks = Record<string, { done: boolean; in_progress: boolean }>;
+
 export type SysDesignPrompt = {
   id: string;
   title: string;
   prompt: string;
   scope: string;
+  /** Set on a unit mock: the study unit it closes. */
+  unit?: string | null;
 };
 
 export type SysDesignTurnEvent = "take_a_look" | "checkpoint" | "time_up" | "nudge";

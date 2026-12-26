@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -15,9 +15,11 @@ vi.mock("../lib/useSettings", () => ({
 vi.mock("../lib/api", () => ({
   getSystemDesignProgress: vi.fn(),
   listSystemDesignCustomTopics: vi.fn(() => Promise.resolve([])),
+  listUnitMocks: vi.fn(() => Promise.resolve({ foundations: { done: false, in_progress: false } })),
+  startUnitMock: vi.fn(() => Promise.resolve({ id: 7 })),
 }));
 
-const { getSystemDesignProgress, listSystemDesignCustomTopics } = await import("../lib/api");
+const { getSystemDesignProgress, listSystemDesignCustomTopics, startUnitMock } = await import("../lib/api");
 const mockedProgress = vi.mocked(getSystemDesignProgress);
 const mockedCustom = vi.mocked(listSystemDesignCustomTopics);
 
@@ -26,6 +28,7 @@ function renderTrack() {
     <MemoryRouter initialEntries={["/system-design"]}>
       <Routes>
         <Route path="/system-design" element={<SystemDesign />} />
+        <Route path="/mock-interview/7/sysdesign" element={<div>Unit mock room</div>} />
         <Route path="/leetcode" element={<div>KojoCode landing</div>} />
       </Routes>
     </MemoryRouter>,
@@ -51,6 +54,15 @@ describe("SystemDesign track page", () => {
     expect(await screen.findByText("Your topics")).toBeTruthy();
     const link = (await screen.findByText("Rate limiting")).closest("a");
     expect(link?.getAttribute("href")).toBe("/system-design/custom-1");
+  });
+
+  it("offers a mock only at the end of units that have one", async () => {
+    renderTrack();
+    const row = await screen.findByTestId("sd-unit-mock-foundations");
+    expect(screen.queryByTestId("sd-unit-mock-interview")).toBeNull();
+    fireEvent.click(row);
+    expect(await screen.findByText("Unit mock room")).toBeTruthy();
+    expect(startUnitMock).toHaveBeenCalledWith("foundations");
   });
 
   it("hides Your topics when there are none", async () => {
