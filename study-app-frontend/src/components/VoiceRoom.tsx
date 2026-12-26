@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ArrowLeftIcon, ChatIcon } from "../icons";
 import type { InterviewChatMessage } from "../lib/types";
 import { useInterviewerVoice } from "../lib/voice";
+import { ResizeHandle, usePaneSize } from "./ResizeHandle";
 import { VoiceAnswerBar } from "./VoiceAnswerBar";
 import "../styles/components/voice-room.css";
 
@@ -41,6 +42,7 @@ export function VoiceRoom({
   const lastIsInterviewer = messages[messages.length - 1]?.role === "interviewer";
   // Transcript starts hidden so the question has the room; the header button opens it.
   const [showTranscript, setShowTranscript] = useState(false);
+  const [sideWidth, setSideWidth] = usePaneSize("nosey_voice_side_width");
 
   useEffect(() => {
     threadRef.current?.scrollTo({ top: threadRef.current.scrollHeight, behavior: "smooth" });
@@ -145,7 +147,7 @@ export function VoiceRoom({
         </div>
       </header>
 
-      <div className="voice-body">
+      <div className="voice-body" style={workspace && sideWidth ? ({ "--voice-side": `${sideWidth}px` } as CSSProperties) : undefined}>
         {workspace ? (
           <section className="voice-work" aria-label="Problem and editor">
             {workspace}
@@ -181,6 +183,20 @@ export function VoiceRoom({
 
         {(showTranscript || workspace) && (
         <aside className="voice-transcript" id="voice-transcript" aria-label="Transcript">
+          {workspace && (
+            <ResizeHandle
+              className="voice-side-handle"
+              label={`Resize ${interviewerName}'s panel`}
+              value={sideWidth ?? (showTranscript ? 420 : 320)}
+              min={260}
+              max={640}
+              step={24}
+              reverse
+              measure={(x, handle) => handle.parentElement!.getBoundingClientRect().right - x}
+              onChange={setSideWidth}
+              onReset={() => setSideWidth(null)}
+            />
+          )}
           {showTranscript && (
           <>
           <div className="voice-transcript-head">

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 
 import { Button } from "../components/Button";
@@ -7,6 +7,7 @@ import { MarkdownContent } from "../components/MarkdownContent";
 import { MockLoader } from "../components/MockLoader";
 import { MockPauseOverlay } from "../components/MockPauseOverlay";
 import { MockProgressGate } from "../components/MockProgressGate";
+import { ResizeHandle, usePaneSize } from "../components/ResizeHandle";
 import {
   ScratchPadBoard,
   emptyScratchPad,
@@ -21,7 +22,7 @@ import { VoiceRoom } from "../components/VoiceRoom";
 import { VoiceStartCard } from "../components/VoiceStart";
 import { COMPANY_OPTIONS, type CompanyKey } from "../data/mockInterviewProblems";
 import { SD_DESIGN_SECTIONS } from "../data/systemDesign/rubric";
-import { AlertIcon } from "../icons";
+import { AlertIcon, MaximizeIcon, RestoreIcon } from "../icons";
 import { fetchSysDesignPrompt, scopeKey, sendSysDesignMessage, submitSysDesign } from "../lib/api";
 import { formatAway, useAwayGaps } from "../lib/awayClock";
 import {
@@ -108,6 +109,8 @@ function SysDesignRunner({ stored }: { stored: MockProgress | null }) {
   const [gradeError, setGradeError] = useState<string | null>(null);
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [view, setView] = useState<"notes" | "board">("notes");
+  const [boardFull, setBoardFull] = useState(false);
+  const [notesPct, setNotesPct] = usePaneSize("nosey_mock_sd_notes_pct");
   const [now, setNow] = useState(() => Date.now());
   const voice = useInterviewerVoice();
   const timeUpSent = useRef(saved?.timeUp ?? false);
@@ -213,6 +216,20 @@ function SysDesignRunner({ stored }: { stored: MockProgress | null }) {
     const timer = window.setTimeout(() => setConfirmEnd(false), 4000);
     return () => window.clearTimeout(timer);
   }, [confirmEnd]);
+
+  // The pad takes Escape first when something is selected on it.
+  useEffect(() => {
+    if (!boardFull) return;
+    if (submitted) {
+      setBoardFull(false);
+      return;
+    }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented) setBoardFull(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [boardFull, submitted]);
 
   async function finishRound(history: InterviewChatMessage[], ranOut: boolean) {
     if (grading || submitted) return;
@@ -360,8 +377,13 @@ function SysDesignRunner({ stored }: { stored: MockProgress | null }) {
     );
   }
 
+  const kojoLine = [...messages].reverse().find((m) => m.role === "interviewer")?.content ?? "";
+
   const workspace = (
-    <div className={`sysd-work sysd-work--${view}`}>
+    <div
+      className={`sysd-work sysd-work--${view}`}
+      style={notesPct ? ({ "--sysd-notes": `${notesPct}%` } as CSSProperties) : undefined}
+    >
       <div className="sysd-switch" role="group" aria-label="Show">
         <button type="button" aria-pressed={view === "notes"} onClick={() => setView("notes")}>
           Notes
@@ -406,9 +428,28 @@ function SysDesignRunner({ stored }: { stored: MockProgress | null }) {
           ))
         )}
       </section>
-      <section className="sysd-board" aria-label="Whiteboard">
+      <ResizeHandle
+        label="Resize notes and whiteboard"
+        value={notesPct ?? 40}
+        min={15}
+        max={75}
+        step={4}
+        measure={(x, handle) => {
+          const work = handle.parentElement!.getBoundingClientRect();
+          return ((x - work.left) / work.width) * 100;
+        }}
+        onChange={setNotesPct}
+        onReset={() => setNotesPct(null)}
+      />
+      <section className={`sysd-board${boardFull ? " sysd-board--full" : ""}`} aria-label="Whiteboard">
         <div className="sysd-board-head">
-          <span>Whiteboard</span>
+          <span className="sysd-board-title">Whiteboard</span>
+          {boardFull ? (
+            <>
+              <p className="sysd-board-kojo">{sending ? "Kojo is thinking" : kojoLine}</p>
+              <span className="sysd-board-clock">{formatClock(remainingMs)} left</span>
+            </>
+          ) : null}
           <Button
             type="button"
             variant="secondary"
@@ -417,6 +458,16 @@ function SysDesignRunner({ stored }: { stored: MockProgress | null }) {
           >
             Take a look
           </Button>
+          <button
+            type="button"
+            className="sysd-full-btn"
+            aria-label={boardFull ? "Exit full screen" : "Full screen"}
+            title={boardFull ? "Exit full screen (Esc)" : "Full screen"}
+            onClick={() => setBoardFull((full) => !full)}
+            disabled={submitted}
+          >
+            {boardFull ? <RestoreIcon size={20} /> : <MaximizeIcon size={20} />}
+          </button>
         </div>
         <ScratchPadBoard data={pad} onChange={setPad} />
       </section>

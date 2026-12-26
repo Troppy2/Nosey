@@ -116,6 +116,23 @@ describe("system design round", () => {
     expect(screen.getByRole("button", { name: "Back to System Design" })).toBeTruthy();
   });
 
+  it("opens the whiteboard in full screen and Escape closes it", async () => {
+    await startRound();
+    const board = screen.getByRole("region", { name: "Whiteboard" });
+    const pad = screen.getByRole("button", { name: "Draw a box" });
+    fireEvent.click(screen.getByRole("button", { name: "Full screen" }));
+    expect(board.className).toContain("sysd-board--full");
+    expect(screen.getByRole("button", { name: "Draw a box" })).toBe(pad);
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(board.className).not.toContain("sysd-board--full");
+  });
+
+  it("resizes the notes from the keyboard and remembers it", async () => {
+    await startRound();
+    fireEvent.keyDown(screen.getByRole("separator", { name: "Resize notes and whiteboard" }), { key: "ArrowLeft" });
+    expect(localStorage.getItem("test:nosey_mock_sd_notes_pct")).toBe("36");
+  });
+
   it("shows the problem and Kojo's opening question", async () => {
     await startRound();
     expect(screen.getByRole("heading", { name: "Chat application" })).toBeTruthy();

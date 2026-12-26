@@ -53,6 +53,15 @@ function renderRail(overrides: Partial<React.ComponentProps<typeof PadToolRail>>
 }
 
 describe("PadToolRail", () => {
+  it("hides the tools, Clear included, and brings them back", () => {
+    renderRail();
+    fireEvent.click(screen.getByRole("button", { name: "Hide tools" }));
+    expect(screen.queryByRole("toolbar")).toBeNull();
+    expect(screen.queryByRole("region", { name: "Tool options" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show tools" }));
+    expect(screen.getByRole("button", { name: "Clear the page" })).toBeTruthy();
+  });
+
   it("opens the pen panel on the side layout and picks a colour", () => {
     const a = renderRail();
     expect(screen.getByRole("region", { name: "Tool options" })).toBeTruthy();

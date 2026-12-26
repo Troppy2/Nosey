@@ -862,7 +862,7 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
     const measure = () => {
       const { width, height } = stage.getBoundingClientRect();
       if (width === 0 || height === 0) return;
-      setRailLayout(width <= 640 || height < 460 ? "bottom" : "side");
+      setRailLayout(width <= 640 || height < 510 ? "bottom" : "side");
     };
     measure();
     const observer = new ResizeObserver(measure);

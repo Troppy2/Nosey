@@ -1,0 +1,36 @@
+/* The bar between two resizable panes (components/ResizeHandle.tsx). */
+.resize-handle {
+  position: relative;
+  width: 8px;
+  background: var(--green-lightest);
+  cursor: col-resize;
+  touch-action: none;
+}
+/* A wider invisible grab area, for fingers and pens. */
+.resize-handle::before {
+  content: "";
+  position: absolute;
+  inset: 0 -8px;
+  z-index: 7;
+}
+.resize-handle::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 2px;
+  height: 32px;
+  margin: -16px 0 0 -1px;
+  border-radius: var(--radius-pill);
+  background: var(--green-dark);
+}
+.resize-handle:hover,
+.resize-handle:active,
+.resize-handle:focus-visible {
+  background: var(--green-light);
+}
+@media (max-width: 900px) {
+  .resize-handle {
+    display: none;
+  }
+}

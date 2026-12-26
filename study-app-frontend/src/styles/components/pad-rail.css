@@ -37,8 +37,37 @@
   background: var(--white);
   box-shadow: var(--shadow-md);
 }
-.pad-rail-root--side .pad-rail {
+/* Hides and shows the tools: the same corner in every layout, away from Clear. */
+.pad-rail-toggle {
+  position: absolute;
   top: var(--pad-gap);
+  right: var(--pad-gap);
+  display: grid;
+  place-items: center;
+  width: var(--pad-rail-w);
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--white);
+  box-shadow: var(--shadow-sm);
+  color: var(--ink);
+  cursor: pointer;
+}
+.pad-rail-toggle:hover {
+  background: var(--green-lightest);
+}
+.pad-rail-toggle:focus-visible {
+  outline: 2px solid var(--green-dark);
+  outline-offset: 2px;
+}
+.pad-rail-root--bottom .pad-rail-toggle {
+  top: var(--space-2);
+  right: var(--space-2);
+  width: 44px;
+}
+.pad-rail-root--side .pad-rail {
+  top: calc(var(--pad-gap) + 44px + var(--space-2));
   right: var(--pad-gap);
   bottom: var(--pad-gap);
   width: var(--pad-rail-w);
@@ -130,7 +159,7 @@
   width: min(360px, calc(100% - var(--space-2) * 2));
   bottom: calc(60px + var(--space-2) * 2);
   /* Clear of the dock below and the zoom controls along the top. */
-  max-height: calc(100% - 60px - 36px - var(--space-2) * 5);
+  max-height: calc(100% - 60px - 44px - var(--space-2) * 5);
 }
 .pad-panel-body {
   display: flex;
@@ -351,7 +380,7 @@
 .pad-rail-root--bottom .pad-view {
   left: var(--space-2);
   top: var(--space-2);
-  max-width: calc(100% - var(--space-2) * 2);
+  max-width: calc(100% - 44px - var(--space-2) * 3);
 }
 .pad-zoom {
   display: inline-flex;

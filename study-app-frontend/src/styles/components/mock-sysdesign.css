@@ -2,7 +2,7 @@
 .sysd-work {
   flex: 1;
   display: grid;
-  grid-template-columns: minmax(260px, 0.8fr) minmax(0, 1.2fr);
+  grid-template-columns: minmax(0, var(--sysd-notes, 40%)) 8px minmax(0, 1fr);
   min-height: 0;
   min-width: 0;
 }
@@ -37,10 +37,59 @@
 .sysd-board-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: var(--space-3);
   font-weight: 600;
   color: var(--ink);
+}
+
+.sysd-board-title {
+  margin-right: auto;
+}
+
+.sysd-full-btn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--white);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.sysd-full-btn:hover:not(:disabled) {
+  background: var(--green-lightest);
+}
+
+/* Full screen: the same board over the whole room, so the ink never remounts. */
+.sysd-board--full {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+}
+
+.sysd-board--full .sysd-board-title {
+  margin-right: 0;
+}
+
+.sysd-board-kojo {
+  flex: 1;
+  min-width: 0;
+  max-height: 3em;
+  margin: 0;
+  overflow-y: auto;
+  font-size: var(--text-sm);
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+.sysd-board-clock {
+  flex: none;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
 }
 
 .sysd-board .scratchpad-board {
@@ -107,5 +156,27 @@
 
   .sysd-board .scratchpad-board {
     height: 60vh;
+  }
+
+  .sysd-board--full .scratchpad-board {
+    height: auto;
+    min-height: 0;
+  }
+
+  .sysd-board--full .sysd-board-head {
+    flex-wrap: wrap;
+  }
+
+  .sysd-board--full .sysd-board-title {
+    display: none;
+  }
+
+  .sysd-board--full .sysd-board-clock {
+    margin-right: auto;
+  }
+
+  .sysd-board--full .sysd-board-kojo {
+    order: 1;
+    flex: 1 0 100%;
   }
 }

@@ -1,6 +1,7 @@
 import { BoxSelect, Clipboard, ClipboardPaste, Eraser, Hand, Highlighter, ImageDown, LassoSelect, ZoomIn, ZoomOut } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { CopyIcon, FitIcon, MathIcon, PencilIcon, PlusIcon, ShapesIcon, TrashIcon, UndoIcon } from "../icons";
+import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ChevronUpIcon, CopyIcon, FitIcon, MathIcon, PencilIcon, PlusIcon, ShapesIcon, TrashIcon, UndoIcon } from "../icons";
+import { scopeKey } from "../lib/api";
 import type { ShapeId } from "../lib/padShapes";
 import { PadShapeTray } from "./PadShapeTray";
 import { Button } from "./Button";
@@ -70,6 +71,16 @@ export type PadRailActions = {
   fit: () => void;
   toggleFinger: () => void;
 };
+
+const HIDDEN_KEY = "nosey_scratchpad_tools_hidden";
+
+function loadHidden() {
+  try {
+    return localStorage.getItem(scopeKey(HIDDEN_KEY)) === "1";
+  } catch {
+    return false;
+  }
+}
 
 type Props = {
   layout: "side" | "bottom";
@@ -190,7 +201,19 @@ function RailButton({ label, active, disabled, onClick, children, flip }: { labe
  */
 export function PadToolRail({ layout, tool, shapeId, labelText, selectMode, prefs, limits, hasSelection, calcActive, calcBusy, canUndo, canRedo, canClear, zoom, allowFingerDraw, actions }: Props) {
   const [open, setOpen] = useState(layout === "side");
+  // Tools put away, so a palm on the page cannot hit Clear. The tool in hand keeps working.
+  const [hidden, setHidden] = useState(loadHidden);
   const rootRef = useRef<HTMLDivElement>(null);
+
+  function toggleHidden() {
+    const next = !hidden;
+    setHidden(next);
+    try {
+      localStorage.setItem(scopeKey(HIDDEN_KEY), next ? "1" : "0");
+    } catch {
+      /* storage blocked: the choice just does not persist */
+    }
+  }
 
   // A small pad starts with the panel folded so it never covers the page;
   // leaving the small layout (a window resize) opens it again.
@@ -225,11 +248,23 @@ export function PadToolRail({ layout, tool, shapeId, labelText, selectMode, pref
   }
 
   const inkTool = tool === "pen" || tool === "highlight";
+  const side = layout === "side";
+  const ToggleIcon = hidden ? (side ? ChevronLeftIcon : ChevronUpIcon) : side ? ChevronRightIcon : ChevronDownIcon;
   const SelectIcon = selectMode === "box" ? BoxSelect : LassoSelect;
 
   return (
     <div ref={rootRef} className={`pad-rail-root pad-rail-root--${layout}`}>
-      {open ? (
+      <button
+        type="button"
+        className="pad-rail-toggle"
+        aria-expanded={!hidden}
+        aria-label={hidden ? "Show tools" : "Hide tools"}
+        title={hidden ? "Show tools" : "Hide tools"}
+        onClick={toggleHidden}
+      >
+        <ToggleIcon size={20} />
+      </button>
+      {open && !hidden ? (
         <section className="pad-panel" aria-label="Tool options">
           <div className="pad-panel-body">
             {inkTool ? (
@@ -333,6 +368,7 @@ export function PadToolRail({ layout, tool, shapeId, labelText, selectMode, pref
         </section>
       ) : null}
 
+      {hidden ? null : (
       <div className="pad-rail" role="toolbar" aria-label="Scratch pad tools">
         <RailButton label="Pen" active={inkTool && tool === "pen"} onClick={() => pickTool("pen")}>
           <PencilIcon size={22} />
@@ -361,6 +397,7 @@ export function PadToolRail({ layout, tool, shapeId, labelText, selectMode, pref
           <TrashIcon size={22} />
         </RailButton>
       </div>
+      )}
 
       <div className="pad-view" role="group" aria-label="View">
         <div className="pad-zoom" role="group" aria-label="Zoom">
