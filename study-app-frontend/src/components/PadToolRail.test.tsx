@@ -1,8 +1,21 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PadToolRail, PAD_PEN_COLORS, type PadRailActions, type PadRailPrefs } from "./PadToolRail";
 
-afterEach(cleanup);
+// Hiding the tools is remembered in localStorage, so each test gets an empty one.
+beforeEach(() => {
+  const saved = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => saved.get(key) ?? null,
+    setItem: (key: string, value: string) => void saved.set(key, value),
+    removeItem: (key: string) => void saved.delete(key),
+    clear: () => saved.clear(),
+  });
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 const prefs: PadRailPrefs = {
   color: "#26301f",
