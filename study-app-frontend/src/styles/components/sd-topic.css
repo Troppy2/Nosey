@@ -46,6 +46,15 @@
   color: var(--ink);
 }
 
+/* The underline marks the open part: its icon stays an outline, never filled. */
+.sd-steps a.sd-step .icon .icon-fill {
+  fill-opacity: 0;
+}
+
+.sd-steps a.sd-step .icon .icon-detail {
+  stroke-opacity: 1;
+}
+
 .sd-steps-count {
   align-self: center;
   flex-shrink: 0;
