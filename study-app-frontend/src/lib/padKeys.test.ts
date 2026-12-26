@@ -25,6 +25,12 @@ describe("scratch pad keys", () => {
     expect(padTakesKeys(label, pad)).toBe(false);
   });
 
+  it("takes keys right after a slider was dragged", () => {
+    const { pad, label } = page();
+    label.setAttribute("type", "range");
+    expect(padTakesKeys(label, pad)).toBe(true);
+  });
+
   it("takes keys when nothing is being typed into", () => {
     const { pad } = page();
     expect(padTakesKeys(document.body, pad)).toBe(true);

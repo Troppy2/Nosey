@@ -2,6 +2,7 @@ import { BoxSelect, Clipboard, ClipboardPaste, Eraser, Hand, Highlighter, ImageD
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { ChevronDownIcon, ChevronRightIcon, CopyIcon, FitIcon, MathIcon, PencilIcon, PlusIcon, ShapesIcon, TrashIcon, UndoIcon } from "../icons";
 import { scopeKey } from "../lib/api";
+import type { PadInkLook, PadRestyle, PadSelectionLook } from "../lib/padRestyle";
 import type { ShapeId } from "../lib/padShapes";
 import { PadShapeTray } from "./PadShapeTray";
 import { Button } from "./Button";
@@ -13,6 +14,15 @@ export type PadSelectMode = "lasso" | "box";
 export type PadEraseMode = "stroke" | "precise" | "highlight";
 export type PadPreset = { color: string; width: number };
 export type PadPresetKind = "pen" | "highlight";
+
+/** The tools, for menus that offer them away from the rail. */
+export const PAD_TOOLS = [
+  { id: "pen", label: "Pen", icon: PencilIcon },
+  { id: "highlight", label: "Highlighter", icon: Highlighter },
+  { id: "erase", label: "Eraser", icon: Eraser },
+  { id: "shapes", label: "Shapes", icon: ShapesIcon },
+  { id: "select", label: "Select", icon: LassoSelect },
+] as const satisfies readonly { id: PadTool; label: string; icon: unknown }[];
 
 /** The pen colours: a row each of strong, soft and pale, plus neutrals. Saved choices from the old five stay valid. */
 export const PAD_PEN_COLORS = [
@@ -42,7 +52,14 @@ export type PadRailLimits = {
   zoom: [number, number];
 };
 
-export type PadRailActions = {
+export type PadStyleActions = {
+  /** Changes the selected ink, never the pen in hand. */
+  restyle: (look: PadRestyle) => void;
+  /** A size drag has ended: the next one is its own undo step. */
+  endRestyle: () => void;
+};
+
+export type PadRailActions = PadStyleActions & {
   chooseTool: (tool: PadTool, mode?: PadSelectMode) => void;
   chooseShape: (id: ShapeId) => void;
   setLabelText: (text: string) => void;
@@ -92,7 +109,7 @@ type Props = {
   selectMode: PadSelectMode;
   prefs: PadRailPrefs;
   limits: PadRailLimits;
-  hasSelection: boolean;
+  selection: PadSelectionLook | null;
   calcActive: boolean;
   calcBusy: boolean;
   canUndo: boolean;
@@ -107,12 +124,13 @@ function seekStyle(value: number, [min, max]: [number, number]): CSSProperties {
   return { "--seek-pct": `${((value - min) / (max - min)) * 100}%` } as CSSProperties;
 }
 
-function SizeSlider({ label, value, range, step, onChange, unit }: { label: string; value: number; range: [number, number]; step: number; onChange: (v: number) => void; unit?: string }) {
+function SizeSlider({ label, value, range, step, onChange, onEnd, unit, mixed }: { label: string; value: number; range: [number, number]; step: number; onChange: (v: number) => void; onEnd?: () => void; unit?: string; mixed?: boolean }) {
+  const shown = mixed ? "Mixed" : `${Number.isInteger(value) ? value : value.toFixed(1)}${unit ?? ""}`;
   return (
     <div className="pad-field">
       <div className="pad-field-head">
         <span className="pad-field-label">{label}</span>
-        <span className="pad-field-value">{Number.isInteger(value) ? value : value.toFixed(1)}{unit ?? ""}</span>
+        <span className="pad-field-value">{shown}</span>
       </div>
       <input
         className="lm-dock-seek pad-slider"
@@ -123,17 +141,19 @@ function SizeSlider({ label, value, range, step, onChange, unit }: { label: stri
         value={value}
         style={seekStyle(value, range)}
         onChange={(e) => onChange(Number(e.target.value))}
+        onPointerUp={onEnd}
+        onBlur={onEnd}
         aria-label={label}
-        aria-valuetext={`${value}${unit ?? ""}`}
+        aria-valuetext={shown}
       />
     </div>
   );
 }
 
-function ColorGrid({ label, colors, value, onPick, square }: { label: string; colors: string[]; value: string; onPick: (c: string) => void; square?: boolean }) {
+function ColorGrid({ label, colors, value, onPick, square, bare }: { label: string; colors: string[]; value: string; onPick: (c: string) => void; square?: boolean; bare?: boolean }) {
   return (
     <div className="pad-field">
-      <span className="pad-field-label">Colour</span>
+      {bare ? null : <span className="pad-field-label">Colour</span>}
       <div className={`pad-colors${square ? " pad-colors--square" : ""}`} role="group" aria-label={label}>
         {colors.map((color) => (
           <button
@@ -201,7 +221,7 @@ function RailButton({ label, active, disabled, onClick, children, flip }: { labe
  * tool in hand. Tapping the active tool folds the panel away. Purely
  * presentational: ScratchPad.tsx owns the state and passes the handlers.
  */
-export function PadToolRail({ layout, tool, shapeId, labelText, selectMode, prefs, limits, hasSelection, calcActive, calcBusy, canUndo, canRedo, canClear, zoom, allowFingerDraw, actions }: Props) {
+export function PadToolRail({ layout, tool, shapeId, labelText, selectMode, prefs, limits, selection, calcActive, calcBusy, canUndo, canRedo, canClear, zoom, allowFingerDraw, actions }: Props) {
   const [open, setOpen] = useState(layout === "side");
   // Tools put away, so a palm on the page cannot hit Clear. The tool in hand keeps working.
   const [hidden, setHidden] = useState(loadHidden);
@@ -401,7 +421,7 @@ export function PadToolRail({ layout, tool, shapeId, labelText, selectMode, pref
                   <Button variant="secondary" icon={<ClipboardPaste size={16} />} onClick={actions.paste} title="Paste a picture or copied ink (Ctrl+V)">
                     Paste
                   </Button>
-                  {hasSelection ? (
+                  {selection ? (
                     <>
                       <Button variant="secondary" icon={<Clipboard size={16} />} onClick={actions.copy} title="Copy (Ctrl+C)">
                         Copy
@@ -421,10 +441,10 @@ export function PadToolRail({ layout, tool, shapeId, labelText, selectMode, pref
                     </>
                   ) : null}
                 </div>
-                {hasSelection ? (
+                {selection ? (
                   <>
                     <p className="pad-section-title">Restyle selection</p>
-                    <InkOptions kind="pen" prefs={prefs} limits={limits} actions={actions} restyle />
+                    <SelectionStyle look={selection} limits={limits} actions={actions} />
                   </>
                 ) : null}
               </>
@@ -494,13 +514,34 @@ export function PadToolRail({ layout, tool, shapeId, labelText, selectMode, pref
   );
 }
 
-function InkOptions({ kind, prefs, limits, actions, restyle }: { kind: PadPresetKind; prefs: PadRailPrefs; limits: PadRailLimits; actions: PadRailActions; restyle?: boolean }) {
+/** Size and colour of the selected ink: a set for its pen strokes, a set for its highlighter, whichever it has. */
+export function SelectionStyle({ look, limits, actions, compact }: { look: PadSelectionLook; limits: PadRailLimits; actions: PadStyleActions; compact?: boolean }) {
+  const slider = (label: string, ink: PadInkLook, range: [number, number], step: number, set: (width: number) => PadRestyle) => (
+    <SizeSlider label={label} value={ink.width} mixed={ink.mixed} range={range} step={step} onChange={(w) => actions.restyle(set(w))} onEnd={actions.endRestyle} />
+  );
+  return (
+    <>
+      {look.pen ? (
+        <>
+          {slider("Pen size", look.pen, limits.penWidth, 0.2, (w) => ({ w }))}
+          <ColorGrid label="Selected pen colour" colors={compact ? PAD_PEN_COLORS.slice(0, 8) : PAD_PEN_COLORS} value={look.pen.color ?? ""} onPick={(c) => actions.restyle({ c })} bare={compact} />
+        </>
+      ) : null}
+      {look.hl ? (
+        <>
+          {slider("Highlighter size", look.hl, limits.hlWidth, 1, (hlW) => ({ hlW }))}
+          <ColorGrid label="Selected highlighter colour" colors={PAD_HIGHLIGHT_COLORS} value={look.hl.color ?? ""} onPick={(hlC) => actions.restyle({ hlC })} square={!compact} bare={compact} />
+        </>
+      ) : null}
+    </>
+  );
+}
+
+function InkOptions({ kind, prefs, limits, actions }: { kind: PadPresetKind; prefs: PadRailPrefs; limits: PadRailLimits; actions: PadRailActions }) {
   const hl = kind === "highlight";
   const color = hl ? prefs.hlColor : prefs.color;
   const width = hl ? prefs.hlWidth : prefs.width;
   const range = hl ? limits.hlWidth : limits.penWidth;
-  // Restyling a selection takes colour only: a slider would push a history step per tick.
-  if (restyle) return <ColorGrid label="Selection colour" colors={PAD_PEN_COLORS} value={color} onPick={actions.setColor} />;
   return (
     <>
       <div className="pad-preview" aria-hidden="true">

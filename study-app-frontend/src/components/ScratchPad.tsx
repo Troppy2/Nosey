@@ -9,6 +9,7 @@ import {
   type PadPresetKind,
   type PadRailActions,
 } from "./PadToolRail";
+import { PadContextMenu, type PadMenuActions } from "./PadContextMenu";
 import { createPortal } from "react-dom";
 import {
   useCallback,
@@ -26,6 +27,7 @@ import type { PadCalcResult } from "../lib/types";
 import { PadCalcBar } from "./PadCalcBar";
 import { buildShape, dropCorners, type ShapeId, type ShapeStroke } from "../lib/padShapes";
 import { isTypingTarget, padOwnsPointer, padTakesKeys } from "../lib/padKeys";
+import { restyleStrokes, selectionLook, type PadRestyle } from "../lib/padRestyle";
 import { pickStrokeAt, selectInShape } from "../lib/padSelect";
 import { decodeInk, encodeInk } from "../lib/inkCodec";
 import { traceInk } from "../lib/inkTrace";
@@ -358,6 +360,10 @@ const HIGHLIGHT_COLORS = PAD_HIGHLIGHT_COLORS;
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
 const HIGHLIGHT_WIDTH = 16;
 const HIGHLIGHT_ALPHA = 0.38;
+const LOOK_DEFAULTS = { ink: DEFAULT_INK, penWidth: DEFAULT_WIDTH, hlWidth: HIGHLIGHT_WIDTH };
+// A right-button press that stays within this (CSS px) opens the menu. Past it
+// the pen was writing with its side button held, and the stroke is kept.
+const MENU_PRESS_SLOP_PX = 8;
 const MIN_ZOOM = 0.1;
 const MAX_ZOOM = 8;
 const ZOOM_STEP = 1.25;
@@ -963,10 +969,23 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
   const [calc, setCalc] = useState<{ busy: boolean; result: PadCalcResult | null } | null>(null);
   const calcRunRef = useRef(0);
 
+  // The pad's own right-click menu: where it was opened, in client px and as
+  // a point on the sheet.
+  const [menu, setMenu] = useState<{ x: number; y: number; at: [number, number]; ink?: { top: number; bottom: number } } | null>(null);
+  const menuOpenRef = useRef(false);
+  menuOpenRef.current = menu !== null;
+  // A press that does nothing to the page if it is let go where it landed: it
+  // opens the menu, or it only put the menu away. One that moves is a gesture.
+  const pressRef = useRef<{ id: number; x: number; y: number; opens: boolean } | null>(null);
+  const menuDismissedAtRef = useRef<number | null>(null);
+  // Set while the menu pastes, so what arrives lands where it was opened.
+  const pasteAtRef = useRef<[number, number] | null>(null);
+
   const setSelection = useCallback((next: Stroke[]) => {
     selectedRef.current = next;
     setSelected(next);
     if (next.length === 0) {
+      setMenu(null);
       calcRunRef.current += 1;
       setCalc(null);
     }
@@ -1598,10 +1617,19 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
       setNotice("The page is full. Erase something before pasting.");
       return true;
     }
-    // Each further paste lands a little further along, so pastes do not stack.
-    pasteCountRef.current += 1;
-    const shift = DUPLICATE_OFFSET * pasteCountRef.current;
-    const copies = source.map((st) => translateStroke(st, shift, shift));
+    const at = pasteAtRef.current;
+    const from = at && strokeBounds(source);
+    let dx: number;
+    let dy: number;
+    if (at && from) {
+      dx = at[0] - from.minX;
+      dy = at[1] - from.minY;
+    } else {
+      // Each further paste lands a little further along, so pastes do not stack.
+      pasteCountRef.current += 1;
+      dx = dy = DUPLICATE_OFFSET * pasteCountRef.current;
+    }
+    const copies = source.map((st) => translateStroke(st, dx, dy));
     pushHistory(prev);
     commitStrokes([...prev, ...copies]);
     setTool("select");
@@ -1882,6 +1910,20 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
       startPan(e);
       return;
     }
+    const press = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    if (e.button === 2 && e.pointerType !== "touch") {
+      pressRef.current = { ...press, opens: true };
+      if (e.pointerType === "mouse") {
+        containerRef.current?.setPointerCapture(e.pointerId);
+        return;
+      }
+      // A pen carries on: its side button is easy to hold by accident while
+      // writing, and that stroke must not be lost.
+    } else if (menuDismissedAtRef.current === e.timeStamp) {
+      pressRef.current = { ...press, opens: false };
+    } else if (pressRef.current?.id === e.pointerId) {
+      pressRef.current = null;
+    }
     if (e.pointerType === "touch") {
       touchesRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
       // Two fingers anywhere zoom the page, whether a finger draws or scrolls.
@@ -1999,7 +2041,7 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
     if (tool === "shapes") {
       const [sx, sy] = toLogical(e.clientX, e.clientY);
       if (shapeIdRef.current === "text") {
-        placeLabel(sx, sy);
+        if (pressRef.current?.id !== e.pointerId) placeLabel(sx, sy);
         return;
       }
       clearLive();
@@ -2087,6 +2129,10 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
   }
 
   function handlePointerMove(e: React.PointerEvent<HTMLDivElement>) {
+    const press = pressRef.current;
+    if (press?.id === e.pointerId && Math.hypot(e.clientX - press.x, e.clientY - press.y) > MENU_PRESS_SLOP_PX) {
+      pressRef.current = null;
+    }
     if (touchesRef.current.has(e.pointerId)) {
       touchesRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
       const pinch = pinchRef.current;
@@ -2263,7 +2309,41 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
 
   function handlePointerUp(e: React.PointerEvent<HTMLDivElement>) {
     endTouch(e.pointerId);
+    const press = pressRef.current;
+    if (press?.id === e.pointerId) {
+      pressRef.current = null;
+      if (e.type === "pointerup") {
+        abortGesture(e.pointerId);
+        if (press.opens) openMenu(press.x, press.y);
+        return;
+      }
+    }
     finalizeGesture(e.pointerId);
+  }
+
+  // Right-clicking acts on what is under the pointer: the selection if it is
+  // inside it, else the stroke there, else the page.
+  function openMenu(x: number, y: number) {
+    const at = toLogical(x, y);
+    const { scale } = dimsRef.current;
+    const b = strokeBounds(selectedRef.current);
+    const pad = SELECT_PAD_PX / scale;
+    const inside = b && at[0] >= b.minX - pad && at[0] <= b.maxX + pad && at[1] >= b.minY - pad && at[1] <= b.maxY + pad;
+    if (!inside) {
+      const hit = pickStrokeAt(localStrokesRef.current, at[0], at[1], { scale, halfWidth: strokeHalfWidth });
+      setSelection(hit ? [hit] : []);
+    }
+    const ink = strokeBounds(selectedRef.current);
+    const s = camRef.current.scale;
+    setMenu({ x, y, at, ...(ink ? { ink: { top: y + (ink.minY - at[1]) * s, bottom: y + (ink.maxY - at[1]) * s } } : {}) });
+  }
+
+  // With another tool in hand the selection only existed for the menu, so it
+  // goes too and the pen writes on. `toSelect` keeps it, to be moved about.
+  function closeMenu(toSelect = false) {
+    setMenu(null);
+    if (toSelect) setTool("select");
+    else if (toolRef.current !== "select") setSelection([]);
   }
 
   function handlePointerLeave(e: React.PointerEvent<HTMLDivElement>) {
@@ -2288,6 +2368,7 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
   }
 
   function handlePointerCancel(e: React.PointerEvent<HTMLDivElement>) {
+    if (pressRef.current?.id === e.pointerId) pressRef.current = null;
     endTouch(e.pointerId);
     abortGesture(e.pointerId);
   }
@@ -2402,41 +2483,35 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
     rebuild();
   }
 
-  // Applies a look to the selected ink: color and width go to pen strokes,
-  // the highlighter color to highlighter strokes.
-  function restyleSelection(look: { c?: string; w?: number; hlC?: string }) {
+  // Dragging a size slider changes the ink on every tick but is one undo step.
+  // Set to what the last tick committed until the slider is let go.
+  const resizeRunRef = useRef<Stroke[] | null>(null);
+
+  function endResize() {
+    resizeRunRef.current = null;
+  }
+
+  // Changes the look of the selected ink, pen and highlighter strokes each by
+  // their own values. The pen in hand keeps its own look.
+  function restyleSelection(look: PadRestyle) {
     const sel = selectedRef.current;
     if (sel.length === 0) return;
     const prev = localStrokesRef.current;
-    const changed = sel.map((stroke) => {
-      if (stroke.h) return look.hlC ? { ...stroke, c: look.hlC } : stroke;
-      const next: Stroke = { ...stroke };
-      if (look.c !== undefined) {
-        if (look.c === DEFAULT_INK) delete next.c;
-        else next.c = look.c;
-      }
-      if (look.w !== undefined) {
-        if (look.w === DEFAULT_WIDTH) delete next.w;
-        else next.w = look.w;
-      }
-      return next;
-    });
-    pushHistory(prev);
-    commitStrokes(prev.map((stroke) => {
-      const i = sel.indexOf(stroke);
-      return i >= 0 ? changed[i] : stroke;
-    }));
+    const changed = restyleStrokes(sel, look, LOOK_DEFAULTS);
+    const swap = new Map(sel.map((stroke, i) => [stroke, changed[i]]));
+    const next = prev.map((stroke) => swap.get(stroke) ?? stroke);
+    if (resizeRunRef.current !== prev) pushHistory(prev);
+    resizeRunRef.current = look.w !== undefined || look.hlW !== undefined ? next : null;
+    commitStrokes(next);
     setSelection(changed);
   }
 
   function pickInkColor(color: string) {
     setPrefs((p) => ({ ...p, color }));
-    if (toolRef.current === "select") restyleSelection({ c: color });
   }
 
   function pickInkWidth(width: number) {
     setPrefs((p) => ({ ...p, width }));
-    if (toolRef.current === "select") restyleSelection({ w: width });
   }
 
   function pickHighlightWidth(width: number) {
@@ -2469,7 +2544,6 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
 
   function pickHighlightColor(color: string) {
     setPrefs((p) => ({ ...p, hlColor: color }));
-    if (toolRef.current === "select") restyleSelection({ hlC: color });
   }
 
   function chooseTool(next: Tool, mode?: SelectMode) {
@@ -2530,6 +2604,7 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
   // Where pasted ink goes: under the ink already there, lined up with its
   // left edge, or near the view's top-left on an empty pad.
   function pasteOrigin(): [number, number] {
+    if (pasteAtRef.current) return pasteAtRef.current;
     const b = strokeBounds(localStrokesRef.current);
     if (b) return [b.minX, b.maxY + 40];
     const [x, y] = viewToWorld(0, 0);
@@ -2669,8 +2744,8 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
     spaceHeldRef.current = on;
     containerRef.current?.classList.toggle("is-space-pan", on);
   }
-  const actionsRef = useRef({ deleteSelection, undo, redo, importImage, importFromClipboard, importText, setSelection, copySelection, cutSelection, pasteInk, setNotice, zoomBy, setZoomTo, previewZoom, panBy, fitToInk, setSpacePan });
-  actionsRef.current = { deleteSelection, undo, redo, importImage, importFromClipboard, importText, setSelection, copySelection, cutSelection, pasteInk, setNotice, zoomBy, setZoomTo, previewZoom, panBy, fitToInk, setSpacePan };
+  const actionsRef = useRef({ deleteSelection, undo, redo, importImage, importFromClipboard, importText, setSelection, copySelection, cutSelection, pasteInk, setNotice, zoomBy, setZoomTo, previewZoom, panBy, fitToInk, setSpacePan, closeMenu });
+  actionsRef.current = { deleteSelection, undo, redo, importImage, importFromClipboard, importText, setSelection, copySelection, cutSelection, pasteInk, setNotice, zoomBy, setZoomTo, previewZoom, panBy, fitToInk, setSpacePan, closeMenu };
 
   // Ctrl+wheel (and a trackpad pinch, which arrives the same way) zooms toward
   // the pointer; a plain wheel or a two-finger trackpad scroll over the pad
@@ -2711,6 +2786,12 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape" && menuOpenRef.current) {
+        // Closes the menu only, not the pad behind it.
+        e.stopImmediatePropagation();
+        actionsRef.current.closeMenu();
+        return;
+      }
       if (!padTakesKeys(e.target, containerRef.current)) return;
       // Space held turns a mouse drag into a pan. Over the drawing area always;
       // elsewhere not on a focused button, where space presses it.
@@ -2810,6 +2891,7 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
   }, []);
 
   const hasSelection = selected.length > 0;
+  const selection = useMemo(() => selectionLook(selected, LOOK_DEFAULTS), [selected]);
 
   const railActions: PadRailActions = {
     chooseTool,
@@ -2834,11 +2916,59 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
     calculate: () => void calculateSelection(),
     duplicate: duplicateSelection,
     deleteSelection,
+    restyle: restyleSelection,
+    endRestyle: endResize,
     zoomIn: () => zoomBy(ZOOM_STEP),
     zoomOut: () => zoomBy(1 / ZOOM_STEP),
     zoomReset: () => zoomBy(0),
     fit: fitToInk,
     toggleFinger: toggleFingerDraw,
+  };
+  const limits = { penWidth: PEN_WIDTH_RANGE, hlWidth: HIGHLIGHT_WIDTH_RANGE, eraser: [ERASER_MIN_PX, ERASER_MAX_PX] as [number, number], zoom: [MIN_ZOOM, MAX_ZOOM] as [number, number] };
+
+  const menuActions: PadMenuActions = {
+    restyle: restyleSelection,
+    endRestyle: endResize,
+    copy: () => {
+      copySelection();
+      closeMenu();
+    },
+    duplicate: () => {
+      duplicateSelection();
+      closeMenu(true);
+    },
+    calculate: () => {
+      closeMenu(true);
+      void calculateSelection();
+    },
+    deleteSelection,
+    chooseTool: (next) => {
+      closeMenu();
+      chooseTool(next);
+    },
+    paste: () => {
+      pasteAtRef.current = menu?.at ?? null;
+      closeMenu();
+      void pasteFromButton().finally(() => {
+        pasteAtRef.current = null;
+      });
+    },
+    undo: () => {
+      closeMenu();
+      undo();
+    },
+    redo: () => {
+      closeMenu();
+      redo();
+    },
+    fit: () => {
+      closeMenu();
+      fitToInk();
+    },
+    dismiss: (pressedAt) => {
+      menuDismissedAtRef.current = pressedAt ?? null;
+      closeMenu();
+    },
   };
 
   return (
@@ -2861,7 +2991,15 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
         </p>
       ) : null}
       {onEdgeDrag ? <EdgeGrip edge="top" onDrag={onEdgeDrag} /> : null}
-      <div ref={stageRef} className="pad-stage">
+      <div
+        ref={stageRef}
+        className="pad-stage"
+        // Never the browser's menu over the pad, whichever way it was asked
+        // for (a long press too). Fields keep theirs, for paste and spelling.
+        onContextMenu={(e) => {
+          if (!isTypingTarget(e.target)) e.preventDefault();
+        }}
+      >
       {/* The box takes the input, not a canvas: the canvases cover the view
           plus a margin, and mid-zoom they may not reach every edge of it. */}
       <div
@@ -2895,8 +3033,8 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
         labelText={labelText}
         selectMode={selectMode}
         prefs={prefs}
-        limits={{ penWidth: PEN_WIDTH_RANGE, hlWidth: HIGHLIGHT_WIDTH_RANGE, eraser: [ERASER_MIN_PX, ERASER_MAX_PX], zoom: [MIN_ZOOM, MAX_ZOOM] }}
-        hasSelection={hasSelection}
+        limits={limits}
+        selection={selection}
         calcActive={calc !== null}
         calcBusy={calc?.busy ?? false}
         canUndo={history.length > 0}
@@ -2907,6 +3045,19 @@ function CanvasSurface({ strokes, onStrokesChange, paperStyle, onEdgeDrag, onLoo
         actions={railActions}
       />
       </div>
+      {menu ? (
+        <PadContextMenu
+          x={menu.x}
+          y={menu.y}
+          ink={menu.ink}
+          selection={menu.ink ? selection : null}
+          tool={tool}
+          limits={limits}
+          canUndo={history.length > 0}
+          canRedo={redoStack.length > 0}
+          actions={menuActions}
+        />
+      ) : null}
       {onEdgeDrag ? <EdgeGrip edge="bottom" onDrag={onEdgeDrag} /> : null}
     </div>
   );
@@ -3094,6 +3245,9 @@ function QuestionAnnotator({
         <canvas
           ref={canvasRef}
           className={`scratchpad-annotate-canvas${active ? " is-active" : ""}`}
+          onContextMenu={(e) => {
+            if (active) e.preventDefault();
+          }}
           onPointerDown={(e) => {
             if (!active) return;
             e.preventDefault();

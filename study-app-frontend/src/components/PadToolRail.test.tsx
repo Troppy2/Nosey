@@ -16,12 +16,15 @@ const prefs: PadRailPrefs = {
   hlPresets: [],
 };
 
+const penLook = { width: 2.4, mixed: false, color: "#26301f" };
+const hlLook = { width: 16, mixed: true, color: null };
+
 function actions(): PadRailActions {
   const fns = {} as Record<string, unknown>;
   for (const key of [
     "chooseTool", "chooseShape", "setLabelText", "setColor", "setWidth", "setHlColor", "setHlWidth", "setEraseMode", "setEraserPx", "setStraighten",
     "savePreset", "applyPreset", "deletePreset", "undo", "redo", "clear", "paste", "copy", "copyPicture", "calculate",
-    "duplicate", "deleteSelection", "zoomIn", "zoomOut", "zoomReset", "fit", "toggleFinger",
+    "restyle", "endRestyle", "duplicate", "deleteSelection", "zoomIn", "zoomOut", "zoomReset", "fit", "toggleFinger",
   ]) fns[key] = vi.fn();
   return fns as unknown as PadRailActions;
 }
@@ -37,7 +40,7 @@ function renderRail(overrides: Partial<React.ComponentProps<typeof PadToolRail>>
       selectMode="lasso"
       prefs={prefs}
       limits={{ penWidth: [1, 10], hlWidth: [8, 32], eraser: [6, 64], zoom: [0.1, 8] }}
-      hasSelection={false}
+      selection={null}
       calcActive={false}
       calcBusy={false}
       canUndo
@@ -111,15 +114,27 @@ describe("PadToolRail", () => {
     expect(a.chooseTool).toHaveBeenCalledWith("select", "box");
     expect(screen.queryByRole("button", { name: /Duplicate/ })).toBeNull();
     cleanup();
-    const b = renderRail({ tool: "select", hasSelection: true });
+    const b = renderRail({ tool: "select", selection: { pen: penLook, hl: null } });
     fireEvent.click(screen.getByRole("button", { name: /Duplicate/ }));
     expect(b.duplicate).toHaveBeenCalled();
   });
 
-  it("restyles a selection with colour only", () => {
-    renderRail({ tool: "select", hasSelection: true });
-    expect(screen.getByText("Restyle selection")).toBeTruthy();
-    expect(screen.queryByRole("slider")).toBeNull();
+  it("sizes the selected pen ink and highlighter separately", () => {
+    const a = renderRail({ tool: "select", selection: { pen: penLook, hl: hlLook } });
+    fireEvent.change(screen.getByRole("slider", { name: "Pen size" }), { target: { value: "5" } });
+    expect(a.restyle).toHaveBeenLastCalledWith({ w: 5 });
+    const hl = screen.getByRole("slider", { name: "Highlighter size" });
+    expect(hl.getAttribute("aria-valuetext")).toBe("Mixed");
+    fireEvent.change(hl, { target: { value: "24" } });
+    expect(a.restyle).toHaveBeenLastCalledWith({ hlW: 24 });
+    fireEvent.pointerUp(hl);
+    expect(a.endRestyle).toHaveBeenCalled();
+  });
+
+  it("shows only the size of the kind of ink selected", () => {
+    renderRail({ tool: "select", selection: { pen: null, hl: hlLook } });
+    expect(screen.getAllByRole("slider")).toHaveLength(1);
+    expect(screen.getByRole("slider", { name: "Highlighter size" })).toBeTruthy();
   });
 
   it("disables undo and redo from the history it is given", () => {

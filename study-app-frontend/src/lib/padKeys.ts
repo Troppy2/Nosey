@@ -2,8 +2,9 @@
 // pad (the KojoCode dock, a lesson) stays mounted while you type somewhere else.
 
 /** Everything you can type into. Monaco types into a plain div (EditContext), so it is
- * matched by its wrapper: it is neither an input nor contenteditable. */
-const TYPING = "input, textarea, select, [contenteditable]:not([contenteditable='false']), [role='textbox'], .monaco-editor, .cm-editor, math-field";
+ * matched by its wrapper: it is neither an input nor contenteditable. A size slider is
+ * an input nobody types into, so undo still works right after dragging one. */
+const TYPING = "input:not([type='range']), textarea, select, [contenteditable]:not([contenteditable='false']), [role='textbox'], .monaco-editor, .cm-editor, math-field";
 
 export function isTypingTarget(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest(TYPING) !== null;
