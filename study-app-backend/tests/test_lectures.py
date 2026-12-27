@@ -292,3 +292,27 @@ async def test_a_lecture_lists_its_practice_questions(client, seeded, db_session
     kadane = (await client.get("/leetcode/lectures/kadane")).json()
     assert len(kadane["practice"]) == len(HAND_PICKED["kadane"])
     assert kadane["problem_slug"] not in {p["slug"] for p in kadane["practice"]}
+
+
+def _with_plan(**plan):
+    steps = [{"pointers": [{"name": "i", "on": "nums", "at": 0}]}, {"note": "O(n)", "say": "The plan never speaks."}]
+    words = [{"say": "Start at the 2, it is O(n)."}, {"say": "Then dp[i]."}]
+    old = [{**w, "strokes": [{"points": [1, 1, 9, 9]}], "labels": []} for w in words]
+    board = {"structures": [{"id": "nums", "kind": "array", "values": [2, 7]}], "steps": steps, **plan}
+    return {"title": "T", "theory_frames": [dict(f) for f in old], "frames": [dict(f) for f in old], "board": board}
+
+
+def test_a_planned_board_replaces_the_ink_but_never_the_words():
+    lecture = _with_plan()
+    said = ls.spoken_lines(lecture)
+    drawn = ls.relayout_lecture(lecture)
+    assert any(label["text"] == "7" and "size" in label for label in drawn["frames"][0]["labels"])
+    assert ls.spoken_lines(drawn) == said  # recordings are keyed on these
+    assert "board" not in drawn  # the plan is not sent to the player
+    assert drawn["theory_frames"][0]["strokes"][0]["points"] == [1, 1, 9, 9]  # no plan: the old ink stays
+
+
+@pytest.mark.parametrize("plan", [{"steps": [{}]}, {"structures": []}])
+def test_a_plan_that_does_not_fit_the_words_keeps_the_old_ink(plan):
+    drawn = ls.relayout_lecture(_with_plan(**plan))
+    assert drawn["frames"][0]["strokes"][0]["points"] == [1, 1, 9, 9]

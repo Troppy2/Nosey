@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from src.services.solution_walkthrough import SAY_CHARS, _text, normalize_sketch
+from src.services.whiteboard_layout import compile_board
 
 MAX_THEORY = 6
 MAX_SIGNALS = 5
@@ -156,11 +157,25 @@ def lecture_problems(lecture: dict[str, Any]) -> list[str]:
     return issues
 
 
+# A chapter's ink, and the whiteboard plan that replaces it when the lecture has one.
+BOARD_PLANS = {"theory_frames": "theory_board", "frames": "board"}
+
+
+def _drawn_from_plan(plan: Any, frames: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The plan's drawing under the words already in `frames`, or [] if they do not match
+    step for step. The words are never the plan's: recordings are keyed on them."""
+    drawn = compile_board(plan)
+    if len(drawn) != len(frames):
+        return []
+    return [{**new, "say": old.get("say", "")} for new, old in zip(drawn, frames)]
+
+
 def relayout_lecture(lecture: dict[str, Any]) -> dict[str, Any]:
-    """Re-run the ink cleanup when serving (idempotent), like walkthroughs."""
-    for key in ("theory_frames", "frames"):
+    """Draw the boards when serving, like walkthroughs: from the plan, else the old ink."""
+    for key, plan_key in BOARD_PLANS.items():
+        plan = lecture.pop(plan_key, None)
         if isinstance(lecture.get(key), list):
-            lecture[key] = normalize_sketch({"frames": lecture[key]})
+            lecture[key] = _drawn_from_plan(plan, lecture[key]) or normalize_sketch({"frames": lecture[key]})
     return lecture
 
 
