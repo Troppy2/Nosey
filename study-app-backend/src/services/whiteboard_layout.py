@@ -30,7 +30,7 @@ MAX_SLOTS = 10
 MAX_VARS = 6
 CHAR_W = 0.8  # width of a pen letter relative to its cap height
 
-MAIN_KINDS = ("array", "grid", "tree", "graph", "list", "queue")
+MAIN_KINDS = ("array", "grid", "tree", "graph", "forest", "list", "queue")
 SIDE_KINDS = ("map", "set", "stack")
 KIND_ALIASES = {
     "string": "array", "dp": "array", "matrix": "grid", "table": "grid", "hashmap": "map", "dict": "map",
@@ -130,13 +130,14 @@ class Structure:
         self.uses_pointers = self.uses_window = self.uses_arcs = False
         self.pad_left = self.pad_right = False
         self.edges: list[tuple[int, int, str]] = []
-        self.links: Optional[list[tuple[int, int]]] = None
+        self.up: list[int] = []  # forest only: each node's parent, a root being its own
         self.directed = bool(raw.get("directed"))
         self.row_labels = [_s(v, 5) for v in _list(raw.get("row_labels"))][:MAX_GRID]
         self.col_labels = [_s(v, 5) for v in _list(raw.get("col_labels"))][:MAX_GRID]
         self.pos: list[tuple[float, float]] = []
         self.crossed: set[int] = set()  # queue entries that were taken out
         self.max_slots = 0
+        self.levels = 1  # forest only: the deepest it ever gets
         self.widest = 1  # characters in the longest value it ever holds
         values = raw.get("values", raw.get("rows", raw.get("entries", raw.get("nodes"))))
         if isinstance(values, str):
@@ -155,9 +156,15 @@ class Structure:
             nodes = [_s(v.get("id") if isinstance(v, dict) else v, 5) for v in _list(values)][:10]
             self.cells = list(dict.fromkeys(n for n in nodes if n))
             self._place_graph(raw)
+        elif kind == "forest":
+            self.cells = list(dict.fromkeys(n for n in (_s(v, 5) for v in _list(values)) if n))[:10]
+            parents = [_s(v, 5) for v in _list(raw.get("parents"))]
+            self.up = list(range(len(self.cells)))
+            for i, parent in enumerate(parents[:len(self.cells)]):
+                self._hang(i, parent)
         else:
             self.cells = [_s(v, 6) for v in _list(values)][:MAX_CELLS]
-        self.start_empty = not self.cells
+        self.start_empty = not self.cells or raw.get("later") is True  # drawn when a step first touches it
         self.note_slots()
 
     # Positions are in the structure's own units; layout scales them to the board.
@@ -213,9 +220,29 @@ class Structure:
         self.pos = [(rx * math.cos(-math.pi / 2 + 2 * math.pi * i / max(1, n)),
                      ry * math.sin(-math.pi / 2 + 2 * math.pi * i / max(1, n))) for i in range(n)]
 
+    def _hang(self, node: int, parent: str) -> bool:
+        """Points a forest node at a parent. A loop would have no root to draw under."""
+        if parent not in self.cells:
+            return False
+        to = top = self.cells.index(parent)
+        while top != node and self.up[top] != top:
+            top = self.up[top]
+        if top == node and to != node:
+            return False
+        self.up[node] = to
+        return True
+
+    def _depth(self, node: int) -> int:
+        depth = 0
+        while self.up[node] != node:
+            node, depth = self.up[node], depth + 1
+        return depth
+
     def note_slots(self) -> None:
         if isinstance(self.cells, (list, dict)):
             self.max_slots = max(self.max_slots, len(self.cells))
+        if self.kind == "forest":
+            self.levels = max([self.levels, *(self._depth(i) + 1 for i in range(len(self.cells)))])
         if self.kind in ("array", "list", "queue", "grid"):
             flat = [v for row in self.cells for v in row] if self.kind == "grid" else self.cells
             self.widest = max([self.widest, *(len(v) for v in flat)])
@@ -230,7 +257,7 @@ class Structure:
             return None
         if self.kind == "map":
             return _s(at, 8) if _s(at, 8) in self.cells else None
-        if self.kind == "graph":
+        if self.kind in ("graph", "forest"):
             return self.cells.index(_s(at, 5)) if _s(at, 5) in self.cells else None
         if self.kind == "set" and _s(at, 6) in self.cells:
             return self.cells.index(_s(at, 6))
@@ -279,6 +306,8 @@ class Structure:
             out = 6.0 if self.uses_pointers else 0.0
             xs, ys = [p[0] for p in self.pos], [p[1] for p in self.pos]
             return max(xs) - min(xs) + 7.5 + 2 * out, head + max(ys) - min(ys) + 7.5 + 2 * out
+        if k == "forest":
+            return len(self.cells) * 9.5, head + self.levels * 11.5 - 3.5
         if k == "map":
             return 24.0, head + 1 + max(1, self.max_slots) * self.ROW_H
         if k == "set":
@@ -351,21 +380,17 @@ class Structure:
             links = state["links"].get(sid)
             # Once arrows move, a crossed off node is out of the list: none of them touch it.
             gone = {at for at, style in state["marks"].get(sid, {}).items() if style == "done"} if links is not None else set()
+            for a, b in state["extra"].get(sid, []):
+                self._arc(out, a, b, mid(a), mid(b), y - 0.4 * k, k)
             for a, b in links if links is not None else [(i, i + 1) for i in range(n - 1)]:
                 if a in gone or b in gone:
                     continue
                 if abs(a - b) == 1:
                     side = 1 if b > a else -1
                     x0, x1 = mid(a) + side * (cw / 2 + 0.4 * k), mid(b) - side * (cw / 2 + 0.4 * k)
-                    strokes = _arrow(x0, y + ch / 2, x1, y + ch / 2, "ink" if b > a else "red", 1.1 * k)
+                    out[f"{sid}:link:{a}:{b}"] = _item(_arrow(x0, y + ch / 2, x1, y + ch / 2, "ink" if b > a else "red", 1.1 * k))
                 else:
-                    # One curve over the nodes it skips; enough points for the pen to round it.
-                    foot, points = y - 0.4 * k, []
-                    for step in range(25):
-                        t = step / 24
-                        points += [mid(a) + (mid(b) - mid(a)) * t, foot - 2.8 * k * math.sin(math.pi * t) ** 0.7]
-                    strokes = [_line(points, "red"), _arrow(points[-6], points[-5], points[-2], points[-1], "red", 1.1 * k)[1]]
-                out[f"{sid}:link:{a}:{b}"] = _item(strokes)
+                    self._arc(out, a, b, mid(a), mid(b), y - 0.4 * k, k)
         if self.kind == "array" and n:
             out[f"{sid}:index"] = _item(labels=[_label(mid(i), y + ch + 2.7 * k, str(i), 2.0 * k, cw * 0.6) for i in range(n)])
         for i, style in marks.items():
@@ -379,6 +404,21 @@ class Structure:
             out[f"{sid}:ptr:{i}:{text}"] = _item(
                 _arrow(mid(i), base + 4.2 * k, mid(i), base + 0.6 * k, color, 1.1 * k),
                 [_label(mid(i), base + 7.4 * k, text, 2.4 * k, room, color)])
+
+    def _arc(self, out: Board, a: int, b: int, x0: float, x1: float, foot: float, k: float) -> None:
+        """One curve over the nodes it skips; enough points for the pen to round it."""
+        points: list[float] = []
+        for step in range(25):
+            t = step / 24
+            points += [x0 + (x1 - x0) * t, foot - 2.8 * k * math.sin(math.pi * t) ** 0.7]
+        out[f"{self.sid}:link:{a}:{b}"] = _item(
+            [_line(points, "red"), _arrow(points[-6], points[-5], points[-2], points[-1], "red", 1.1 * k)[1]])
+
+    def foot(self, i: int, x: float, y: float, k: float) -> tuple[float, float, float]:
+        """Middle, top and bottom of a list node, for a line that leaves the list."""
+        cw = self.cell_w * k
+        top = y + ((4.6 if self.name else 0) + (4.0 if self.uses_arcs else 0)) * k
+        return x + i * (cw + 4.5 * k) + cw / 2, top, top + self.CELL_H * k
 
     def _draw_grid(self, out: Board, state: dict, x: float, y: float, k: float, marks: dict, pointers: dict) -> None:
         rows, cols, cw, ch, sid = len(self.cells), len(self.cells[0]), self.grid_w * k, 6.4 * k, self.sid
@@ -400,16 +440,22 @@ class Structure:
 
     def _nodes(self, out: Board, state: dict, at: Callable[[int], tuple[float, float]], k: float, marks: dict) -> None:
         r = 3.2 * k
-        for a, b, weight in self.edges:
+        # Edges a step picked turn green; one the graph did not have is added in red.
+        picked = state["links"].get(self.sid, []) if self.kind == "graph" else []
+        known = {(a, b) for a, b, _ in self.edges} | ({(b, a) for a, b, _ in self.edges} if not self.directed else set())
+        added = [(a, b, "") for a, b in picked if (a, b) not in known]
+        for a, b, weight in self.edges + added:
             (ax, ay), (bx, by) = at(a), at(b)
             d = math.hypot(bx - ax, by - ay) or 1
             ux, uy = (bx - ax) / d, (by - ay) / d
             ends = (ax + ux * r, ay + uy * r, bx - ux * (r + 0.3 * k), by - uy * (r + 0.3 * k))
-            strokes = _arrow(*ends, "ink", 1.2 * k) if self.directed else [_line(list(ends))]
+            hot = (a, b) in picked or (not self.directed and (b, a) in picked)
+            color = "red" if (a, b, weight) in added else "green" if hot else "ink"
+            strokes = _arrow(*ends, color, 1.2 * k) if self.directed else [_line(list(ends), color)]
             labels = []
             if weight:
                 labels.append(_label((ax + bx) / 2 - uy * 1.8 * k, (ay + by) / 2 + ux * 1.8 * k + 0.9 * k, weight, 1.9 * k, 5 * k, "blue"))
-            out[f"{self.sid}:edge:{a}:{b}"] = _item(strokes, labels)
+            out[f"{self.sid}:edge:{a}:{b}:{color}"] = _item(strokes, labels)
         for i, text in enumerate(self.cells):
             if text is None or self.pos[i][1] == -1.0 and self.kind == "tree":
                 continue
@@ -432,6 +478,25 @@ class Structure:
             text = ",".join(names)
             out[f"{self.sid}:ptr:{i}:{text}"] = _item(labels=[
                 _label(cx - 4.4 * k, cy + 1 * k, text, 2.2 * k, 6.2 * k, state["colors"][names[0]], "end")])
+
+    def _draw_forest(self, out: Board, state: dict, x: float, y: float, k: float, marks: dict, pointers: dict) -> None:
+        """Every node keeps its column and drops a level when its root is hung under
+        another, so only what a union moved is drawn again. Arrows go up to the parent."""
+        r = 3.2 * k
+
+        def at(i: int) -> tuple[float, float]:
+            return x + (i + 0.5) * 9.5 * k, y + (4 + self._depth(i) * 11.5) * k
+
+        for i, text in enumerate(self.cells):
+            (cx, cy), up = at(i), self.up[i]
+            out[f"{self.sid}:node:{i}:{cy:.1f}"] = _item([_ring(cx, cy, r, r, "ink")], [_label(cx, cy + 1.25 * k, text, 2.5 * k, r * 1.45)])
+            if up != i:
+                px, py = at(up)
+                d = math.hypot(px - cx, py - cy)
+                ux, uy = (px - cx) / d * (r + 0.3 * k), (py - cy) / d * (r + 0.3 * k)
+                out[f"{self.sid}:edge:{i}:{up}:{cy:.1f}"] = _item(_arrow(cx + ux, cy + uy, px - ux, py - uy, "ink", 1.2 * k))
+            if i in marks:
+                self._mark(out, f"{i}:{cy:.1f}", marks[i], cx, cy, r * 1.24, r * 1.24)
 
     def _draw_graph(self, out: Board, state: dict, x: float, y: float, k: float, marks: dict, pointers: dict) -> None:
         pad = 3.75 + (6.0 if self.uses_pointers else 0)
@@ -527,6 +592,8 @@ def _apply(step: dict[str, Any], structures: dict[str, Structure], state: dict[s
         elif (at := s.index(raw["at"])) is not None and s.kind not in ("set", "graph"):
             if s.kind == "grid":
                 s.cells[at[0]][at[1]] = value[:5]
+            elif s.kind == "forest":
+                s._hang(at, value[:5])
             else:
                 s.cells[at] = value
             touch(s)
@@ -617,10 +684,16 @@ def _apply(step: dict[str, Any], structures: dict[str, Structure], state: dict[s
 
     for raw in _dicts(step.get("links")):
         s = target(raw)
-        if s is None or s.kind != "list":
+        if s is None or s.kind not in ("list", "graph"):
             continue
         pairs = [(s.index(p[0]), None if p[1] is None else s.index(p[1]), p[1] is None)
                  for p in _list(raw.get("pairs")) if isinstance(p, list) and len(p) == 2]
+        if s.kind == "graph" or raw.get("extra") is True:
+            # Edges a step picks in a graph, or a second arrow in a list (a random pointer): they add up.
+            kept = state["links" if s.kind == "graph" else "extra"].setdefault(s.sid, [])
+            kept += [(a, b) for a, b, _ in pairs if a is not None and b is not None and a != b and (a, b) not in kept]
+            touch(s)
+            continue
         # A node has one next. The plan names the ones that change; every other arrow stays.
         links = state["links"].get(s.sid)
         nexts = dict(links if links is not None else [(i, i + 1) for i in range(len(s.cells) - 1)])
@@ -634,6 +707,16 @@ def _apply(step: dict[str, Any], structures: dict[str, Structure], state: dict[s
                     del nexts[b]
         state["links"][s.sid] = sorted(nexts.items())
         touch(s)
+
+    for raw in _dicts(step.get("ties")):
+        # Lines from the nodes of one list to the nodes of the list under it: which copy belongs to which.
+        a, b = structures.get(_s(raw.get("on"), 14)), structures.get(_s(raw.get("to"), 14))
+        if a is None or b is None or a.kind != "list" or b.kind != "list" or a is b:
+            continue
+        for i in range(min(len(a.cells), len(b.cells))):
+            if (a.sid, b.sid, i) not in state["ties"]:
+                state["ties"].append((a.sid, b.sid, i))
+        touch(b)
 
     if isinstance(step.get("vars"), dict):
         for name, value in step["vars"].items():
@@ -657,7 +740,7 @@ def _build(data: dict[str, Any]) -> dict[str, Structure]:
             continue
         sid = _s(raw.get("id"), 14) or f"s{n}"
         s = Structure(sid, kind, raw)
-        if kind in ("grid", "tree", "graph", "list") and not s.cells:
+        if kind in ("grid", "tree", "graph", "forest", "list") and not s.cells:
             continue
         out[sid] = s
     return out
@@ -665,7 +748,7 @@ def _build(data: dict[str, Any]) -> dict[str, Structure]:
 
 def _run(data: dict[str, Any], structures: dict[str, Structure], visit: Callable[[int, dict, dict[str, Any]], None]) -> None:
     state: dict[str, Any] = {
-        "marks": {}, "pointers": {}, "windows": {}, "links": {}, "vars": {}, "colors": {}, "note": "", "answer": "",
+        "marks": {}, "pointers": {}, "windows": {}, "links": {}, "extra": {}, "ties": [], "vars": {}, "colors": {}, "note": "", "answer": "",
         "slots": {sid: list(s.cells) for sid, s in structures.items() if s.kind in ("map", "set")},
         # The input is on the board from the start; an empty helper is drawn when first used.
         "seen": {sid for sid, s in structures.items() if not s.start_empty},
@@ -713,7 +796,7 @@ def compile_board(data: Any) -> list[dict[str, Any]]:
                 s.max_slots = max(s.max_slots, len(state["slots"][sid]))
             s.uses_pointers |= bool(state["pointers"].get(sid))
             s.uses_window |= sid in state["windows"]
-            s.uses_arcs |= any(abs(a - b) > 1 for a, b in state["links"].get(sid, []))
+            s.uses_arcs |= sid in state["extra"] or any(abs(a - b) > 1 for a, b in state["links"].get(sid, []))
             s.pad_left |= -1 in state["pointers"].get(sid, {})
             s.pad_right |= s.kind == "array" and any(at == len(s.cells) for at in state["pointers"].get(sid, {}))
         for name, value in state["vars"].items():
@@ -722,7 +805,7 @@ def compile_board(data: Any) -> list[dict[str, Any]]:
             longest["var"] = max(longest["var"], len(name) + 3 + len(value))
 
     _run(data, structures, measure)
-    needs = {sid: (s.max_slots, s.uses_pointers, s.uses_window, s.uses_arcs, s.pad_left, s.pad_right, s.widest) for sid, s in structures.items()}
+    needs = {sid: (s.max_slots, s.uses_pointers, s.uses_window, s.uses_arcs, s.pad_left, s.pad_right, s.widest, s.levels) for sid, s in structures.items()}
 
     main = [s for s in structures.values() if s.kind in MAIN_KINDS]
     side = [s for s in structures.values() if s.kind in SIDE_KINDS]
@@ -735,7 +818,7 @@ def compile_board(data: Any) -> list[dict[str, Any]]:
     # Pass 2: play it again on fresh copies and draw each step.
     structures = _build(data)
     for sid, s in structures.items():
-        s.max_slots, s.uses_pointers, s.uses_window, s.uses_arcs, s.pad_left, s.pad_right, s.widest = needs[sid]
+        s.max_slots, s.uses_pointers, s.uses_window, s.uses_arcs, s.pad_left, s.pad_right, s.widest, s.levels = needs[sid]
     main, side = [structures[s.sid] for s in main], [structures[s.sid] for s in side]
     spots, _ = _stack_up(main, 4.0, top, 60.0 if has_side else 92.0, 49.0 - top, 1.8)
     var_size = min(3.0, 28.0 / (max(1, longest["var"]) * CHAR_W))
@@ -753,6 +836,9 @@ def compile_board(data: Any) -> list[dict[str, Any]]:
         for sid, s in structures.items():
             if sid in state["seen"]:
                 board.update(s.draw(state, *spots[sid]))
+        for a, b, i in state["ties"]:
+            (x0, _, low), (x1, high, _) = structures[a].foot(i, *spots[a]), structures[b].foot(i, *spots[b])
+            board[f"{b}:link:tie:{a}:{i}"] = _item([_line([x0, low + 0.5, x1, high - 0.5], "blue")])
         for name, value in state["vars"].items():
             y = top + 3.4 + seen_vars.index(name) * var_row
             head = f"{name} ="

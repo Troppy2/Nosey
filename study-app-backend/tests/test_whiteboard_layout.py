@@ -179,3 +179,43 @@ def test_compiling_does_not_change_the_plan():
     for name in ALL:
         assert wb.compile_board(ALL[name]) == wb.compile_board(ALL[name])
     assert ALL == before
+
+
+def _texts(frames, at):
+    return {label["text"]: label for label in _on_board(frames, at, "labels")}
+
+
+def test_a_union_hangs_one_tree_under_another_and_moves_nothing_sideways():
+    frames = wb.compile_board({
+        "structures": [{"id": "f", "name": " ", "kind": "forest", "nodes": ["a", "b", "c"], "parents": ["a", "a", "c"]}],
+        "steps": [{}, {"set": {"on": "f", "at": "c", "value": "b"}}, {"set": {"on": "f", "at": "a", "value": "c"}}],
+    })
+    before, after = _texts(frames, 0), _texts(frames, 1)
+    assert before["a"]["y"] == before["c"]["y"] < before["b"]["y"]  # two roots, b under a
+    assert after["a"]["y"] < after["b"]["y"] < after["c"]["y"]
+    assert [after[n]["x"] for n in "abc"] == [before[n]["x"] for n in "abc"]
+    assert len(frames[1]["labels"]) == 1  # only c is written again
+    # A loop has no root to draw under, so that step changes nothing.
+    assert not frames[2]["strokes"] and not frames[2]["labels"]
+
+
+def test_picked_graph_edges_turn_green_and_a_new_one_is_added_in_red():
+    plan = copy.deepcopy(GRAPH)
+    plan["steps"] = [{}, {"links": {"on": "g", "pairs": [["A", "B"]]}}, {"links": {"on": "g", "pairs": [["C", "A"]]}}]
+    frames = wb.compile_board(plan)
+    assert {s["color"] for s in frames[1]["strokes"]} == {"green"}
+    assert {s["color"] for s in frames[2]["strokes"]} == {"red"}
+    assert "until" not in frames[1]["strokes"][0]  # the picked edge stays picked
+
+
+def test_a_random_pointer_is_a_second_arrow_and_the_next_arrows_stay():
+    lists = [{"id": "old", "kind": "list", "values": ["A", "B", "C"]}, {"id": "new", "kind": "list", "values": ["a", "b", "c"], "later": True}]
+    frames = wb.compile_board({"structures": lists, "steps": [
+        {"links": {"on": "old", "pairs": [[2, 0]], "extra": True}},
+        {"ties": {"on": "old", "to": "new"}},
+    ]})
+    assert "a" not in _texts(frames, 0) and "a" in _texts(frames, 1)  # drawn when first touched
+    assert not any("until" in s for s in frames[0]["strokes"])
+    assert sum(s["color"] == "red" for s in frames[0]["strokes"]) == 2  # the curve and its head
+    ties = [s["points"] for s in frames[1]["strokes"] if s["color"] == "blue"]
+    assert len(ties) == 3 and all(p[1] < p[3] for p in ties)
