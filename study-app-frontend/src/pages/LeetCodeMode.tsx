@@ -108,7 +108,7 @@ import {
 } from "../lib/api";
 import { runPythonLeetCode, statementAllowsAnyOrder, traceLeetCodeExecution, type RunnerErrorInfo, type RunnerResult, type TraceResult } from "../lib/pyodideRunner";
 import { verifyGeneratedProblem } from "../lib/verifyGeneratedProblem";
-import { sanitizeLeetCodeHtml } from "../lib/leetcodeHtml";
+import { isStatementUnedited, linkedStatementSlug, sanitizeLeetCodeHtml, statementToMarkdown } from "../lib/leetcodeHtml";
 import { PROBLEM_ROWS as TAXONOMY_PROBLEM_ROWS, SUBTOPICS_BY_TOPIC } from "../data/leetcodeTaxonomy";
 import { ExecutionVisualizer } from "../components/ExecutionVisualizer";
 import { Link, useLocation, useNavigate } from "react-router-dom";
@@ -711,15 +711,6 @@ function parseLeetCodeSlug(input: string): string | null {
   return null;
 }
 
-// Convert LeetCode statement HTML into readable plain text for the stored description.
-// DOMParser is used (not innerHTML) so no scripts run and no remote resources load.
-function htmlToText(html: string): string {
-  if (!html) return "";
-  if (typeof DOMParser === "undefined") return html;
-  const parsed = new DOMParser().parseFromString(html, "text/html");
-  return (parsed.body.textContent || "").replace(/\n{3,}/g, "\n\n").trim();
-}
-
 function customDifficulty(value: string): Difficulty {
   return value === "Easy" || value === "Medium" || value === "Hard" ? value : "Unknown";
 }
@@ -761,13 +752,14 @@ function customToProblem(cp: LCCustomProblem): Problem {
 
 // Synthesize the LeetCodeProblemData the problem view expects (examples from the
 // user's test cases, starter code as the runnable snippet) so custom problems run
-// through the exact same Run/Grade/Visualize path as official ones.
-function customToProblemData(cp: LCCustomProblem): LeetCodeProblemData {
+// through the exact same Run/Grade/Visualize path as official ones. A problem added by
+// link also takes LeetCode's own statement and tags (`official`) once they have loaded.
+function customToProblemData(cp: LCCustomProblem, official?: LeetCodeProblemData): LeetCodeProblemData {
   return {
     title: cp.title,
     title_slug: cp.slug,
     difficulty: cp.difficulty === "unknown" ? "" : cp.difficulty,
-    content_html: "",
+    content_html: official?.content_html ?? "",
     examples: cp.test_cases.map((tc, index) => ({
       index: index + 1,
       input_text: tc.input_text,
@@ -776,7 +768,7 @@ function customToProblemData(cp: LCCustomProblem): LeetCodeProblemData {
     })),
     example_testcases: [],
     python_snippet: cp.starter_code,
-    topic_tags: splitTopics(cp.topic).map((name) => ({ name, slug: name })),
+    topic_tags: official?.topic_tags ?? splitTopics(cp.topic).map((name) => ({ name, slug: name })),
   };
 }
 
@@ -2646,7 +2638,16 @@ export default function LeetCodeMode() {
   }
   const isStreakChallengeProblem = isRescueSlug(currentProblem?.slug);
   const currentProblemState = currentProblem ? problemStates[currentProblem.slug] : undefined;
-  const currentProblemData = currentCustomProblem ? customToProblemData(currentCustomProblem) : currentProblemState?.data;
+  // LeetCode's copy of a problem the user added by link. Dropped when they have rewritten
+  // the write-up, and absent until it loads (or if it cannot), when the saved copy shows.
+  const linkedSlug = linkedStatementSlug(currentCustomProblem);
+  const linkedData = linkedSlug ? problemStates[linkedSlug]?.data : undefined;
+  const linkedOfficial = useMemo(
+    () => (linkedData && isStatementUnedited(currentCustomProblem?.description ?? "", linkedData.content_html) ? linkedData : undefined),
+    [linkedData, currentCustomProblem?.description],
+  );
+  const showsOfficialStatement = !isCustomProblem || Boolean(linkedOfficial);
+  const currentProblemData = currentCustomProblem ? customToProblemData(currentCustomProblem, linkedOfficial) : currentProblemState?.data;
   const currentCustomCases = currentProblem ? customCases[currentProblem.slug] ?? [] : [];
   const currentCodeWorkspace = currentProblem ? codeWorkspaces[currentProblem.slug] ?? null : null;
   const currentCodeTab = currentCodeWorkspace?.tabs.find((tab) => tab.id === currentCodeWorkspace.activeTabId) ?? currentCodeWorkspace?.tabs[0] ?? null;
@@ -2990,6 +2991,15 @@ export default function LeetCodeMode() {
         }));
       });
   }, [currentProblem, problemStates]);
+
+  // Same for a problem added by link. One try: on a failure the saved copy stays up.
+  useEffect(() => {
+    if (!linkedSlug || problemStates[linkedSlug]) return;
+    setProblemStates((prev) => ({ ...prev, [linkedSlug]: { loading: true } }));
+    fetchLeetCodeProblem(linkedSlug)
+      .then((data) => setProblemStates((prev) => ({ ...prev, [linkedSlug]: { loading: false, data } })))
+      .catch(() => setProblemStates((prev) => ({ ...prev, [linkedSlug]: { loading: false, error: "unavailable" } })));
+  }, [linkedSlug, problemStates]);
 
   // Pass 3 drills force a timer: auto-start it once when such a problem opens and no timer
   // is running. Keyed on the opened slug + drills so it fires on open (or when a pass is
@@ -3997,7 +4007,7 @@ export default function LeetCodeMode() {
           data.difficulty === "Easy" || data.difficulty === "Medium" || data.difficulty === "Hard"
             ? data.difficulty
             : "unknown",
-        description: htmlToText(data.content_html),
+        description: statementToMarkdown(data.content_html),
         url: canonicalUrl,
         starter_code: data.python_snippet ?? "",
         test_cases: data.examples.map((example) => ({
@@ -4575,7 +4585,7 @@ export default function LeetCodeMode() {
     markRunError(runModel);
     try {
       const allCases = [...officialCases, ...validCustomCases];
-      const result = await runPythonLeetCode(codeToRun, allCases, { anyOrder: statementAllowsAnyOrder(problemDataAtRun.content_html) });
+      const result = await runPythonLeetCode(codeToRun, allCases, { anyOrder: statementAllowsAnyOrder(problemDataAtRun.content_html || customProblems.find((cp) => cp.slug === problemAtRun.slug)?.description) });
       // The result view shows each case's input beside its output, as LeetCode does.
       const inputs = new Map(allCases.map((item) => [item.label, item.inputText]));
       const errorInfo = result.error_info
@@ -4767,7 +4777,11 @@ export default function LeetCodeMode() {
       setCodeWorkspaces((prev) => ({ ...prev, [problemSlug]: normalizedWorkspace }));
       saveCodeWorkspace(problemSlug, normalizedWorkspace);
     } else {
-      setCodeWorkspaces((prev) => ({ ...prev, [problemSlug]: workspace }));
+      // A custom problem has its starter code from the first render, so the seeding effect
+      // may already have filled a tab. An empty workspace must not wipe that.
+      setCodeWorkspaces((prev) =>
+        !hasLocalCode && prev[problemSlug]?.tabs.some((tab) => tab.code.trim()) ? prev : { ...prev, [problemSlug]: workspace },
+      );
     }
 
     // DB fallback: if localStorage has no user code, fetch from DB (cross-device restore).
@@ -5040,7 +5054,7 @@ export default function LeetCodeMode() {
     if (!currentProblem) return "";
     const statement =
       currentCustomProblem?.description ||
-      (currentProblemData?.content_html ? htmlToText(currentProblemData.content_html) : "");
+      statementToMarkdown(currentProblemData?.content_html ?? "");
     const parts = [
       `Problem: ${currentProblem.title}`,
       statement ? `Statement:\n${statement.slice(0, 4000)}` : "",
@@ -7917,7 +7931,7 @@ export default function LeetCodeMode() {
       <div className="lc-editor-body" data-mobile-pane={mobilePane}>
         <aside className="lc-problem-pane">
           <div className="lc-problem-source">
-            <span>{isCustomProblem ? "Custom problem" : currentProblem.isOfficial ? "Official LeetCode statement" : "Reference-only topic"}</span>
+            <span>{!showsOfficialStatement ? "Custom problem" : currentProblem.isOfficial || linkedOfficial ? "Official LeetCode statement" : "Reference-only topic"}</span>
             <div className="lc-row-actions">
               {!isCustomProblem || currentCustomProblem?.url ? (
                 <a href={currentProblem.url} target="_blank" rel="noreferrer"><ExternalLink size={15} /> Source</a>
@@ -7974,7 +7988,7 @@ export default function LeetCodeMode() {
             </div>
           ) : null}
 
-          {isCustomProblem && currentCustomProblem ? (
+          {currentCustomProblem && !showsOfficialStatement ? (
             currentCustomProblem.description.trim() ? (
               <div className="lc-custom-statement">
                 <MarkdownContent content={currentCustomProblem.description} enableCodeCopy />
@@ -7986,7 +8000,7 @@ export default function LeetCodeMode() {
             )
           ) : null}
 
-          {currentProblemData && !isCustomProblem ? (
+          {currentProblemData && showsOfficialStatement ? (
             <>
               {interviewRealism ? null : (
                 <div className="lc-topic-tags">
@@ -8291,7 +8305,7 @@ export default function LeetCodeMode() {
               slug={currentProblem.slug}
               problemTitle={currentProblem.title}
               statement={
-                isCustomProblem && currentCustomProblem ? (
+                currentCustomProblem && !showsOfficialStatement ? (
                   <MarkdownContent content={currentCustomProblem.description} />
                 ) : currentProblemData ? (
                   <div className="lc-official-statement" dangerouslySetInnerHTML={{ __html: sanitizeLeetCodeHtml(currentProblemData.content_html) }} />
@@ -8842,16 +8856,16 @@ export default function LeetCodeMode() {
             <div className="lc-dock-description">
               <div className="lc-problem-source">
                 <span>
-                  {isCustomProblem
+                  {!showsOfficialStatement
                     ? "Custom problem"
-                    : currentProblem.isOfficial
+                    : currentProblem.isOfficial || linkedOfficial
                       ? "Official LeetCode statement"
                       : "Reference-only topic"}
                 </span>
                 <div className="lc-row-actions">
                   {!isCustomProblem || currentCustomProblem?.url ? (
                     <a href={currentProblem.url} target="_blank" rel="noreferrer">
-                      <ExternalLink size={15} /> {isCustomProblem ? "Open source" : "Open on LeetCode"}
+                      <ExternalLink size={15} /> {showsOfficialStatement ? "Open on LeetCode" : "Open source"}
                     </a>
                   ) : null}
                   {isCustomProblem && currentCustomProblem ? (
@@ -8935,7 +8949,7 @@ export default function LeetCodeMode() {
                 </div>
               ) : null}
 
-              {isCustomProblem && currentCustomProblem ? (
+              {currentCustomProblem && !showsOfficialStatement ? (
                 currentCustomProblem.description.trim() ? (
                   <div className="lc-custom-statement">
                     <MarkdownContent content={currentCustomProblem.description} enableCodeCopy />
@@ -8950,7 +8964,7 @@ export default function LeetCodeMode() {
                 )
               ) : null}
 
-              {currentProblemData && !isCustomProblem ? (
+              {currentProblemData && showsOfficialStatement ? (
                 <>
                   {interviewRealism ? null : (
                     <div className="lc-topic-tags">
@@ -9275,7 +9289,7 @@ export default function LeetCodeMode() {
               slug={currentProblem.slug}
               problemTitle={currentProblem.title}
               statement={
-                isCustomProblem && currentCustomProblem ? (
+                currentCustomProblem && !showsOfficialStatement ? (
                   <MarkdownContent content={currentCustomProblem.description} />
                 ) : currentProblemData ? (
                   <div className="lc-official-statement" dangerouslySetInnerHTML={{ __html: sanitizeLeetCodeHtml(currentProblemData.content_html) }} />
