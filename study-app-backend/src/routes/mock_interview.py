@@ -56,6 +56,7 @@ from src.services.leetcode_service import LeetCodeService
 from src.services.llm_service import LLMService
 from src.services.speech_service import SpeechService
 from src.utils.exceptions import LLMException, ValidationException
+from src.utils.markup import spell_out_scripts
 from src.utils.provider_policy import resolve_request_provider
 from src.services.account_safety_service import screen_user_input
 from src.services.mock_interview_turns import (
@@ -1048,7 +1049,7 @@ _STAGE2_CATALOG_FETCH_TIMEOUT = 8
 
 
 def _html_to_plain(markup: str) -> str:
-    text = re.sub(r"<(br|/p|/li|/pre|/div)[^>]*>", "\n", markup or "", flags=re.I)
+    text = re.sub(r"<(br|/p|/li|/pre|/div)[^>]*>", "\n", spell_out_scripts(markup or ""), flags=re.I)
     text = html.unescape(re.sub(r"<[^>]+>", "", text))
     return re.sub(r"\n{3,}", "\n\n", text).strip()
 

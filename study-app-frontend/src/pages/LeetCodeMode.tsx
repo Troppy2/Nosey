@@ -2974,7 +2974,9 @@ export default function LeetCodeMode() {
 
   useEffect(() => {
     if (!currentProblem || !currentProblem.isOfficial) return;
-    if (problemStates[currentProblem.slug]?.data || problemStates[currentProblem.slug]?.loading) return;
+    // Any state means it is loading, loaded or failed. A failure waits for Try again:
+    // refetching here on every state change hammered the backend while LeetCode was down.
+    if (problemStates[currentProblem.slug]) return;
 
     setProblemStates((prev) => ({ ...prev, [currentProblem.slug]: { loading: true } }));
     fetchLeetCodeProblem(currentProblem.slug)
@@ -2991,6 +2993,10 @@ export default function LeetCodeMode() {
         }));
       });
   }, [currentProblem, problemStates]);
+
+  function retryStatement(slug: string) {
+    setProblemStates(({ [slug]: _failed, ...rest }) => rest);
+  }
 
   // Same for a problem added by link. One try: on a failure the saved copy stays up.
   useEffect(() => {
@@ -7979,7 +7985,11 @@ export default function LeetCodeMode() {
           ) : null}
 
           {problemError ? (
-            <div className="lc-statement-state lc-statement-state--error"><AlertIcon size={18} /><span>{problemError}</span></div>
+            <div className="lc-statement-state lc-statement-state--error">
+              <AlertIcon size={18} />
+              <span>{problemError}</span>
+              <Button variant="ghost" onClick={() => retryStatement(currentProblem.slug)}>Try again</Button>
+            </div>
           ) : null}
 
           {!currentProblem.isOfficial && !isCustomProblem ? (
@@ -8312,7 +8322,7 @@ export default function LeetCodeMode() {
                 ) : null
               }
               statementText={
-                isCustomProblem ? "" : currentProblemData ? new DOMParser().parseFromString(currentProblemData.content_html, "text/html").body.textContent ?? "" : ""
+                isCustomProblem ? "" : statementToMarkdown(currentProblemData?.content_html ?? "")
               }
               starterCode={isCustomProblem ? "" : currentProblemData?.python_snippet ?? ""}
               provider={generationProvider}
@@ -8937,6 +8947,7 @@ export default function LeetCodeMode() {
                 <div className="lc-statement-state lc-statement-state--error">
                   <AlertIcon size={18} />
                   <span>{problemError}</span>
+                  <Button variant="ghost" onClick={() => retryStatement(currentProblem.slug)}>Try again</Button>
                 </div>
               ) : null}
 
@@ -9296,7 +9307,7 @@ export default function LeetCodeMode() {
                 ) : null
               }
               statementText={
-                isCustomProblem ? "" : currentProblemData ? new DOMParser().parseFromString(currentProblemData.content_html, "text/html").body.textContent ?? "" : ""
+                isCustomProblem ? "" : statementToMarkdown(currentProblemData?.content_html ?? "")
               }
               starterCode={isCustomProblem ? "" : currentProblemData?.python_snippet ?? ""}
               provider={generationProvider}
