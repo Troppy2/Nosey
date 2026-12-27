@@ -219,3 +219,76 @@ def test_a_random_pointer_is_a_second_arrow_and_the_next_arrows_stay():
     assert sum(s["color"] == "red" for s in frames[0]["strokes"]) == 2  # the curve and its head
     ties = [s["points"] for s in frames[1]["strokes"] if s["color"] == "blue"]
     assert len(ties) == 3 and all(p[1] < p[3] for p in ties)
+
+
+def _shades(frames, at):
+    return [p for p in _on_board(frames, at, "strokes") if p.get("w")]
+
+
+def test_a_placed_graph_keeps_its_shape_and_hidden_nodes_arrive_later():
+    graph = {"id": "g", "name": " ", "kind": "graph", "nodes": ["A", "B", "C"], "edges": [["A", "B", 7], ["B", "C"]],
+             "place": {"A": [0, 0], "B": [2, 0], "C": [2, 1]}, "labels": {"A": "hit"}, "hide": ["C"]}
+    frames = wb.compile_board({"structures": [graph], "steps": [{}, {"set": {"on": "g", "at": "C", "value": "C"}}]})
+    first, then = _texts(frames, 0), _texts(frames, 1)
+    assert "C" not in first and "C" in then
+    assert {"hit", "B", "7"} <= set(first) and "A" not in first
+    assert first["hit"]["y"] == first["B"]["y"] < then["C"]["y"] and then["C"]["x"] == first["B"]["x"]
+    assert then["hit"]["x"] == first["hit"]["x"]  # room for C was kept from the start
+
+
+def test_the_highlighter_stays_until_it_is_cleared_and_goes_under_the_writing():
+    row = {"id": "n", "kind": "array", "values": [1, 2, 3]}
+    frames = wb.compile_board({"structures": [row], "steps": [
+        {"shade": {"on": "n", "at": [0, 1], "style": "good"}}, {}, {"shade": {"on": "n", "style": "none"}}]})
+    assert [len(_shades(frames, i)) for i in range(3)] == [2, 2, 0]
+    assert {s["color"] for s in _shades(frames, 0)} == {"green"}
+
+
+def test_arrows_and_coloured_edges_last_one_step():
+    row = {"id": "n", "kind": "array", "values": [1, 2, 3]}
+    frames = wb.compile_board({"structures": [row], "steps": [
+        {"arrows": {"on": "n", "from": 0, "to": 2, "label": "+2"}}, {}]})
+    assert "+2" in _texts(frames, 0) and "+2" not in _texts(frames, 1)
+    plan = copy.deepcopy(GRAPH)
+    plan["steps"] = [{}, {"trace": {"on": "g", "pairs": [["A", "B"]], "style": "good"}}, {}]
+    frames = wb.compile_board(plan)
+    green = lambda at: [s for s in _on_board(frames, at, "strokes") if s["color"] == "green"]
+    assert not green(0) and green(1) and not green(2)
+
+
+def test_a_timeline_draws_bars_to_scale_and_a_line_through_them():
+    bars = {"id": "t", "name": " ", "kind": "timeline", "values": [["A", 0, 10], ["B: 25 to 30", 25, 30]]}
+    frames = wb.compile_board({"structures": [bars], "steps": [{}, {"cut": {"on": "t", "at": 10, "label": "t = 10"}}, {}]})
+    now = _texts(frames, 0)
+    assert now["0"]["x"] < now["10"]["x"] < now["25"]["x"] < now["30"]["x"]
+    assert now["10"]["x"] - now["0"]["x"] == pytest.approx(2 * (now["30"]["x"] - now["25"]["x"]), abs=0.3)
+    red = [s["points"] for s in _on_board(frames, 1, "strokes") if s["color"] == "red"]
+    assert len(red) == 1 and red[0][0] == pytest.approx(now["10"]["x"], abs=0.1)
+    assert "t = 10" in _texts(frames, 1) and "t = 10" not in _texts(frames, 2)
+    # Words that do not fit in their bar stay on the board, even at its right edge.
+    for label in frames[0]["labels"]:
+        x0, _, x1, _ = _box(label)
+        assert 0 <= x0 and x1 <= 100, label
+
+
+def test_structures_can_share_a_row_and_names_can_sit_in_front():
+    rows = [{"id": "aa", "kind": "array", "values": ["p", "q"], "name_left": True}, {"id": "longer", "kind": "queue", "values": ["r", "s"], "name_left": True}]
+    now = _texts(wb.compile_board({"structures": rows, "steps": [{}]}), 0)
+    assert now["p"]["x"] == now["r"]["x"] and now["aa"]["x"] < now["p"]["x"]  # cells line up under each other
+    maps = [{"id": "fwd", "kind": "map", "values": {"a": "dog"}, "main": True}, {"id": "back", "kind": "map", "values": {"cat": "b"}, "main": True, "beside": True}]
+    now = _texts(wb.compile_board({"structures": maps, "steps": [{}]}), 0)
+    assert now["a"]["y"] == now["cat"]["y"] and now["dog"]["x"] < now["cat"]["x"]
+
+
+def test_an_empty_structure_can_be_there_from_the_start():
+    plan = {"structures": [{"id": "n", "kind": "array", "values": [1]}, {"id": "seen", "kind": "map", "values": {}, "later": False}], "steps": [{}]}
+    assert "seen" in _texts(wb.compile_board(plan), 0)
+
+
+def test_new_features_ignore_what_is_not_there():
+    plan = copy.deepcopy(GRAPH)
+    plan["steps"] = [{"shade": {"on": "g", "at": "Q"}, "trace": {"on": "g", "pairs": [["A", "Q"], 3]}, "cut": {"on": "g", "at": 1},
+                      "arrows": [{"on": "g", "from": "A", "to": "Q"}, {"on": "x", "from": 0, "to": 1}, "junk"]}]
+    clean = copy.deepcopy(plan)
+    clean["steps"] = [{}]
+    assert wb.compile_board(plan) == wb.compile_board(clean)

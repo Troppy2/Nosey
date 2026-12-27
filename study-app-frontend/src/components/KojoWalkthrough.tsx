@@ -1032,6 +1032,9 @@ function CodePane({ scene, typeDur, local }: { scene: Extract<Scene, { type: "co
   );
 }
 
+/** How strong the highlighter is: the writing under it stays easy to read. */
+const MARKER = 0.24;
+
 const BoardStroke = memo(function BoardStroke({ stroke, drawn, opacity }: { stroke: PenStroke; drawn: number; opacity: number }) {
   const clipId = useId();
   const { text, points } = stroke;
@@ -1067,9 +1070,10 @@ const BoardStroke = memo(function BoardStroke({ stroke, drawn, opacity }: { stro
       pathLength={1}
       stroke={INK[stroke.color]}
       strokeWidth={stroke.width}
+      strokeLinecap={stroke.marker}
       strokeDasharray={drawn < 1 ? "1 1" : undefined}
       strokeDashoffset={drawn < 1 ? 1 - drawn : undefined}
-      opacity={opacity < 1 ? opacity : undefined}
+      opacity={stroke.marker ? MARKER * opacity : opacity < 1 ? opacity : undefined}
     />
   );
 });
