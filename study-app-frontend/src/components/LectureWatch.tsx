@@ -84,7 +84,8 @@ export function LectureWatch({ slug, categoryLabels, solved, onBack, onTryProble
     );
   }
 
-  const questions = [data.problem_slug, ...data.practice.map((p) => p.slug)];
+  const practice = data.practice ?? [];
+  const questions = [data.problem_slug, ...practice.map((p) => p.slug)];
   const done = questions.filter((problem) => solved[problem]).length;
   return (
     <article className="lec-watch">
@@ -102,9 +103,9 @@ export function LectureWatch({ slug, categoryLabels, solved, onBack, onTryProble
             </div>
             <Button onClick={() => tryProblem(data.problem_slug)}>Try it yourself</Button>
           </div>
-          {data.practice.length ? (
+          {practice.length ? (
             <ul>
-              {data.practice.map((problem) => (
+              {practice.map((problem) => (
                 <li key={problem.slug}>
                   <button type="button" className="lec-question" onClick={() => tryProblem(problem.slug)}>
                     <span className={`lec-tick${solved[problem.slug] ? " is-solved" : ""}`}>
