@@ -3172,6 +3172,27 @@ export async function dismissContentFlag(flagId: ID): Promise<void> {
   await adminRequest<{ status: string }>(`/admin/flags/${flagId}/dismiss`, { method: "POST" });
 }
 
+// ── Lecture requests: topics people asked Kojo to teach ──
+export async function fetchLectureQueue(): Promise<import("./types").LectureQueueResponse> {
+  return adminRequest<import("./types").LectureQueueResponse>("/admin/lecture-requests");
+}
+
+/** Point a topic at a lecture. Everyone who asked for it is told in the app. */
+export async function markLectureTopicReady(requestId: number, lectureSlug: string): Promise<{ answered: number }> {
+  return adminRequest<{ answered: number }>(`/admin/lecture-requests/${requestId}/ready`, {
+    method: "POST",
+    body: JSON.stringify({ lecture_slug: lectureSlug }),
+  });
+}
+
+/** Close a topic without a lecture. Everyone who asked reads the reason. */
+export async function declineLectureTopic(requestId: number, reason: string): Promise<{ answered: number }> {
+  return adminRequest<{ answered: number }>(`/admin/lecture-requests/${requestId}/decline`, {
+    method: "POST",
+    body: JSON.stringify({ reason }),
+  });
+}
+
 export async function fetchAdminSurveys(): Promise<AdminSurveysResponse> {
   return adminRequest<AdminSurveysResponse>("/admin/surveys");
 }
@@ -3390,11 +3411,17 @@ export async function fetchLecture(slug: string): Promise<LectureResponse> {
   return request<LectureResponse>(`/leetcode/lectures/${encodeURIComponent(slug)}`);
 }
 
-export async function requestLecture(topic: string, category?: string): Promise<LectureRequest> {
+/** `anyway` asks even though a lecture with that name exists. */
+export async function requestLecture(topic: string, anyway = false): Promise<LectureRequest> {
   return request<LectureRequest>("/leetcode/lectures/requests", {
     method: "POST",
-    body: JSON.stringify({ topic, category: category ?? null }),
+    body: JSON.stringify({ topic, anyway }),
   });
+}
+
+/** The user opened an answer: the lecture they asked for, or the reason it was declined. */
+export async function markLectureAnswerSeen(opened: { lecture_slug: string } | { request_id: number }): Promise<void> {
+  await request<void>("/leetcode/lectures/requests/seen", { method: "POST", body: JSON.stringify(opened) });
 }
 
 // Record a lecture's narration in one AI voice (shared with every user, cached).

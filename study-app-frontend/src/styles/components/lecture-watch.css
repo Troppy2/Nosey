@@ -1,0 +1,137 @@
+/* One lecture's page (components/LectureWatch.tsx): the video column, practice beside it. */
+.lec-watch {
+  container-type: inline-size;
+  min-width: 0;
+}
+.lec-watch .lec-back {
+  min-height: 44px;
+  margin-left: calc(-1 * var(--space-3));
+  padding: 0 var(--space-3);
+  font-size: var(--text-sm);
+}
+.lec-watch h1 {
+  margin-bottom: var(--space-4);
+  font-family: var(--font-serif);
+  font-size: var(--text-3xl);
+  line-height: 1.2;
+}
+.lec-watch-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 304px;
+  column-gap: var(--space-8);
+  align-items: start;
+}
+.lec-watch-loading {
+  aspect-ratio: 16 / 9;
+}
+.lec-practice {
+  min-width: 0;
+}
+.lec-practice h2 {
+  font-family: var(--font-serif);
+  font-size: var(--text-lg);
+  line-height: 1.3;
+}
+.lec-practice-count {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+.lec-worked-problem {
+  display: grid;
+  gap: var(--space-3);
+  margin: var(--space-4) 0 var(--space-3);
+  padding: var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--green-light);
+}
+.lec-worked-problem strong {
+  display: block;
+  font-weight: 600;
+}
+.lec-worked-problem div > span {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+.lec-worked-problem .button {
+  min-height: 44px;
+}
+.lec-practice ul {
+  margin: 0 calc(-1 * var(--space-2));
+  padding: 0;
+  list-style: none;
+}
+.lec-question {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  gap: var(--space-3);
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  padding: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--ink);
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--transition-fast);
+}
+.lec-question:hover {
+  background: var(--green-light);
+}
+.lec-question strong {
+  font-weight: 600;
+  line-height: 1.35;
+}
+.lec-tick {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 2px solid var(--green-light-mid);
+  border-radius: 50%;
+}
+.lec-tick.is-solved {
+  border-color: var(--accent-positive);
+  background: var(--accent-positive);
+  color: var(--white);
+}
+.lec-level {
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+.lec-level--easy {
+  color: var(--accent-positive-strong);
+}
+.lec-level--medium {
+  color: var(--accent-caution-strong);
+}
+.lec-level--hard {
+  color: var(--accent-danger-strong);
+}
+.lec-watch :is(.lec-question, .lec-back):focus-visible {
+  outline: 2px solid var(--green-dark);
+  outline-offset: 2px;
+}
+@container (max-width: 960px) {
+  .lec-watch-grid {
+    grid-template-columns: minmax(0, 1fr) 256px;
+    column-gap: var(--space-6);
+  }
+}
+@container (max-width: 780px) {
+  .lec-watch-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lec-practice {
+    padding: var(--space-4) 0 var(--space-6);
+  }
+}
+@media (max-width: 760px) {
+  .lec-watch h1 {
+    margin-bottom: var(--space-3);
+    font-size: var(--text-2xl);
+  }
+}

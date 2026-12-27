@@ -12,8 +12,11 @@ from src.database import get_session
 from src.dependencies import get_admin_user, get_current_user
 from src.models.account_safety import ContentFlag
 from src.models.user import User
+from src.models.lc_sync import LCLecture
+from src.services import lecture_requests
 from src.services.account_safety_service import ban_user, unban_user
-from src.utils.time import utcnow_naive
+from src.utils.exceptions import ResourceNotFoundException, ValidationException
+from src.utils.time import UtcDatetime, utcnow_naive
 from src.repositories.survey_repository import SurveyRepository
 from src.repositories.usage_event_repository import UsageEventRepository
 from src.repositories.user_repository import UserRepository
@@ -416,3 +419,80 @@ async def dismiss_flag(
     flag.action = "dismissed"
     await session.commit()
     return {"status": "dismissed"}
+
+
+class LectureTopicRow(BaseModel):
+    # Any one ask of the topic: answering it answers everyone who asked.
+    request_id: int
+    topic: str
+    asked_by: int
+    first_asked: UtcDatetime
+
+
+class LectureChoice(BaseModel):
+    slug: str
+    title: str
+
+
+class LectureQueueResponse(BaseModel):
+    topics: list[LectureTopicRow]
+    lectures: list[LectureChoice]
+
+
+class LectureReadyIn(BaseModel):
+    lecture_slug: str = Field(..., min_length=2, max_length=120)
+
+
+class LectureDeclineIn(BaseModel):
+    reason: str = Field(..., min_length=3, max_length=200)
+
+
+class LectureAnsweredResponse(BaseModel):
+    answered: int
+
+
+@router.get("/lecture-requests", response_model=LectureQueueResponse)
+async def list_lecture_topics(
+    admin_user: User = Depends(get_admin_user),
+    session: AsyncSession = Depends(get_session),
+) -> LectureQueueResponse:
+    """Topics people asked Kojo to teach that nobody answered yet, grouped by topic."""
+    lectures = (await session.execute(select(LCLecture.slug, LCLecture.title).order_by(LCLecture.title))).all()
+    return LectureQueueResponse(
+        topics=[LectureTopicRow(**g) for g in await lecture_requests.pending_groups(session)],
+        lectures=[LectureChoice(slug=slug, title=title) for slug, title in lectures],
+    )
+
+
+@router.post("/lecture-requests/{request_id}/ready", response_model=LectureAnsweredResponse)
+async def answer_lecture_topic(
+    request_id: int,
+    body: LectureReadyIn,
+    admin_user: User = Depends(get_admin_user),
+    session: AsyncSession = Depends(get_session),
+) -> LectureAnsweredResponse:
+    try:
+        answered = await lecture_requests.fulfill(session, request_id, body.lecture_slug)
+    except ResourceNotFoundException as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValidationException as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    await session.commit()
+    return LectureAnsweredResponse(answered=answered)
+
+
+@router.post("/lecture-requests/{request_id}/decline", response_model=LectureAnsweredResponse)
+async def decline_lecture_topic(
+    request_id: int,
+    body: LectureDeclineIn,
+    admin_user: User = Depends(get_admin_user),
+    session: AsyncSession = Depends(get_session),
+) -> LectureAnsweredResponse:
+    try:
+        answered = await lecture_requests.decline(session, request_id, body.reason)
+    except ResourceNotFoundException as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValidationException as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    await session.commit()
+    return LectureAnsweredResponse(answered=answered)

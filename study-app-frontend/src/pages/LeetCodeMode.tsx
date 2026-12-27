@@ -10,6 +10,7 @@ import {
 } from "../icons";
 import { KojoLecture, KojoWalkthrough } from "../components/KojoWalkthrough";
 import { LectureLibrary } from "../components/LectureLibrary";
+import { LectureWatch, lecturePath } from "../components/LectureWatch";
 import { KojoTopicGrid } from "../components/KojoTopicGrid";
 import { AlertIcon, ArrowLeftIcon, ArrowRightIcon, CheckCircleIcon, CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, CrossCircleIcon, PencilIcon, PlusIcon, SearchIcon, SparklesIcon, TrashIcon } from "../icons";
 import KojoMascot from "../components/KojoMascot";
@@ -110,7 +111,7 @@ import { verifyGeneratedProblem } from "../lib/verifyGeneratedProblem";
 import { sanitizeLeetCodeHtml } from "../lib/leetcodeHtml";
 import { PROBLEM_ROWS as TAXONOMY_PROBLEM_ROWS, SUBTOPICS_BY_TOPIC } from "../data/leetcodeTaxonomy";
 import { ExecutionVisualizer } from "../components/ExecutionVisualizer";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { clock, readTrailRun, trailLimit, type TrailRun } from "../lib/trailEditor";
 import { gateUrl } from "../lib/trailGate";
 import { TrailProblemLoading } from "../components/trails/TrailProblemLoading";
@@ -169,7 +170,9 @@ export type View =
   | { type: "banks" }
   | { type: "drills" }
   | { type: "practice" }
-  | { type: "lectures" };
+  | { type: "lectures" }
+  // One lecture's page. Always mirrored in the URL (?lecture=<slug>), so it has a link.
+  | { type: "lecture"; slug: string };
 
 type CachedProblemState = {
   data?: LeetCodeProblemData;
@@ -599,6 +602,8 @@ export function loadSavedView(): View {
       case "practice":
       case "lectures":
         return { type: raw.type };
+      case "lecture": // its slug lives in the URL; without it, the list is the closest
+        return { type: "lectures" };
       case "category":
         return typeof raw.categoryId === "string" ? { type: "category", categoryId: raw.categoryId } : { type: "tree" };
       case "problem": {
@@ -1213,6 +1218,7 @@ const RAIL_ITEMS: { key: string; label: string; icon: KojoIcon; view: View }[] =
 
 const RAIL_COLLAPSE_KEY = "nosey_lc_rail_collapsed";
 const EDITOR_RAIL_COLLAPSE_KEY = "nosey_lc_rail_collapsed_editor";
+const LECTURE_RAIL_COLLAPSE_KEY = "nosey_lc_rail_collapsed_lecture";
 // "classic" = the editor before the tabbed dock; anything else = tabbed.
 const EDITOR_STYLE_KEY = "nosey_lc_editor_style";
 const EDITOR_COLOR_KEY = "nosey_lc_editor_color";
@@ -1310,7 +1316,6 @@ function LeftRail({
               ref={isActive ? activeItemRef : undefined}
               className={`lc-rail-item${isActive ? " is-active" : ""}`}
               aria-current={isActive ? "page" : undefined}
-              aria-label={item.label}
               title={collapsed ? item.label : undefined}
               onClick={() => onNavigate(item.view)}
             >
@@ -2171,9 +2176,9 @@ export default function LeetCodeMode() {
     interviewRealism,
     setInterviewRealism,
   } = useSettings();
-  const [initialLecture, setInitialLecture] = useState(() => new URLSearchParams(window.location.search).get("lecture"));
   // Pattern Trails: a step or a redo run opened from the trail pages (one sitting, no 24h waits).
   const navigate = useNavigate();
+  const urlLecture = new URLSearchParams(useLocation().search).get("lecture");
   const [trail, setTrail] = useState<TrailRun | null>(() => readTrailRun(window.location.search));
   // True until the trail's problem is on screen: a loading screen covers the dashboard.
   const [trailOpening, setTrailOpening] = useState(() => trail !== null);
@@ -2197,13 +2202,28 @@ export default function LeetCodeMode() {
   const fightPrefetched = useRef("");
   const fightCode = useRef("");
   const mobileShell = useMobileShell();
-  // ?lecture=<slug> opens that lecture; ?view=lectures opens the library (Pattern Trails notes link here).
+  // ?lecture=<slug> is that lecture's page; ?view=lectures opens the library (Pattern Trails notes link here).
   const [view, setView] = useState<View>(() =>
-    initialLecture || new URLSearchParams(window.location.search).get("view") === "lectures" ? { type: "lectures" } : loadSavedView(),
+    urlLecture ? { type: "lecture", slug: urlLecture }
+    : new URLSearchParams(window.location.search).get("view") === "lectures" ? { type: "lectures" } : loadSavedView(),
   );
-  const lectureOrigin = useRef(false);
+  // The URL leads for lectures: links and the browser's Back and Forward change it, and the view follows.
   useEffect(() => {
-    if (view.type !== "problem") lectureOrigin.current = false;
+    setView((current) => {
+      if (urlLecture) return current.type === "lecture" && current.slug === urlLecture ? current : { type: "lecture", slug: urlLecture };
+      return current.type === "lecture" ? { type: "lectures" } : current;
+    });
+  }, [urlLecture]);
+  // Leaving a lecture any other way (the menu, a problem) takes its slug out of the URL.
+  useEffect(() => {
+    if (view.type !== "lecture" && new URLSearchParams(window.location.search).has("lecture")) navigate("/leetcode");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view]);
+  // The lecture a problem was opened from, for the way back out of the editor.
+  const lectureOrigin = useRef<string | null>(null);
+  const [lectureTopic, setLectureTopic] = useState<string | null>(null);
+  useEffect(() => {
+    if (view.type !== "problem") lectureOrigin.current = null;
   }, [view.type]);
   useEffect(() => saveView(view), [view]);
   const [customProblems, setCustomProblems] = useState<LCCustomProblem[]>(() => loadCustomProblems());
@@ -6509,17 +6529,33 @@ export default function LeetCodeMode() {
         <div className="page lc-page lc-shell-body lc-lectures-page">
           <LectureLibrary
             categoryLabels={new Map(CATEGORIES.map((c) => [c.id, c.label]))}
-            initialLecture={initialLecture}
-            onTryProblem={(slug) => {
-              const category = CATEGORIES.find((c) => c.problems.some((pr) => pr.slug === slug));
-              const customProblem = allCustomProblemList.find((problem) => problem.slug === slug);
-              const categoryId = category?.id ?? customProblem?.categoryId;
-              if (!categoryId) {
-                return false;
-              }
-              lectureOrigin.current = true;
-              setInitialLecture(null);
-              openProblem(categoryId, slug);
+            focusCategory={lectureTopic}
+          />
+        </div>
+      </div>
+    );
+  }
+
+  if (view.type === "lecture") {
+    const slug = view.slug;
+    return (
+      <div className="lc-shell lc-lectures-shell">
+        <LeftRail key="lecture-rail" active="lectures" streak={stats.currentStreak} onNavigate={setView} storageKey={LECTURE_RAIL_COLLAPSE_KEY} defaultCollapsed />
+        <div className="page lc-page lc-shell-body lc-lectures-page">
+          <LectureWatch
+            key={slug}
+            slug={slug}
+            categoryLabels={new Map(CATEGORIES.map((c) => [c.id, c.label]))}
+            solved={progress}
+            onBack={(category) => {
+              setLectureTopic(category ?? null);
+              setView({ type: "lectures" });
+            }}
+            onTryProblem={(problem) => {
+              const categoryId = CATEGORIES.find((c) => c.problems.some((pr) => pr.slug === problem))?.id;
+              if (!categoryId) return false;
+              lectureOrigin.current = slug;
+              openProblem(categoryId, problem);
               return true;
             }}
           />
@@ -7733,9 +7769,9 @@ export default function LeetCodeMode() {
             <span className="lc-tb-label">Trail</span>
           </button>
         ) : lectureOrigin.current ? (
-          <button type="button" className="lc-back-btn" onClick={() => setView({ type: "lectures" })} aria-label="Back to lectures">
+          <button type="button" className="lc-back-btn" onClick={() => navigate(lecturePath(lectureOrigin.current as string))} aria-label="Back to the lecture">
             <ChevronLeftIcon size={16} />
-            <span className="lc-tb-label">Lectures</span>
+            <span className="lc-tb-label">Lecture</span>
           </button>
         ) : interviewRealism ? (
           <button type="button" className="lc-back-btn" onClick={() => setView({ type: "tree" })} aria-label="Back to KojoCode dashboard">
@@ -8693,11 +8729,11 @@ export default function LeetCodeMode() {
               <button
                 type="button"
                 className="lc-back-btn"
-                onClick={() => setView({ type: "lectures" })}
-                aria-label="Back to lectures"
+                onClick={() => navigate(lecturePath(lectureOrigin.current as string))}
+                aria-label="Back to the lecture"
               >
                 <ChevronLeftIcon size={16} />
-                <span className="lc-tb-label">Lectures</span>
+                <span className="lc-tb-label">Lecture</span>
               </button>
             ) : interviewRealism ? (
               <button

@@ -75,7 +75,7 @@ describe("long video narration", () => {
     };
     vi.mocked(fetchLecture).mockResolvedValue({
       slug: "greedy", title: "Greedy", category: "Greedy", summary: "Cut safely.",
-      problem_slug: "partition-labels", problem_title: "Partition Labels", source: "curated", lecture,
+      problem_slug: "partition-labels", problem_title: "Partition Labels", source: "curated", practice: [], lecture,
     });
     render(<KojoLecture slug="greedy" onClose={() => {}} />);
     await screen.findByText("Browser voice (over 5 min)");
@@ -108,7 +108,7 @@ function mockShortLecture() {
   localStorage.setItem("nosey_walkthrough_voice", "browser");
   vi.mocked(fetchLecture).mockResolvedValue({
     slug: "prefix-sum", title: "Prefix sums", category: "arrays", summary: "Use running totals.",
-    problem_slug: "subarray-sum-equals-k", problem_title: "Subarray Sum Equals K", source: "curated", lecture: shortLecture,
+    problem_slug: "subarray-sum-equals-k", problem_title: "Subarray Sum Equals K", source: "curated", practice: [], lecture: shortLecture,
   });
 }
 

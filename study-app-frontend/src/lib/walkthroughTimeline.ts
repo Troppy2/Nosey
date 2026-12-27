@@ -9,7 +9,7 @@ import { boardSeconds, isPlannedBoard } from "./whiteboardInk";
 // (speech pace) and typing time for code, or taken from the recorded clips.
 
 export const CHAPTERS = ["Breakdown", "Approaches", "Drawing", "Code"] as const;
-export const LECTURE_CHAPTERS = ["Theory", "Spot it", "Template", "Walkthrough"] as const;
+export const LECTURE_CHAPTERS = ["Theory", "Spot it", "Template", "Solve it"] as const;
 
 export type CodeLine = { line: string; say: string };
 export type Card = { title: string; badge?: string; tone?: string; pills?: string[]; body: string; detail?: string };

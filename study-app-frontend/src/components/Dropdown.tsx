@@ -131,8 +131,10 @@ export function Dropdown<T extends string>({
       if (triggerRef.current?.contains(target) || listRef.current?.contains(target)) return;
       close(false);
     }
-    document.addEventListener("mousedown", onPointer);
-    return () => document.removeEventListener("mousedown", onPointer);
+    // pointerdown, caught on the way down: a tap or pen press may never become a
+    // mousedown, and a canvas or player may stop the event before it gets here.
+    document.addEventListener("pointerdown", onPointer, true);
+    return () => document.removeEventListener("pointerdown", onPointer, true);
   }, [open]);
 
   useEffect(() => {

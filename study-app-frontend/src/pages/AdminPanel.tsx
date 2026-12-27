@@ -8,6 +8,7 @@ import { Dropdown } from "../components/Dropdown";
 import { Spinner } from "../components/Loaders";
 import { SkeletonList, SkeletonStatGrid } from "../components/Skeletons";
 import { AdminTokenUsage } from "../components/AdminTokenUsage";
+import { AdminLectureRequests } from "../components/AdminLectureRequests";
 import { AdminModeration, BanModal } from "../components/AdminModeration";
 import {
   adminAuthenticate,
@@ -600,6 +601,8 @@ export default function AdminPanel() {
           <p className="muted small">No survey responses yet.</p>
         </section>
       ) : null}
+
+      {authed ? <AdminLectureRequests /> : null}
 
       {authed ? <AdminModeration onUserChanged={replaceUser} /> : null}
 

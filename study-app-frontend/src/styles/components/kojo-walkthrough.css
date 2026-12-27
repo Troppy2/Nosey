@@ -328,13 +328,6 @@ body:has(.walk-overlay) .dropdown-panel { z-index: 1300; min-width: 220px; }
 .walk-overlay--lecture .walk-tick {
   top: 20px;
 }
-body:has(.lc-lectures-shell) .dropdown-panel {
-  background: var(--green-lightest);
-  border-radius: var(--radius-md);
-}
 .lc-lectures-shell .lc-rail-item {
-  border-radius: var(--radius-md);
-}
-body:has(.lc-lectures-shell) .dropdown-option {
   border-radius: var(--radius-md);
 }

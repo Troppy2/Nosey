@@ -66,7 +66,7 @@ describe("walkthrough timeline", () => {
       complexity_say: "",
     };
     const tl = buildLectureTimeline(lecture, "Subarray Sum Equals K");
-    expect(tl.chapters).toEqual(["Theory", "Spot it", "Template", "Walkthrough"]);
+    expect(tl.chapters).toEqual(["Theory", "Spot it", "Template", "Solve it"]);
     expect(tl.segments.map((s) => s.chapter)).toEqual([0, 0, 0, 0, 1, 2, 3, 3, 3, 3]);
     const lines = spokenLines(tl);
     expect(lines.filter((l) => l === "Draw it.")).toHaveLength(1);

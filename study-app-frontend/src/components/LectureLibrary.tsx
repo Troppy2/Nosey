@@ -1,110 +1,86 @@
-﻿import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { ArrowRightIcon, ChevronDownIcon, CloseIcon, LectureIcon, PlayIcon, SearchIcon } from "../icons";
-import { fetchLectures, requestLecture, scopeKey } from "../lib/api";
-import { toast } from "../lib/toast";
-import type { LectureListResponse, LectureSummary } from "../lib/types";
+import { useEffect, useId, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { AlertIcon, CheckIcon, CloseIcon, LectureIcon, PlayIcon, SearchIcon } from "../icons";
+import { fetchLectures, markLectureAnswerSeen, scopeKey } from "../lib/api";
+import type { LectureListResponse, LectureRequest, LectureSummary } from "../lib/types";
 import { Button } from "./Button";
-import { CollapsibleSection } from "./CollapsibleSection";
 import { Dropdown } from "./Dropdown";
 import { EmptyState } from "./EmptyState";
-import { TextInput } from "./Field";
-import { FormError } from "./FormError";
-import { KojoLecture } from "./KojoWalkthrough";
-import { InlineLoading } from "./Loaders";
-import { Skeleton, SkeletonList, SkeletonText } from "./Skeletons";
+import { LectureRequests } from "./LectureRequests";
+import { lecturePath } from "./LectureWatch";
+import { SkeletonList } from "./Skeletons";
 import "../styles/components/lecture-library.css";
 
 type Props = {
   categoryLabels: Map<string, string>;
-  onTryProblem: (problemSlug: string) => boolean | void;
-  initialLecture?: string | null;
+  /** The topic to land on when there is no earlier scroll position (Back from a lecture). */
+  focusCategory?: string | null;
 };
 
-type BrowseState = {
-  query: string;
-  category: string;
-  availability: "ready" | "all";
-  selectedSlug: string | null;
-};
+type Browse = { query: string; category: string };
 
 const BROWSE_KEY = "nosey_lecture_browse";
-const RETURN_SCROLL_KEY = "nosey_lecture_return_scroll";
+const SCROLL_KEY = "nosey_lecture_return_scroll";
 
-function readBrowseState(initialLecture?: string | null): BrowseState {
-  const defaults: BrowseState = { query: "", category: "", availability: "ready", selectedSlug: initialLecture ?? null };
-  if (initialLecture) return { ...defaults, availability: "all" };
+function readBrowse(): Browse {
   try {
-    const saved = JSON.parse(sessionStorage.getItem(scopeKey(BROWSE_KEY)) ?? "null") as Partial<BrowseState> | null;
+    const saved = JSON.parse(sessionStorage.getItem(scopeKey(BROWSE_KEY)) ?? "null") as Partial<Browse> | null;
     return {
       query: typeof saved?.query === "string" ? saved.query : "",
       category: typeof saved?.category === "string" ? saved.category : "",
-      availability: saved?.availability === "all" ? "all" : "ready",
-      selectedSlug: typeof saved?.selectedSlug === "string" ? saved.selectedSlug : null,
     };
   } catch {
-    return defaults;
+    return { query: "", category: "" };
   }
 }
 
-function LectureDetails({ lecture, onWatch, onTryProblem, error }: {
-  lecture: LectureSummary;
-  onWatch: (slug: string) => void;
-  onTryProblem: (slug: string) => void;
-  error: string | null;
-}) {
-  return (
-    <div className="lec-detail-copy">
-      <h2>{lecture.title}</h2>
-      {lecture.summary ? <p className="lec-detail-summary">{lecture.summary}</p> : null}
-      {lecture.problem_title ? <div className="lec-example"><p>Worked example</p><strong>{lecture.problem_title}</strong></div> : null}
-      {lecture.ready ? (
-        <div className="lec-lecture-actions">
-          <Button icon={<PlayIcon size={16} />} onClick={() => onWatch(lecture.slug)}>Watch lecture</Button>
-          {lecture.problem_slug ? <Button variant="secondary" onClick={() => onTryProblem(lecture.problem_slug)} icon={<ArrowRightIcon size={16} />}>Try worked problem</Button> : null}
+/** An answer to one of the user's requests that they have not opened yet. */
+function AnswerRow({ request, onDismiss }: { request: LectureRequest; onDismiss: () => void }) {
+  if (request.status === "done" && request.lecture_slug) {
+    return (
+      <div className="lec-answer">
+        <CheckIcon size={20} />
+        <div>
+          <strong>The lecture you asked for is ready</strong>
+          <span>You asked for "{request.topic}". Kojo recorded {request.lecture_title ?? "it"}.</span>
         </div>
-      ) : <p className="lec-detail-note">This lecture is being prepared. Check back for the recording.</p>}
-      {error ? <p role="alert" className="lec-error">{error}</p> : null}
-      {lecture.source === "community" ? <p className="lec-provenance">Community-requested lecture</p> : null}
+        <Link className="button button-primary" to={lecturePath(request.lecture_slug)}><PlayIcon size={16} /><span>Watch</span></Link>
+      </div>
+    );
+  }
+  return (
+    <div className="lec-answer lec-answer--declined">
+      <AlertIcon size={20} />
+      <div>
+        <strong>Kojo won't be recording "{request.topic}"</strong>
+        {request.reason ? <span>{request.reason}</span> : null}
+      </div>
+      <Button variant="ghost" className="lec-x" aria-label="Dismiss" title="Dismiss" onClick={onDismiss} icon={<CloseIcon size={18} />} />
     </div>
   );
 }
 
-export function LectureLibrary({ categoryLabels, onTryProblem, initialLecture }: Props) {
+export function LectureLibrary({ categoryLabels, focusCategory }: Props) {
   const [data, setData] = useState<LectureListResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [open, setOpen] = useState<string | null>(initialLecture ?? null);
-  const [browse, setBrowse] = useState(() => readBrowseState(initialLecture));
-  const [showRequest, setShowRequest] = useState(false);
-  const [showRequests, setShowRequests] = useState(false);
-  const [topic, setTopic] = useState("");
-  const [sending, setSending] = useState(false);
-  const [requestError, setRequestError] = useState<string | null>(null);
-  const [practiceError, setPracticeError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
-  const requestTrigger = useRef<HTMLDivElement>(null);
-  const requestHistory = useRef<HTMLDivElement>(null);
-  const returnFocus = useRef<HTMLElement | null>(null);
-  const rowButtons = useRef(new Map<string, HTMLButtonElement>());
-  const restoredScroll = useRef(false);
-  const requestInFlight = useRef(false);
+  const [browse, setBrowse] = useState(readBrowse);
+  // null = browsing; a string = the request screen, starting from that topic.
+  const [requesting, setRequesting] = useState<string | null>(null);
+  const placed = useRef(false);
+  const requestButton = useRef<HTMLDivElement>(null);
   const id = useId();
-  const requestId = id + "-request";
-  const requestErrorId = id + "-request-error";
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
     setError(null);
     fetchLectures()
       .then((res) => {
-        if (!cancelled) setData(res);
+        if (cancelled) return;
+        setData(res);
       })
       .catch((err: unknown) => {
         if (!cancelled) setError(err instanceof Error ? err.message : "Couldn't load lectures.");
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
       });
     return () => { cancelled = true; };
   }, [reload]);
@@ -115,129 +91,55 @@ export function LectureLibrary({ categoryLabels, onTryProblem, initialLecture }:
     } catch { /* Browsing still works when storage is unavailable. */ }
   }, [browse]);
 
+  // Back from a lecture: the place in the list it was opened from, else its topic.
   useEffect(() => {
-    if (!data || restoredScroll.current) return;
-    let position: string | null = null;
+    if (!data || placed.current) return;
+    placed.current = true;
+    let top: string | null = null;
     try {
-      position = sessionStorage.getItem(scopeKey(RETURN_SCROLL_KEY));
-      sessionStorage.removeItem(scopeKey(RETURN_SCROLL_KEY));
+      top = sessionStorage.getItem(scopeKey(SCROLL_KEY));
+      sessionStorage.removeItem(scopeKey(SCROLL_KEY));
     } catch { /* Scroll restoration is optional. */ }
-    restoredScroll.current = true;
-    if (position === null || !Number.isFinite(Number(position))) return;
-    const frame = requestAnimationFrame(() => {
-      rowButtons.current.get(browse.selectedSlug ?? "")?.focus({ preventScroll: true });
-      window.scrollTo({ top: Math.max(0, Number(position)), behavior: "instant" });
+    requestAnimationFrame(() => {
+      if (top !== null && Number.isFinite(Number(top))) window.scrollTo({ top: Number(top), behavior: "instant" });
+      else if (focusCategory) document.getElementById(`${id}-${focusCategory}`)?.scrollIntoView({ block: "start", behavior: "instant" });
     });
-    return () => cancelAnimationFrame(frame);
-  }, [data, browse.selectedSlug]);
+  }, [data, focusCategory, id]);
 
-  const grouped = new Map<string, LectureSummary[]>();
-  for (const lecture of data?.lectures ?? []) {
-    const entries = grouped.get(lecture.category) ?? [];
-    entries.push(lecture);
-    grouped.set(lecture.category, entries);
-  }
-  const categoryOrder = [...categoryLabels.keys()];
-  const groups = [...grouped.entries()].sort(([a], [b]) => {
-    const ai = categoryOrder.indexOf(a);
-    const bi = categoryOrder.indexOf(b);
-    return (ai < 0 ? categoryOrder.length : ai) - (bi < 0 ? categoryOrder.length : bi);
+  const lectures = (data?.lectures ?? []).filter((lecture) => lecture.ready);
+  const order = [...categoryLabels.keys()];
+  const label = (category: string) => categoryLabels.get(category) ?? category;
+  const topics = [...new Set(lectures.map((lecture) => lecture.category))].sort((a, b) => {
+    const [ai, bi] = [order.indexOf(a), order.indexOf(b)];
+    return (ai < 0 ? order.length : ai) - (bi < 0 ? order.length : bi);
   });
   const search = browse.query.trim().toLowerCase();
-  const matchingGroups = groups
-    .filter(([key]) => !browse.category || key === browse.category)
-    .map(([key, lectures]) => [key, lectures
-      .filter((lecture) => [lecture.title, lecture.summary, lecture.problem_title, categoryLabels.get(key) ?? key]
-          .some((text) => text.toLowerCase().includes(search)))
-      .sort((a, b) => Number(b.ready) - Number(a.ready))] as const)
-    .filter(([, lectures]) => lectures.length > 0);
-  const visibleGroups = matchingGroups
-    .map(([key, lectures]) => [key, lectures.filter((lecture) => browse.availability === "all" || lecture.ready)] as const)
-    .filter(([, lectures]) => lectures.length > 0);
-  const visibleCount = visibleGroups.reduce((count, [, lectures]) => count + lectures.length, 0);
-  const visibleLectures = visibleGroups.flatMap(([, lectures]) => lectures);
-  const selected = visibleLectures.find((lecture) => lecture.slug === browse.selectedSlug)
-    ?? visibleLectures.find((lecture) => lecture.ready)
-    ?? visibleLectures[0];
-  const matchingLectures = matchingGroups.flatMap(([, lectures]) => lectures);
-  const readyCount = matchingLectures.filter((lecture) => lecture.ready).length;
-  const hasSearch = Boolean(search || browse.category);
-  const requestsExhausted = data?.requests_left_today === 0;
-  const pendingCount = data?.requests.filter((request) => request.status === "pending").length ?? 0;
+  const shown = (lecture: LectureSummary) =>
+    (!browse.category || lecture.category === browse.category) &&
+    [lecture.title, lecture.summary, lecture.problem_title, label(lecture.category)].some((text) => text.toLowerCase().includes(search));
+  const groups = topics
+    .map((category) => ({ category, lectures: lectures.filter((lecture) => lecture.category === category && shown(lecture)) }))
+    .filter((group) => group.lectures.length > 0);
+  const unseen = data?.requests.filter((request) => request.unseen) ?? [];
+  const answers = [...unseen.filter((request) => request.status === "done"), ...unseen.filter((request) => request.status !== "done")];
 
-  function openRequests() {
-    setShowRequests(true);
-    requestAnimationFrame(() => {
-      requestHistory.current?.scrollIntoView({ block: "center", behavior: "instant" });
-      requestHistory.current?.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
+  function rememberPlace() {
+    try {
+      sessionStorage.setItem(scopeKey(SCROLL_KEY), String(window.scrollY));
+    } catch { /* Opening a lecture does not depend on storage. */ }
+  }
+
+  function dismiss(request: LectureRequest) {
+    markLectureAnswerSeen({ request_id: request.id }).catch(() => undefined);
+    setData((current) => current && {
+      ...current,
+      requests: current.requests.map((entry) => (entry.id === request.id ? { ...entry, unseen: false } : entry)),
     });
   }
 
   function closeRequest() {
-    setShowRequest(false);
-    requestTrigger.current?.querySelector<HTMLButtonElement>("button")?.focus();
-  }
-
-  function watchLecture(slug: string) {
-    setPracticeError(null);
-    returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    setOpen(slug);
-  }
-
-  function closeLecture() {
-    setOpen(null);
-    requestAnimationFrame(() => {
-      const target = returnFocus.current?.isConnected
-        ? returnFocus.current
-        : rowButtons.current.get(open ?? "");
-      target?.focus({ preventScroll: true });
-    });
-  }
-
-  function tryProblem(slug: string) {
-    try {
-      sessionStorage.setItem(scopeKey(RETURN_SCROLL_KEY), String(window.scrollY));
-    } catch { /* Navigation does not depend on storage. */ }
-    if (onTryProblem(slug) === false) {
-      setPracticeError("This worked problem isn't available in your problem library yet.");
-      return false;
-    }
-    setOpen(null);
-    return true;
-  }
-
-  function showRequestedLecture(slug: string) {
-    setBrowse({ query: "", category: "", availability: "all", selectedSlug: slug });
-    requestAnimationFrame(() => {
-      const row = rowButtons.current.get(slug);
-      row?.focus({ preventScroll: true });
-      row?.scrollIntoView({ block: "center", behavior: "instant" });
-    });
-  }
-
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    const text = topic.trim();
-    if (text.length < 2 || requestInFlight.current || !data || requestsExhausted) return;
-    requestInFlight.current = true;
-    setSending(true);
-    setRequestError(null);
-    try {
-      const request = await requestLecture(text);
-      setTopic("");
-      setData((current) => current ? {
-        ...current,
-        requests: [request, ...current.requests.filter((entry) => entry.id !== request.id)],
-        requests_left_today: Math.max(0, current.requests_left_today - 1),
-      } : current);
-      toast.success("Lecture requested", "You can follow its status in Your requests.", { label: "View requests", onClick: openRequests });
-      setReload((count) => count + 1);
-    } catch (err) {
-      setRequestError(err instanceof Error ? err.message : "Couldn't send the request.");
-    } finally {
-      requestInFlight.current = false;
-      setSending(false);
-    }
+    setRequesting(null);
+    requestAnimationFrame(() => requestButton.current?.querySelector("button")?.focus({ preventScroll: true }));
   }
 
   return (
@@ -245,233 +147,95 @@ export function LectureLibrary({ categoryLabels, onTryProblem, initialLecture }:
       <header className="lec-header">
         <div>
           <h1>Lectures</h1>
-          <p className="lec-subtitle">Patterns, Python templates and worked examples.</p>
+          <p>Kojo teaches one pattern at a time, then solves a problem with it.</p>
         </div>
-        <div className="lec-request-entry" ref={requestTrigger}>
-          <Button
-            variant="secondary"
-            aria-expanded={showRequest}
-            aria-controls={showRequest ? requestId : undefined}
-            onClick={() => showRequest ? closeRequest() : setShowRequest(true)}
-          >
-            Request a lecture
-          </Button>
-          {data && data.requests.length > 0 ? <Button variant="ghost" className="lec-history-link" onClick={openRequests}>Your requests{pendingCount ? ` (${pendingCount} pending)` : ""}</Button> : null}
-        </div>
+        {requesting === null ? (
+          <div ref={requestButton}><Button variant="secondary" onClick={() => setRequesting("")}>Request a lecture</Button></div>
+        ) : null}
       </header>
 
-      {showRequest ? (
-        <form
-          id={requestId}
-          className="lec-request"
-          aria-label="Request a lecture"
-          onSubmit={submit}
-          onKeyDown={(event) => {
-            if (event.key === "Escape") {
-              event.stopPropagation();
-              closeRequest();
-            }
-          }}
-        >
-          <div className="lec-request-heading">
-            <div>
-              <h2>What would you like to learn?</h2>
-              <p className="lec-request-expectation">Suggest a topic for a future lecture. It will appear here once it has been recorded.</p>
-              <p className="lec-request-hint">
-                {requestsExhausted
-                  ? "No requests left. More become available within 24 hours."
-                  : data ? `${data.requests_left_today} ${data.requests_left_today === 1 ? "request" : "requests"} available.` : "Your request allowance is loading."}
-              </p>
-            </div>
-            <Button variant="ghost" aria-label="Close lecture request" onClick={closeRequest} icon={<CloseIcon size={18} />} />
-          </div>
-          <div className="lec-request-row">
-            <TextInput
-              label="Topic"
-              id={id + "-topic"}
-              value={topic}
-              onChange={(event) => { setTopic(event.target.value); setRequestError(null); }}
-              placeholder="e.g. Segment trees"
-              maxLength={120}
-              disabled={sending}
-              aria-invalid={Boolean(requestError)}
-              aria-describedby={requestError ? requestErrorId : undefined}
-              autoFocus
-            />
-            <Button type="submit" disabled={sending || topic.trim().length < 2 || !data || requestsExhausted}>
-              {sending ? <InlineLoading label="Sending request" /> : "Send request"}
-            </Button>
-          </div>
-          {requestError ? <div id={requestErrorId} role="alert"><FormError message={requestError} /></div> : null}
-        </form>
-      ) : null}
-
-      <div className="lec-browse">
-        <div className="lec-toolbar">
-          <div className="lec-search">
-            <SearchIcon size={18} />
-            <TextInput
-              label="Search lectures"
-              id={id + "-search"}
-              type="search"
-              value={browse.query}
-              onChange={(event) => setBrowse((current) => ({ ...current, query: event.target.value }))}
-              placeholder="Search lectures or worked problems"
-            />
-          </div>
-          <Dropdown
-            label="Topic"
-            bare
-            value={browse.category}
-            options={[
-              { value: "", label: "All topics" },
-              ...groups.map(([key]) => ({ value: key, label: categoryLabels.get(key) ?? key })),
-            ]}
-            onChange={(category) => setBrowse((current) => ({ ...current, category }))}
-            disabled={!data}
-            className="input lec-topic-filter"
-          />
-        </div>
-        <div className="lec-filter-row">
-          <div className="lec-availability" role="group" aria-label="Lecture availability">
-            <Button
-              variant="ghost"
-              aria-pressed={browse.availability === "ready"}
-              onClick={() => setBrowse((current) => ({ ...current, availability: "ready" }))}
-            >
-              Ready to watch{data ? ` (${readyCount})` : ""}
-            </Button>
-            <Button
-              variant="ghost"
-              aria-pressed={browse.availability === "all"}
-              onClick={() => setBrowse((current) => ({ ...current, availability: "all" }))}
-            >
-              All lectures{data ? ` (${matchingLectures.length})` : ""}
-            </Button>
-          </div>
-          {hasSearch && visibleCount > 0 ? <Button variant="ghost" className="lec-clear" onClick={() => setBrowse((current) => ({ ...current, query: "", category: "" }))}>Clear filters</Button> : null}
-        </div>
-        {data ? <p className="lec-result-count" role="status">{visibleCount} {visibleCount === 1 ? "lecture" : "lectures"}{hasSearch ? " matching your filters" : ""}</p> : null}
-      </div>
-
-      {error ? (
-        <div className="lec-load-error" role="alert">
-          <div>
-            <p className="lec-error-title">{data ? "Lecture availability and requests couldn't refresh" : "Couldn't load lectures"}</p>
-            <p className="lec-error">{error}</p>
-          </div>
-          <Button variant="secondary" disabled={loading} onClick={() => setReload((count) => count + 1)}>Try again</Button>
-        </div>
-      ) : null}
-      {loading && data ? <div className="lec-refresh-status"><InlineLoading label="Refreshing lecture availability and requests" /></div> : null}
-      {!data && loading ? (
-        <div className="lec-workspace lec-loading">
-          <SkeletonList rows={6} label="Loading lecture playlist" />
-          <div className="lec-preview lec-loading-preview" aria-hidden="true">
-            <Skeleton height="108px" width="100%" />
-            <Skeleton height="24px" width="70%" />
-            <SkeletonText lines={3} />
-            <Skeleton height="44px" width="100%" />
-          </div>
-        </div>
-      ) : null}
-
-      {data && visibleCount === 0 ? (
-        <EmptyState
-          icon={<LectureIcon size={28} />}
-          title={hasSearch ? "No matching lectures" : browse.availability === "ready" ? "Lectures are being prepared" : "Your lecture library starts here"}
-          body={hasSearch ? matchingLectures.length > 0 ? "Matching lectures are coming soon. Check all lectures to see them." : "Try a different topic or worked problem." : "Request a topic you'd like Kojo to teach."}
-          action={hasSearch && matchingLectures.length > 0 && browse.availability === "ready" ? (
-            <Button variant="secondary" onClick={() => setBrowse((current) => ({ ...current, availability: "all" }))}>Check all lectures</Button>
-          ) : hasSearch ? (
-            <Button variant="secondary" onClick={() => setBrowse((current) => ({ ...current, query: "", category: "" }))}>Clear filters</Button>
-          ) : data.lectures.length > 0 && browse.availability === "ready" ? (
-            <Button variant="secondary" onClick={() => setBrowse((current) => ({ ...current, availability: "all" }))}>View upcoming lectures</Button>
-          ) : (
-            <Button variant="secondary" onClick={() => setShowRequest(true)}>Request a lecture</Button>
-          )}
+      {requesting !== null ? (
+        <LectureRequests
+          data={data}
+          topicLabel={label}
+          initialTopic={requesting}
+          onClose={closeRequest}
+          onSent={(request) => setData((current) => current && {
+            ...current,
+            requests: [request, ...current.requests.filter((entry) => entry.id !== request.id)],
+            requests_left_today: current.requests.some((entry) => entry.id === request.id)
+              ? current.requests_left_today
+              : Math.max(0, current.requests_left_today - 1),
+          })}
         />
-      ) : null}
+      ) : (
+        <>
+          {answers.map((request) => <AnswerRow key={request.id} request={request} onDismiss={() => dismiss(request)} />)}
 
-      <div className="lec-workspace">
-      {selected ? (
-        <aside className="lec-preview" aria-label="Selected lecture">
-          <div className="lec-cover" aria-hidden="true"><LectureIcon size={56} /></div>
-          <p className="lec-detail-category">{categoryLabels.get(selected.category) ?? selected.category}</p>
-          <LectureDetails lecture={selected} onWatch={watchLecture} onTryProblem={tryProblem} error={practiceError} />
-        </aside>
-      ) : null}
-      <div className="lec-playlists">
-        {visibleGroups.map(([key, lectures]) => (
-          <section key={key} className="lec-group" aria-label={categoryLabels.get(key) ?? key}>
-            <div className="lec-group-heading">
-              <h2>{categoryLabels.get(key) ?? key}</h2>
-              {browse.availability === "all" ? <span>{lectures.filter((lecture) => lecture.ready).length} available</span> : null}
+          <div className="lc-category-tools lec-toolbar">
+            <div className="lc-search">
+              <SearchIcon size={16} />
+              <input
+                value={browse.query}
+                onChange={(event) => setBrowse((current) => ({ ...current, query: event.target.value }))}
+                placeholder="Search lectures"
+                aria-label="Search lectures"
+              />
             </div>
-            <ol className="lec-tracks">
-              {lectures.map((lecture, index) => {
-                const expanded = selected?.slug === lecture.slug;
-                const detailId = id + "-detail-" + lecture.slug;
-                return (
-                  <li key={lecture.slug} className={expanded ? "lec-item is-expanded" : "lec-item"}>
-                    <button
-                      ref={(element) => {
-                        if (element) rowButtons.current.set(lecture.slug, element);
-                        else rowButtons.current.delete(lecture.slug);
-                      }}
-                      type="button"
-                      className="lec-track"
-                      aria-pressed={expanded}
-                      aria-controls={expanded ? detailId : undefined}
-                      onClick={() => {
-                        setPracticeError(null);
-                        setBrowse((current) => ({ ...current, selectedSlug: lecture.slug }));
-                      }}
-                    >
-                      <span className="lec-track-number" aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>
-                      <span className="lec-track-copy">
-                        <span className="lec-track-title">{lecture.title}</span>
-                        {lecture.problem_title ? <span className="lec-worked">Worked example: {lecture.problem_title}</span> : null}
-                      </span>
-                      {!lecture.ready ? <span className="lec-track-status">Coming soon</span> : null}
-                      <ChevronDownIcon size={18} className="lec-row-chevron" />
-                    </button>
-                    {lecture.ready ? <Button variant="ghost" className="lec-quickplay" aria-label={`Watch ${lecture.title}`} title={`Watch ${lecture.title}`} icon={<PlayIcon size={16} />} onClick={() => watchLecture(lecture.slug)} /> : null}
-                    {expanded ? (
-                      <div id={detailId} className="lec-track-detail" role="region" aria-label={lecture.title + " details"}>
-                        <LectureDetails lecture={lecture} onWatch={watchLecture} onTryProblem={tryProblem} error={practiceError} />
-                      </div>
-                    ) : null}
-                  </li>
-                );
-              })}
-            </ol>
-          </section>
-        ))}
-      </div>
-      </div>
+            <Dropdown
+              label="Topic"
+              bare
+              value={browse.category}
+              options={[{ value: "", label: "All topics" }, ...topics.map((category) => ({ value: category, label: label(category) }))]}
+              onChange={(category) => setBrowse((current) => ({ ...current, category }))}
+              disabled={!data}
+              className="lec-topic-filter"
+            />
+          </div>
 
-      {data && data.requests.length > 0 ? (
-        <div className="lec-requests" ref={requestHistory}>
-          <CollapsibleSection title={`Your requests (${data.requests.length})`} open={showRequests} onOpenChange={setShowRequests}>
-            <ul className="lec-request-list">
-              {data.requests.map((request) => {
-                const lecture = data.lectures.find((entry) => entry.slug === request.lecture_slug);
-                return (
-                  <li key={request.id}>
-                    <span className="lec-request-topic">{request.topic}</span>
-                    <span className="lec-request-status">{request.status === "done" ? "Recorded" : request.status === "rejected" ? "Not added" : "Requested"}</span>
-                    {request.status === "done" && lecture ? <Button variant="ghost" onClick={() => showRequestedLecture(lecture.slug)}>View lecture</Button> : null}
-                  </li>
-                );
-              })}
-            </ul>
-          </CollapsibleSection>
-        </div>
-      ) : null}
-
-      {open ? <KojoLecture key={open} slug={open} onClose={closeLecture} onTryProblem={tryProblem} /> : null}
+          {error ? (
+            <EmptyState
+              icon={<LectureIcon size={28} />}
+              title="Couldn't load lectures"
+              body={error}
+              action={<Button variant="secondary" onClick={() => setReload((count) => count + 1)}>Try again</Button>}
+            />
+          ) : !data ? (
+            <SkeletonList rows={7} label="Loading lectures" />
+          ) : groups.length === 0 ? (
+            <EmptyState
+              icon={<LectureIcon size={28} />}
+              title="No matching lectures"
+              body={search ? "Kojo can add it to the list." : "Ask Kojo for the first one."}
+              action={(
+                <div className="lec-empty-actions">
+                  <Button onClick={() => setRequesting(browse.query.trim())}>{search ? "Request it" : "Request a lecture"}</Button>
+                  {search || browse.category ? <Button variant="secondary" onClick={() => setBrowse({ query: "", category: "" })}>Clear search</Button> : null}
+                </div>
+              )}
+            />
+          ) : (
+            groups.map((group) => (
+              <section key={group.category} id={`${id}-${group.category}`} className="lec-group" aria-label={label(group.category)}>
+                <h2>
+                  {label(group.category)}
+                  <small>{group.lectures.length} {group.lectures.length === 1 ? "lecture" : "lectures"}</small>
+                </h2>
+                <ul>
+                  {group.lectures.map((lecture) => (
+                    <li key={lecture.slug}>
+                      <Link className="lec-row" to={lecturePath(lecture.slug)} onClick={rememberPlace}>
+                        <strong>{lecture.title}</strong>
+                        <span>{lecture.problem_title}</span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ))
+          )}
+        </>
+      )}
     </div>
   );
 }
-
