@@ -9,16 +9,28 @@ import pytest
 from src.services import lecture_service as ls
 from sqlalchemy import select
 
+from src.dependencies import get_admin_user
+from src.main import app
+from src.models.lc_sync import LCLectureRequest
 from src.models.pattern_trail import PTSubtopic
+from src.models.user import User
+from src.services import lc_catalog
+from src.services.lecture_practice import HAND_PICKED
+from src.services.lecture_requests import lecture_keys
 from src.services.mcp_lecture_tools import (
+    AnswerRequestArgs,
     CreateLectureArgs,
     LinkTrailLectureArgs,
     ListRequestsArgs,
+    RejectRequestArgs,
+    answer_lecture_request,
     create_lecture,
     link_trail_lecture,
     list_lecture_requests,
+    reject_lecture_request,
 )
 from src.services.pattern_trails import content as trail_content
+from src.services.pattern_trails.trails import ALL_TOPICS
 from src.services.mcp_tool_base import McpContext, ToolInputError
 from tests.test_mcp_connector import client, seeded  # noqa: F401  (fixtures)
 
@@ -159,3 +171,124 @@ async def test_lecture_links_to_a_trail_path_and_survives_a_reseed(client, seede
         listed = await trail_content.list_trails(session)
         path = next(p for t in listed if t["slug"] == "link-land" for p in t["subtopics"])
         assert path["lecture_recorded"] is True
+
+
+def test_lecture_keys_are_strict():
+    keys = lecture_keys("union-find", "Union Find (Disjoint Set)")
+    assert ls.normalize_topic("the union find algorithm") in keys
+    assert ls.normalize_topic("recursion") not in lecture_keys("tree-dfs", "Tree DFS (Recursion)")
+    assert ls.normalize_topic("sweep") not in lecture_keys("sweep-line", "Sweep Line")
+
+
+def test_hand_picked_practice_is_real_and_never_spoils_a_gate():
+    gates = {item["slug"] for topic in ALL_TOPICS for item in topic["gate"]}
+    for lecture, slugs in HAND_PICKED.items():
+        worked = ls.CATALOG_BY_SLUG[lecture].problem_slug
+        assert len(slugs) >= 4 and len(slugs) == len(set(slugs)), lecture
+        for slug in slugs:
+            assert lc_catalog.get(slug), f"{lecture}: {slug} is not a built-in problem"
+            assert slug not in gates and slug != worked, f"{lecture}: {slug}"
+
+
+async def _ask(session, user_id: int, topic: str) -> int:
+    row = LCLectureRequest(user_id=user_id, topic=topic, normalized=ls.normalize_topic(topic), status="pending")
+    session.add(row)
+    await session.commit()
+    return row.id
+
+
+@pytest.mark.asyncio
+async def test_every_asker_hears_back_when_the_lecture_arrives(client, seeded, db_session_maker) -> None:  # noqa: F811
+    me = seeded["beta"].id
+    async with db_session_maker() as session:
+        await _ask(session, seeded["other"].id, "Sweep Line")
+
+    # Someone else already asked: I still get my own row, so I hear back too.
+    mine = (await client.post("/leetcode/lectures/requests", json={"topic": "sweep line algorithm"})).json()
+    assert mine["status"] == "pending" and mine["created_at"].endswith("Z")
+
+    async with db_session_maker() as session:
+        admin = await session.get(User, me)
+        admin.is_admin = True
+        await session.commit()
+        out = await create_lecture(McpContext(user=admin, session=session), CreateLectureArgs(slug="sweep-line", **CONTENT))
+        assert out["requests_answered"] == 2  # no request_id needed: the topic matches
+        rows = (await session.execute(select(LCLectureRequest))).scalars().all()
+        assert {(r.status, r.lecture_slug) for r in rows} == {("done", "sweep-line")}
+
+    row = (await client.get("/leetcode/lectures")).json()["requests"][0]
+    assert row["unseen"] is True and row["lecture_title"] == "Sweep Line"
+    assert (await client.post("/leetcode/lectures/requests/seen", json={"lecture_slug": "sweep-line"})).status_code == 204
+    assert (await client.get("/leetcode/lectures")).json()["requests"][0]["unseen"] is False
+
+    # The exact topic exists now, but the lecture may not have answered the question.
+    again = await client.post("/leetcode/lectures/requests", json={"topic": "Sweep line"})
+    assert again.status_code == 409 and "Sweep Line" in again.json()["detail"]
+    anyway = await client.post("/leetcode/lectures/requests", json={"topic": "Sweep line", "anyway": True})
+    assert anyway.status_code == 200 and anyway.json()["status"] == "pending"
+
+
+@pytest.mark.asyncio
+async def test_admin_marks_ready_or_declines_a_topic(client, seeded, db_session_maker) -> None:  # noqa: F811
+    assert (await client.get("/admin/lecture-requests")).status_code in (401, 403)
+    async with db_session_maker() as session:
+        admin = await session.get(User, seeded["beta"].id)
+        admin.is_admin = True
+        await session.commit()
+        await create_lecture(McpContext(user=admin, session=session), CreateLectureArgs(slug="prefix-sum", **CONTENT))
+        await _ask(session, admin.id, "React hooks")
+        totals = await _ask(session, admin.id, "Running totals")
+        await _ask(session, seeded["other"].id, "running total")
+    app.dependency_overrides[get_admin_user] = lambda: admin  # the client fixture clears it
+
+    queue = (await client.get("/admin/lecture-requests")).json()
+    assert [(t["topic"], t["asked_by"]) for t in queue["topics"]] == [("Running totals", 2), ("React hooks", 1)]
+    assert queue["lectures"] == [{"slug": "prefix-sum", "title": "Prefix Sums"}]
+
+    url = f"/admin/lecture-requests/{totals}"
+    assert (await client.post(f"{url}/ready", json={"lecture_slug": "nope"})).status_code == 400
+    assert (await client.post(f"{url}/ready", json={"lecture_slug": "prefix-sum"})).json() == {"answered": 2}
+    hooks = (await client.get("/admin/lecture-requests")).json()["topics"][0]["request_id"]
+    assert (await client.post("/admin/lecture-requests/9999/decline", json={"reason": "Not a pattern."})).status_code == 404
+    assert (await client.post(f"/admin/lecture-requests/{hooks}/decline", json={"reason": "   "})).status_code == 400
+    assert (await client.post(f"/admin/lecture-requests/{hooks}/decline", json={"reason": "Not a pattern."})).json() == {"answered": 1}
+    assert (await client.get("/admin/lecture-requests")).json()["topics"] == []
+    mine = {r["topic"]: r for r in (await client.get("/leetcode/lectures")).json()["requests"]}
+    assert mine["React hooks"]["reason"] == "Not a pattern." and mine["React hooks"]["unseen"]
+    assert (await client.post("/leetcode/lectures/requests/seen", json={})).status_code == 400
+    seen = await client.post("/leetcode/lectures/requests/seen", json={"request_id": mine["React hooks"]["id"]})
+    assert seen.status_code == 204
+    mine = {r["topic"]: r for r in (await client.get("/leetcode/lectures")).json()["requests"]}
+    assert not mine["React hooks"]["unseen"] and mine["Running totals"]["unseen"]
+
+    # The connector can do both as well.
+    async with db_session_maker() as session:
+        ctx = McpContext(user=await session.get(User, seeded["beta"].id), session=session)
+        ready = await answer_lecture_request(ctx, AnswerRequestArgs(request_id=await _ask(session, 1, "Cumulative sums"), lecture="prefix-sum"))
+        assert ready["people_told"] == 1 and ready["url"].endswith("?lecture=prefix-sum")
+        no = await reject_lecture_request(ctx, RejectRequestArgs(request_id=await _ask(session, 1, "CSS grid"), reason="Not a pattern."))
+        assert no["status"] == "rejected"
+
+
+@pytest.mark.asyncio
+async def test_a_lecture_lists_its_practice_questions(client, seeded, db_session_maker) -> None:  # noqa: F811
+    async with db_session_maker() as session:
+        admin = await session.get(User, seeded["beta"].id)
+        admin.is_admin = True
+        await trail_content.upsert_topic(session, trail_content.TopicIn(
+            slug="practice-land", title="Practice land", subtopics=[trail_content.SubtopicIn(
+                slug="practice-path", title="Practice path", lecture_slug="prefix-sum",
+                pool={"Medium": ["contiguous-array"], "Easy": ["two-sum", "find-pivot-index"]}, rounds=["Easy"],
+            )]))
+        await session.commit()
+        ctx = McpContext(user=admin, session=session)
+        for slug in ("prefix-sum", "kadane"):
+            await create_lecture(ctx, CreateLectureArgs(slug=slug, **CONTENT))
+
+    prefix = (await client.get("/leetcode/lectures/prefix-sum")).json()
+    practice = prefix["practice"]
+    assert [p["difficulty"] for p in practice] == ["Easy", "Easy", "Medium"]
+    assert practice[-1] == {"slug": "contiguous-array", "title": "Contiguous Array", "difficulty": "Medium"}
+    kadane = (await client.get("/leetcode/lectures/kadane")).json()
+    assert len(kadane["practice"]) == len(HAND_PICKED["kadane"])
+    assert kadane["problem_slug"] not in {p["slug"] for p in kadane["practice"]}

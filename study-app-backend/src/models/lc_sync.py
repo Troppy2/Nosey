@@ -468,8 +468,8 @@ class LCLecture(Base, TimestampMixin):
 
 
 class LCLectureRequest(Base, TimestampMixin):
-    """A user asking for a lecture on a topic Kojo does not teach yet. Fulfilled by an
-    admin's MCP connector (create_lecture with request_id), which sets lecture_slug."""
+    """A user asking for a lecture on a topic Kojo does not teach yet. One row per asker;
+    rows sharing `normalized` are answered together (services/lecture_requests.py)."""
 
     __tablename__ = "lc_lecture_requests"
 
@@ -480,8 +480,13 @@ class LCLectureRequest(Base, TimestampMixin):
     topic: Mapped[str] = mapped_column(String(120), nullable=False)
     normalized: Mapped[str] = mapped_column(String(120), nullable=False, index=True)
     category: Mapped[Optional[str]] = mapped_column(String(60), nullable=True)
-    status: Mapped[str] = mapped_column(String(20), nullable=False, server_default="pending")
+    status: Mapped[str] = mapped_column(String(20), nullable=False, server_default="pending")  # pending | done | rejected
     lecture_slug: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    # Why it was declined; the asker reads it.
+    reason: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    resolved_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    # When the asker opened the answer. NULL with an answer means "tell them".
+    seen_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
 
 
 class LCLectureAudio(Base, TimestampMixin):

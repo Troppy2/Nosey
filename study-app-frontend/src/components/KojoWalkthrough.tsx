@@ -32,9 +32,9 @@ import "../styles/components/kojo-walkthrough.css";
 // like a real video. The problem text stays on screen beside it.
 
 const VOICE_KEY = "nosey_walkthrough_voice";
-const SPEEDS = ["0.75", "1", "1.25", "1.5", "2"] as const;
+export const SPEEDS = ["0.75", "1", "1.25", "1.5", "2"] as const;
 type Speed = (typeof SPEEDS)[number];
-const VOICE_CHOICES = [{ value: "browser", label: "Browser voice (instant)" }, ...VOICE_OPTIONS.map((v) => ({ value: v.value, label: `Kojo: ${v.label}` }))];
+export const VOICE_CHOICES = [{ value: "browser", label: "Browser voice (instant)" }, ...VOICE_OPTIONS.map((v) => ({ value: v.value, label: `Kojo: ${v.label}` }))];
 type VoiceChoice = string;
 const INK: Record<WalkInk, string> = { ink: "var(--walk-ink)", red: "#d6453d", blue: "#2f6fd6", green: "#2f9a55" };
 // Speech that has not started this long after a segment opens no longer holds the video.
@@ -66,7 +66,7 @@ function copyStyles(target: Window) {
 }
 
 type Clip = { url: string; dur: number };
-type Recording =
+export type Recording =
   | { voice: VoiceChoice; status: "ready"; clips: Map<string, Clip> | null }
   | { voice: VoiceChoice; status: "recording" }
   | { voice: VoiceChoice; status: "error"; message: string };
@@ -154,26 +154,27 @@ type Props = {
   onClose: () => void;
 };
 
-/** Hosts a Kojo video: an overlay on this page that can pop out into a Document
- *  Picture-in-Picture window. The player renders into one host element that moves
- *  between the two documents, so React state (and playback) survives the move. */
-export function usePopOutHost(windowTitle: string) {
+/** Hosts a Kojo video that can pop out into a Document Picture-in-Picture window. The
+ *  player renders into one host element that moves between the two documents, so React
+ *  state (and playback) survives the move. Without `slot` it is an overlay over the page;
+ *  with it, the video sits in that element and the page keeps scrolling. */
+export function usePopOutHost(windowTitle: string, slot?: RefObject<HTMLElement>) {
   const [host] = useState(() => document.createElement("div"));
   const [pip, setPip] = useState<Window | null>(null);
 
   useEffect(() => {
-    document.body.appendChild(host);
+    (slot?.current ?? document.body).appendChild(host);
     return () => host.remove();
-  }, [host]);
+  }, [host, slot]);
 
   useEffect(() => {
-    if (pip) return;
+    if (pip || slot) return;
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
       document.body.style.overflow = prev;
     };
-  }, [pip]);
+  }, [pip, slot]);
 
   useEffect(() => {
     if (!pip) return;
@@ -189,9 +190,9 @@ export function usePopOutHost(windowTitle: string) {
     return () => {
       pip.removeEventListener("keydown", forward);
       pip.removeEventListener("pagehide", back);
-      document.body.appendChild(host);
+      (slot?.current ?? document.body).appendChild(host);
     };
-  }, [pip, host]);
+  }, [pip, host, slot]);
 
   // Closing the video also closes its pop-out.
   useEffect(() => () => pip?.close(), [pip]);
@@ -428,34 +429,24 @@ export function KojoLecture({
   );
 }
 
-export function VideoPlayer({
+/** The playback engine: voice, clock, seeking, resume and keyboard. It draws nothing, so
+ *  the popup (VideoPlayer) and the lecture page (LecturePlayer) can look different. */
+export function useVideoPlayback({
   audioKey,
-  kicker,
-  title,
   build,
   record,
-  statement,
-  headerAction,
-  onClose,
-  onFinished,
   popped,
-  onPopOut,
-  onPopIn,
+  onEscape,
+  onFinished,
 }: {
   audioKey: string;
-  kicker: string;
-  title: string;
   build: Builder;
   record: Recorder;
-  /** Shown in a side panel when given (the problem text for walkthroughs). */
-  statement?: ReactNode;
-  headerAction?: ReactNode;
-  onClose: () => void;
+  popped: boolean;
+  /** Escape outside full screen. Left out when there is nothing to close. */
+  onEscape?: () => void;
   /** Playback reached the end on its own (not a seek to the end). */
   onFinished?: () => void;
-  popped: boolean;
-  onPopOut?: () => void;
-  onPopIn: () => void;
 }) {
   const finishedRef = useRef(onFinished);
   finishedRef.current = onFinished;
@@ -473,7 +464,6 @@ export function VideoPlayer({
     [clips],
   );
   const { segments, total, chapters } = useMemo(() => build(durations), [build, durations]);
-  const shellRef = useRef<HTMLDivElement>(null);
   const [resumeTime] = useState<number | null>(() => {
     if (!audioKey.startsWith("lecture:")) return null;
     try {
@@ -512,8 +502,6 @@ export function VideoPlayer({
   const [speed, setSpeed] = useState<Speed>("1");
   const [muted, setMuted] = useState(false);
   const [captions, setCaptions] = useState(true);
-  const [showProblemState, setShowProblem] = useState(true);
-  const showProblem = showProblemState && statement !== undefined;
   const [waitingVoice, setWaitingVoice] = useState(false);
   const [browserCaption, setBrowserCaption] = useState<{ segment: number; text: string } | null>(null);
 
@@ -702,6 +690,7 @@ export function VideoPlayer({
       // Popped out: only keys pressed in the pop-out window (forwarded as "walk-key") count,
       // so typing in the editor on the page never drives the video.
       const e = raw instanceof KeyboardEvent ? raw : new KeyboardEvent("keydown", { key: String((raw as CustomEvent).detail) });
+      if (e.ctrlKey || e.metaKey || e.altKey) return; // copy and find are the browser's
       const target = e.target as HTMLElement | null;
       if (target?.isContentEditable || target?.closest("input, textarea, [contenteditable], .cm-editor, .monaco-editor, [role='listbox'], [role='combobox']")) return;
       if ((e.key === " " || e.key === "Enter") && target?.closest("button, [role='button']")) return;
@@ -713,18 +702,95 @@ export function VideoPlayer({
       else if (e.key === "f" && !popped) toggleFullscreen();
       else if (e.key === "m") setMuted((m) => !m);
       else if (e.key === "c") setCaptions((c) => !c);
-      else if (e.key === "Escape" && !document.fullscreenElement && !popped) onClose();
+      else if (e.key === "Escape" && !document.fullscreenElement && !popped) onEscape?.();
     };
     const evt = popped ? "walk-key" : "keydown";
     window.addEventListener(evt, onKey);
     return () => window.removeEventListener(evt, onKey);
   });
 
+  return {
+    segments, total, chapters, seg, local, progress, t, seek,
+    playing, setPlaying, togglePlay, fresh: t === 0 && !playing,
+    speed, setSpeed, muted, setMuted, captions, setCaptions, caption,
+    rec, recorded, retryRecording: () => setRecordAttempt((n) => n + 1),
+    voice, browserOnly, changeVoice, buffering: waitingVoice && playing, toggleFullscreen,
+  };
+}
+
+export type Playback = ReturnType<typeof useVideoPlayback>;
+
+/** Covers the screen while Kojo records the audio, or when the recording failed. */
+export function RecordingNotice({ playback }: { playback: Playback }) {
+  const { rec, changeVoice, retryRecording } = playback;
+  if (rec.status === "ready") return null;
+  return (
+    <div className="walk-recording" onClick={(e) => e.stopPropagation()}>
+      {rec.status === "recording" ? (
+        <>
+          <Loader2 size={22} className="spin" />
+          <p>Kojo is recording the audio in one voice. The first time takes up to a minute; after that it plays instantly.</p>
+          <button type="button" className="walk-chip" onClick={() => changeVoice("browser")}>
+            Use the browser voice instead
+          </button>
+        </>
+      ) : (
+        <>
+          <p>{rec.message}</p>
+          <div className="walk-recording-actions">
+            <button type="button" className="button button-primary" onClick={retryRecording}>
+              <RetryIcon size={15} /> Try again
+            </button>
+            <button type="button" className="walk-chip" onClick={() => changeVoice("browser")}>
+              Use the browser voice
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** The popup video: a header, an optional problem panel, the screen and its controls. */
+export function VideoPlayer({
+  audioKey,
+  kicker,
+  title,
+  build,
+  record,
+  statement,
+  headerAction,
+  onClose,
+  onFinished,
+  popped,
+  onPopOut,
+  onPopIn,
+}: {
+  audioKey: string;
+  kicker: string;
+  title: string;
+  build: Builder;
+  record: Recorder;
+  /** Shown in a side panel when given (the problem text for walkthroughs). */
+  statement?: ReactNode;
+  headerAction?: ReactNode;
+  onClose: () => void;
+  onFinished?: () => void;
+  popped: boolean;
+  onPopOut?: () => void;
+  onPopIn: () => void;
+}) {
+  const playback = useVideoPlayback({ audioKey, build, record, popped, onEscape: onClose, onFinished });
+  const {
+    segments, total, chapters, seg, local, progress, t, seek, playing, togglePlay, fresh, speed, setSpeed, muted, setMuted,
+    captions, setCaptions, caption, recorded, voice, browserOnly, changeVoice, buffering, toggleFullscreen,
+  } = playback;
+  const [showProblemState, setShowProblem] = useState(true);
+  const showProblem = showProblemState && statement !== undefined;
   const chapter = seg.chapter;
-  const fresh = t === 0 && !playing;
 
   return (
-    <div className={`walk-shell${showProblem ? "" : " walk-shell--wide"}`} ref={shellRef}>
+    <div className={`walk-shell${showProblem ? "" : " walk-shell--wide"}`}>
       <header className="walk-head">
         <div className="walk-head-title">
           <span className="eyebrow">{kicker}</span>
@@ -768,29 +834,8 @@ export function VideoPlayer({
                 {caption}
               </p>
             )}
-            {waitingVoice && playing && <span className="walk-buffer"><Loader2 size={18} className="spin" /></span>}
-            {rec.status === "recording" && (
-              <div className="walk-recording" onClick={(e) => e.stopPropagation()}>
-                <Loader2 size={22} className="spin" />
-                <p>Kojo is recording the audio in one voice. The first time takes up to a minute; after that it plays instantly.</p>
-                <button type="button" className="walk-chip" onClick={() => changeVoice("browser")}>
-                  Use the browser voice instead
-                </button>
-              </div>
-            )}
-            {rec.status === "error" && (
-              <div className="walk-recording" onClick={(e) => e.stopPropagation()}>
-                <p>{rec.message}</p>
-                <div className="walk-recording-actions">
-                  <button type="button" className="button button-primary" onClick={() => setRecordAttempt((n) => n + 1)}>
-                    <RetryIcon size={15} /> Try again
-                  </button>
-                  <button type="button" className="walk-chip" onClick={() => changeVoice("browser")}>
-                    Use the browser voice
-                  </button>
-                </div>
-              </div>
-            )}
+            {buffering && <span className="walk-buffer"><Loader2 size={18} className="spin" /></span>}
+            <RecordingNotice playback={playback} />
             {fresh && recorded && (
               <button type="button" className="walk-bigplay" onClick={(e) => { e.stopPropagation(); togglePlay(); }} aria-label="Play video">
                 <PlayIcon size={34} />
@@ -882,7 +927,7 @@ function followInPane(pane: HTMLElement | null, el: Element | null | undefined) 
   pane.scrollTo({ top: Math.max(0, pane.scrollTop + box.top - view.top - view.height * 0.35), behavior: still ? "auto" : "smooth" });
 }
 
-function Stage({ seg, progress, local }: { seg: Segment; progress: number; local: number }) {
+export function Stage({ seg, progress, local }: { seg: Segment; progress: number; local: number }) {
   const scene = seg.scene;
   const paneRef = useRef<HTMLDivElement>(null);
   const shownCount =

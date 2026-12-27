@@ -1698,11 +1698,34 @@ export type LectureSummary = {
   ready: boolean;
 };
 
-export type LectureRequest = { id: number; topic: string; status: "pending" | "done" | "rejected"; lecture_slug: string | null };
+export type LectureRequest = {
+  id: number;
+  topic: string;
+  status: "pending" | "done" | "rejected";
+  lecture_slug: string | null;
+  lecture_title: string | null;
+  /** Why it was declined. */
+  reason: string | null;
+  created_at: string;
+  /** Answered, and not opened yet. */
+  unseen: boolean;
+};
 
 export type LectureListResponse = { lectures: LectureSummary[]; requests: LectureRequest[]; requests_left_today: number };
 
-export type LectureResponse = Omit<LectureSummary, "ready"> & { lecture: KojoLecture };
+export type LecturePracticeProblem = { slug: string; title: string; difficulty: "Easy" | "Medium" | "Hard" };
+
+export type LectureResponse = Omit<LectureSummary, "ready"> & {
+  lecture: KojoLecture;
+  /** Easy to hard, without the problem the lecture solves. */
+  practice: LecturePracticeProblem[];
+  /** The next one in the same topic. */
+};
+
+export type LectureTopicRow = { request_id: number; topic: string; asked_by: number; first_asked: string };
+
+export type LectureQueueResponse = { topics: LectureTopicRow[]; lectures: { slug: string; title: string }[] };
+
 export type FolderSearchResult = {
   kind: "folder" | "test";
   id: number;

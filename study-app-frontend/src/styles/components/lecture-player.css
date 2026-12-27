@@ -1,0 +1,423 @@
+/* The lecture page's video (components/LecturePlayer.tsx): player, chapter stills, notes.
+   What is drawn on the board comes from kojo-walkthrough.css (`walk-`). */
+.lec-video {
+  min-width: 0;
+}
+.lec-player,
+.lec-stills {
+  --walk-ink: #26301f;
+  --walk-grid: #dfe7d3;
+  --walk-paper: #fbfcf7;
+  --lec-code-paper: color-mix(in srgb, var(--green-dark) 10%, var(--green-lightest));
+}
+.lec-player {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--white);
+  color: var(--ink);
+}
+.lec-screen {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: var(--walk-paper);
+  cursor: pointer;
+}
+.lec-player .walk-stage--code {
+  background: var(--lec-code-paper);
+}
+.lec-player .walk-code {
+  color: var(--ink);
+}
+.lec-player .walk-code-line.is-now {
+  background: color-mix(in srgb, var(--green-dark) 18%, transparent);
+}
+.lec-player .walk-ln {
+  color: var(--muted);
+}
+.lec-player .walk-caret {
+  background: var(--green-dark);
+}
+.lec-player .walk-complexity span {
+  background: var(--white);
+  color: var(--ink);
+}
+.lec-player .walk-verdict {
+  text-transform: none;
+}
+.lec-player .walk-approach--optimal .walk-verdict {
+  background: var(--accent-positive-tint);
+  color: var(--accent-positive-strong);
+}
+.lec-player :is(.walk-approach--too-slow, .walk-approach--fails) .walk-verdict {
+  background: var(--accent-danger-tint);
+  color: var(--accent-danger-strong);
+}
+.lec-player .walk-chip {
+  min-height: 44px;
+  padding-inline: var(--space-4);
+  border-color: var(--green-dark-mid);
+}
+
+/* Seek bar: one piece per chapter, with the real range input on top. */
+.lec-scrub {
+  position: relative;
+  height: 28px;
+  margin: 0 var(--space-4);
+}
+.lec-scrub-part {
+  position: absolute;
+  top: 12px;
+  height: 5px;
+  border-radius: 3px;
+  background: linear-gradient(to right, var(--green-dark) var(--lec-filled), var(--green-light) var(--lec-filled));
+}
+.lec-scrub input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+.lec-scrub input::-webkit-slider-runnable-track {
+  height: 16px;
+  background: transparent;
+}
+.lec-scrub input::-webkit-slider-thumb {
+  width: 16px;
+  height: 16px;
+  appearance: none;
+  border: 0;
+  border-radius: 50%;
+  background: var(--green-dark);
+}
+.lec-scrub input::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--green-dark);
+}
+.lec-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0 var(--space-2) var(--space-2);
+}
+.lec-ctl {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--ink);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--transition-fast);
+}
+.lec-ctl:hover:not(:disabled) {
+  background: var(--green-lightest);
+}
+.lec-ctl:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.lec-ctl[aria-pressed="false"] {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.lec-ctl--menu {
+  flex: none;
+}
+.lec-ctl--push {
+  margin-left: auto;
+}
+.lec-ctl--voice {
+  max-width: 170px;
+}
+.lec-ctl .walk-btn-slash {
+  background: var(--ink);
+}
+.lec-time {
+  margin: 0 var(--space-2);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.lec-voice-note {
+  padding: 0 var(--space-3);
+  color: var(--muted);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+.lec-player :focus-visible,
+.lec-still:focus-visible {
+  outline: 2px solid var(--green-dark);
+  outline-offset: 2px;
+}
+.lec-popped-note {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: var(--space-3);
+  aspect-ratio: 16 / 9;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  color: var(--muted);
+}
+
+/* Chapters: a still of the board each */
+.lec-stills {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+}
+.lec-still {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.lec-still strong {
+  display: block;
+  margin-top: var(--space-2);
+  font-weight: 600;
+}
+.lec-still[aria-current] strong {
+  color: var(--ink);
+}
+.lec-still-time {
+  font-variant-numeric: tabular-nums;
+}
+.lec-still-frame {
+  position: relative;
+  display: block;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border: 2px solid var(--gray-200);
+  border-radius: var(--radius-md);
+  background: var(--walk-paper);
+  color: var(--ink);
+  container-type: inline-size;
+  transition: border-color var(--transition-fast);
+}
+.lec-still:hover .lec-still-frame {
+  border-color: var(--green-light-mid);
+}
+.lec-still[aria-current] .lec-still-frame {
+  border-color: var(--green-dark);
+}
+.lec-still-frame .walk-stage {
+  display: block;
+  padding: 4%;
+}
+.lec-still-frame > span {
+  display: block;
+  overflow: hidden;
+  padding: 0 6%;
+  font-family: "Caveat", cursive;
+  font-size: 9cqw;
+  font-weight: 600;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lec-still-frame > span:first-child {
+  padding-top: 5%;
+}
+.lec-still-frame.is-code {
+  background: var(--lec-code-paper);
+}
+.lec-still-frame.is-code > span {
+  font-family: var(--font-mono);
+  font-size: 5cqw;
+  font-weight: 500;
+  white-space: pre;
+}
+
+/* Notes for the chapter on screen */
+.lec-notes {
+  padding: var(--space-6) 0;
+}
+.lec-notes h2 {
+  margin-bottom: var(--space-2);
+  font-family: var(--font-serif);
+  font-size: var(--text-xl);
+}
+.lec-notes-lead {
+  max-width: 68ch;
+  margin-bottom: var(--space-2);
+  color: var(--muted);
+  line-height: 1.6;
+}
+.lec-points {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lec-points li {
+  display: grid;
+  grid-template-columns: minmax(0, 240px) minmax(0, 1fr);
+  gap: var(--space-5);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--gray-200);
+  font-size: 0.95rem;
+  line-height: 1.5;
+}
+.lec-points li:last-child {
+  border-bottom: 0;
+}
+.lec-points strong {
+  font-weight: 600;
+}
+.lec-points span {
+  color: var(--muted);
+}
+.lec-code {
+  min-width: 0;
+  margin-top: var(--space-3);
+}
+.lec-code .kojo-code-block {
+  margin: 0;
+  overflow: auto;
+  /* The light Kojo chat block, same mirror as .pt-writeup-code. */
+  border-color: var(--border);
+  background: color-mix(in srgb, var(--green-dark) 10%, transparent);
+  color: var(--ink);
+}
+.lec-code .kojo-code-block .kojo-code-head .kojo-code-lang {
+  color: var(--muted);
+  letter-spacing: normal;
+  text-transform: capitalize;
+}
+.lec-code .kojo-code-copy {
+  min-height: 44px;
+}
+.lec-cost {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-6);
+  margin: var(--space-3) 0 var(--space-4);
+  font-size: var(--text-sm);
+}
+.lec-cost code {
+  font-family: var(--font-mono);
+}
+
+/* Popped out: the player fills the small window. */
+.lec-player--popped {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  border: 0;
+  border-radius: 0;
+}
+.lec-player--popped .lec-screen {
+  flex: 1;
+  min-height: 0;
+  aspect-ratio: auto;
+}
+.lec-player--popped .walk-stage {
+  padding: 14px 16px 60px;
+}
+
+/* Full screen is the whole page (the menus render on <body>), with the player over it.
+   A size container would pin the fixed player to itself, so it is lifted meanwhile. */
+:root:fullscreen .lec-watch {
+  container-type: normal;
+}
+:root:fullscreen:has(.lec-player) {
+  overflow: hidden;
+}
+:root:fullscreen .lec-player {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  flex-direction: column;
+  border: 0;
+  border-radius: 0;
+}
+:root:fullscreen .lec-player .lec-screen {
+  flex: 1;
+  min-height: 0;
+  aspect-ratio: auto;
+}
+:root:fullscreen:has(.lec-player) .dropdown-panel {
+  z-index: 1300;
+}
+
+@media (max-width: 760px) {
+  .lec-slot {
+    margin: 0 calc(-1 * var(--lec-gutter, 16px));
+  }
+  .lec-player {
+    border-width: 1px 0;
+    border-radius: 0;
+  }
+  .lec-player:not(.lec-player--popped) .walk-stage {
+    padding: 12px 14px 44px;
+  }
+  .lec-player:not(.lec-player--popped) .walk-stage--ink {
+    padding: 8px 8px 40px;
+  }
+  .lec-player .walk-stage--breakdown {
+    gap: var(--space-2);
+  }
+  .lec-player .walk-stage--approaches {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-2);
+  }
+  .lec-player .walk-approach {
+    padding: var(--space-2) var(--space-3);
+  }
+  .lec-player .walk-caption {
+    bottom: 6px;
+    padding: 3px 8px;
+    font-size: var(--text-xs);
+  }
+  .lec-bar {
+    gap: 0;
+    padding-inline: var(--space-1);
+  }
+  .lec-ctl {
+    padding: 0 var(--space-2);
+  }
+  .lec-bar .lec-ctl--voice,
+  .lec-bar .lec-ctl--extra,
+  .lec-voice-note {
+    display: none;
+  }
+  .lec-time {
+    margin: 0 var(--space-1);
+  }
+  .lec-stills {
+    gap: var(--space-2);
+  }
+  .lec-still {
+    font-size: var(--text-xs);
+  }
+  .lec-points li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+}

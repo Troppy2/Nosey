@@ -1,156 +1,169 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fetchLectures, requestLecture } from "../lib/api";
-import type { LectureListResponse } from "../lib/types";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, useLocation } from "react-router-dom";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { fetchLectures, markLectureAnswerSeen, requestLecture } from "../lib/api";
+import { toast } from "../lib/toast";
+import type { LectureListResponse, LectureRequest } from "../lib/types";
 import { LectureLibrary } from "./LectureLibrary";
 
-vi.mock("../lib/api", () => ({ fetchLectures: vi.fn(), requestLecture: vi.fn(), scopeKey: (key: string) => key }));
-vi.mock("../lib/toast", () => ({ toast: { success: vi.fn() } }));
-vi.mock("./KojoWalkthrough", () => ({
-  KojoLecture: ({ slug, onTryProblem }: { slug: string; onTryProblem: (slug: string) => void }) => (
-    <div role="dialog" aria-label={slug}><button onClick={() => onTryProblem("valid-palindrome")}>Practice from player</button></div>
-  ),
+vi.mock("../lib/api", () => ({
+  fetchLecture: vi.fn(),
+  fetchLectures: vi.fn(),
+  markLectureAnswerSeen: vi.fn(),
+  requestLecture: vi.fn(),
+  recordLectureAudio: vi.fn(),
+  scopeKey: (key: string) => key,
 }));
+vi.mock("../lib/toast", () => ({ toast: { success: vi.fn(), info: vi.fn(), error: vi.fn() } }));
 
+const lecture = (slug: string, title: string, category: string, problem: string, ready = true) => ({
+  slug, title, category, summary: `All about ${title}.`, problem_slug: slug, problem_title: problem, source: "curated" as const, ready,
+});
+const request = (over: Partial<LectureRequest>): LectureRequest => ({
+  id: 1, topic: "Segment trees", status: "pending", lecture_slug: null, lecture_title: null, reason: null,
+  created_at: new Date().toISOString(), unseen: false, ...over,
+});
 const data: LectureListResponse = {
   lectures: [
-    { slug: "two-pointers", title: "Two pointers", category: "arrays", summary: "Move inward.", problem_slug: "valid-palindrome", problem_title: "Valid Palindrome", source: "curated", ready: true },
-    { slug: "sliding-window", title: "Sliding window", category: "arrays", summary: "Grow a window.", problem_slug: "longest-substring", problem_title: "Longest Substring", source: "community", ready: true },
-    { slug: "bfs", title: "Breadth-first search", category: "graphs", summary: "Explore by level.", problem_slug: "islands", problem_title: "Number of Islands", source: "curated", ready: false },
+    lecture("bfs", "Breadth-first search", "graphs", "Rotting Oranges"),
+    lecture("two-pointers", "Two pointers", "arrays", "Valid Palindrome"),
+    lecture("sliding-window", "Sliding window", "arrays", "Longest Substring"),
+    lecture("dijkstra", "Dijkstra", "graphs", "Network Delay Time", false),
   ],
   requests: [],
-  requests_left_today: 1,
+  requests_left_today: 2,
 };
 const labels = new Map([["arrays", "Arrays & strings"], ["graphs", "Graphs"]]);
 
-beforeEach(() => { sessionStorage.clear(); vi.clearAllMocks(); vi.mocked(fetchLectures).mockResolvedValue(structuredClone(data)); });
+function Where() {
+  const { pathname, search } = useLocation();
+  return <output data-testid="where">{pathname + search}</output>;
+}
+const show = () => render(<MemoryRouter><LectureLibrary categoryLabels={labels} /><Where /></MemoryRouter>);
+const list = (over: Partial<LectureListResponse>) => vi.mocked(fetchLectures).mockResolvedValue({ ...structuredClone(data), ...over });
+
+async function openRequest(topic: string) {
+  await screen.findByRole("link", { name: /Two pointers/ });
+  fireEvent.click(screen.getByRole("button", { name: "Request a lecture" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "What should Kojo teach?" }), { target: { value: topic } });
+}
+
+beforeEach(() => {
+  sessionStorage.clear();
+  vi.clearAllMocks();
+  window.scrollTo = vi.fn() as unknown as typeof window.scrollTo;
+  list({});
+  vi.mocked(markLectureAnswerSeen).mockResolvedValue();
+});
 afterEach(cleanup);
 
-it("opens the selected ready lecture and preserves the player practice callback", async () => {
-  const practice = vi.fn();
-  render(<LectureLibrary categoryLabels={labels} onTryProblem={practice} />);
-  const windowRow = await screen.findByRole("button", { name: /Sliding window.*Longest Substring/ });
-  fireEvent.click(windowRow);
-  fireEvent.click(within(screen.getByRole("complementary", { name: "Selected lecture" })).getByRole("button", { name: "Watch lecture" }));
-  expect(screen.getByRole("dialog", { name: "sliding-window" })).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Practice from player" }));
-  expect(practice).toHaveBeenCalledWith("valid-palindrome");
-  expect(screen.queryByRole("dialog")).toBeNull();
+it("groups recorded lectures by topic, in KojoCode's order, each linking to its own page", async () => {
+  show();
+  fireEvent.click(await screen.findByRole("link", { name: /Sliding window.*Longest Substring/ }));
+  expect(screen.getByTestId("where").textContent).toBe("/leetcode?lecture=sliding-window");
+  expect(screen.getAllByRole("region").map((group) => group.getAttribute("aria-label"))).toEqual(["Arrays & strings", "Graphs"]);
+  expect(screen.queryByText("Dijkstra")).toBeNull();
 });
 
-it("keeps initial lecture links opening the player", () => {
-  render(<LectureLibrary categoryLabels={labels} onTryProblem={vi.fn()} initialLecture="sliding-window" />);
-  expect(screen.getByRole("dialog", { name: "sliding-window" })).toBeTruthy();
-});
-
-it("filters by worked problem and recovers after a zero-result search", async () => {
-  render(<LectureLibrary categoryLabels={labels} onTryProblem={vi.fn()} />);
-  await screen.findByRole("button", { name: /Two pointers.*Valid Palindrome/ });
-  fireEvent.change(screen.getByRole("searchbox", { name: "Search lectures" }), { target: { value: "Longest Substring" } });
-  expect(screen.queryByRole("button", { name: /Two pointers.*Valid Palindrome/ })).toBeNull();
-  expect(screen.getByRole("button", { name: /Sliding window.*Longest Substring/ }).getAttribute("aria-pressed")).toBe("true");
-  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "zzzz" } });
-  expect(screen.getByText("No matching lectures")).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Watch lecture" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
-  expect(screen.getByRole("button", { name: /Two pointers.*Valid Palindrome/ })).toBeTruthy();
-});
-
-it("shows upcoming lecture details while preventing playback and practice", async () => {
-  render(<LectureLibrary categoryLabels={labels} onTryProblem={vi.fn()} />);
-  await screen.findByRole("button", { name: /All lectures/ });
-  fireEvent.click(screen.getByRole("button", { name: /All lectures/ }));
-  fireEvent.click(screen.getByRole("button", { name: /Breadth-first search.*Coming soon/ }));
-  const preview = within(screen.getByRole("complementary", { name: "Selected lecture" }));
-  expect(preview.queryByRole("button", { name: "Watch lecture" })).toBeNull();
-  expect(preview.queryByRole("button", { name: "Try worked problem" })).toBeNull();
-});
-
-it("retains a failed request for retry and stops requests at the daily limit", async () => {
-  vi.mocked(requestLecture).mockRejectedValueOnce(new Error("Try again later")).mockResolvedValueOnce({ id: 1, topic: "Segment trees", status: "pending", lecture_slug: null });
-  vi.mocked(fetchLectures).mockResolvedValueOnce(structuredClone(data)).mockResolvedValue({ ...data, requests_left_today: 0 });
-  render(<LectureLibrary categoryLabels={labels} onTryProblem={vi.fn()} />);
-  await screen.findByRole("button", { name: /Two pointers.*Valid Palindrome/ });
-  fireEvent.click(screen.getByRole("button", { name: "Request a lecture" }));
-  fireEvent.change(screen.getByRole("textbox", { name: "Topic" }), { target: { value: "Segment trees" } });
-  fireEvent.click(screen.getByRole("button", { name: "Send request" }));
-  expect(await screen.findByRole("alert")).toHaveProperty("textContent", "Try again later");
-  expect((screen.getByRole("textbox", { name: "Topic" }) as HTMLInputElement).value).toBe("Segment trees");
-  fireEvent.click(screen.getByRole("button", { name: "Send request" }));
-  await waitFor(() => expect(screen.getByText("No requests left. More become available within 24 hours.")).toBeTruthy());
-  expect((screen.getByRole("button", { name: "Send request" }) as HTMLButtonElement).disabled).toBe(true);
-});
-
-describe("library recovery", () => {
-  it("retries a failed initial load", async () => {
-    vi.mocked(fetchLectures).mockRejectedValueOnce(new Error("Offline")).mockResolvedValueOnce(data);
-    render(<LectureLibrary categoryLabels={labels} onTryProblem={vi.fn()} />);
-    await screen.findByText("Offline");
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByRole("button", { name: /Two pointers.*Valid Palindrome/ })).toBeTruthy();
-    expect(screen.queryByText("Offline")).toBeNull();
-  });
-});
-
-it("keeps lecture details beside their selected row and offers upcoming search matches", async () => {
-  render(<LectureLibrary categoryLabels={labels} onTryProblem={vi.fn()} />);
-  await screen.findByRole("button", { name: /Two pointers.*Valid Palindrome/ });
-  expect(screen.queryByRole("button", { name: /Breadth-first search.*Coming soon/ })).toBeNull();
-  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "Number of Islands" } });
-  fireEvent.click(screen.getByRole("button", { name: "Check all lectures" }));
-  expect(screen.getByRole("button", { name: /Breadth-first search.*Coming soon/ })).toBeTruthy();
-});
-
-it("restores lecture filters and selection after leaving the library", async () => {
-  const first = render(<LectureLibrary categoryLabels={labels} onTryProblem={vi.fn()} />);
-  fireEvent.click(await screen.findByRole("button", { name: /Sliding window.*Longest Substring/ }));
-  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "Longest" } });
+it("remembers the search for the way back", async () => {
+  const first = show();
+  await screen.findByRole("link", { name: /Two pointers/ });
+  fireEvent.change(screen.getByRole("textbox", { name: "Search lectures" }), { target: { value: "palindrome" } });
+  expect(screen.queryByRole("link", { name: /Sliding window/ })).toBeNull();
   first.unmount();
-  render(<LectureLibrary categoryLabels={labels} onTryProblem={vi.fn()} />);
-  expect((screen.getByRole("searchbox") as HTMLInputElement).value).toBe("Longest");
-  expect((await screen.findByRole("button", { name: /Sliding window.*Longest Substring/ })).getAttribute("aria-pressed")).toBe("true");
+  show();
+  expect(await screen.findByRole("link", { name: /Two pointers/ })).toBeTruthy();
+  expect((screen.getByRole("textbox", { name: "Search lectures" }) as HTMLInputElement).value).toBe("palindrome");
 });
 
-it("returns focus after closing a request and explains the request timing", async () => {
-  render(<LectureLibrary categoryLabels={labels} onTryProblem={vi.fn()} />);
-  await screen.findByRole("button", { name: /Two pointers.*Valid Palindrome/ });
-  const trigger = screen.getByRole("button", { name: "Request a lecture" });
-  fireEvent.click(trigger);
-  expect(screen.getByText(/Suggest a topic for a future lecture/)).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Close lecture request" }));
-  expect(document.activeElement).toBe(trigger);
+it("turns a search with no result into a request for it", async () => {
+  show();
+  await screen.findByRole("link", { name: /Two pointers/ });
+  fireEvent.change(screen.getByRole("textbox", { name: "Search lectures" }), { target: { value: "Treaps" } });
+  fireEvent.click(screen.getByRole("button", { name: "Request it" }));
+  expect((screen.getByRole("textbox", { name: "What should Kojo teach?" }) as HTMLInputElement).value).toBe("Treaps");
 });
 
-it("keeps the player open when its worked problem cannot be opened", async () => {
-  render(<LectureLibrary categoryLabels={labels} onTryProblem={() => false} initialLecture="two-pointers" />);
-  fireEvent.click(screen.getByRole("button", { name: "Practice from player" }));
-  expect(screen.getByRole("dialog", { name: "two-pointers" })).toBeTruthy();
+it("retries a failed load", async () => {
+  vi.mocked(fetchLectures).mockRejectedValueOnce(new Error("Offline"));
+  show();
+  await screen.findByText("Offline");
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByRole("link", { name: /Two pointers/ })).toBeTruthy();
 });
 
-it("shows request history from the header and links recorded topics to their lecture", async () => {
-  Element.prototype.scrollIntoView = vi.fn();
-  vi.mocked(fetchLectures).mockResolvedValue({ ...data, requests: [{ id: 3, topic: "My window topic", status: "done", lecture_slug: "sliding-window" }] });
-  render(<LectureLibrary categoryLabels={labels} onTryProblem={vi.fn()} />);
-  fireEvent.click(await screen.findByRole("button", { name: "Your requests" }));
-  expect(await screen.findByText("Recorded")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "View lecture" }));
-  expect(screen.getByRole("button", { name: /Sliding window.*Longest Substring/ }).getAttribute("aria-pressed")).toBe("true");
+it("puts a ready request at the top with a way to watch it", async () => {
+  list({ requests: [request({ topic: "window trick", status: "done", lecture_slug: "sliding-window", lecture_title: "Sliding window", unseen: true })] });
+  show();
+  await screen.findByText("The lecture you asked for is ready");
+  expect(screen.getByRole("link", { name: "Watch" }).getAttribute("href")).toBe("/leetcode?lecture=sliding-window");
 });
 
-it("guards duplicate request submits and preserves a newly submitted status on refresh failure", async () => {
-  let resolveRequest!: (value: { id: number; topic: string; status: "pending"; lecture_slug: null }) => void;
-  vi.mocked(requestLecture).mockImplementation(() => new Promise((resolve) => { resolveRequest = resolve; }));
-  vi.mocked(fetchLectures).mockResolvedValueOnce(data).mockRejectedValueOnce(new Error("Refresh unavailable"));
-  render(<LectureLibrary categoryLabels={labels} onTryProblem={vi.fn()} />);
-  await screen.findByRole("button", { name: /Two pointers.*Valid Palindrome/ });
-  fireEvent.click(screen.getByRole("button", { name: "Request a lecture" }));
-  fireEvent.change(screen.getByRole("textbox", { name: "Topic" }), { target: { value: "Segment trees" } });
+it("shows why a request was declined until it is dismissed", async () => {
+  list({ requests: [request({ id: 9, status: "rejected", reason: "Too rare in interviews.", unseen: true })] });
+  show();
+  await screen.findByText("Too rare in interviews.");
+  fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+  expect(screen.queryByText("Too rare in interviews.")).toBeNull();
+  expect(markLectureAnswerSeen).toHaveBeenCalledWith({ request_id: 9 });
+});
+
+it("offers the lecture Kojo already has before sending, and can still be told to ask", async () => {
+  vi.mocked(requestLecture).mockResolvedValue(request({ id: 4, topic: "sliding windows" }));
+  show();
+  await openRequest("sliding windows");
+  expect(screen.getByText("Kojo already teaches this")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Watch Sliding window" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Ask for it anyway" }));
+  await waitFor(() => expect(requestLecture).toHaveBeenCalledWith("sliding windows", true));
+});
+
+it("sends one request for a double press and lists it as requested", async () => {
+  let send!: (value: LectureRequest) => void;
+  vi.mocked(requestLecture).mockImplementation(() => new Promise((resolve) => { send = resolve; }));
+  show();
+  await openRequest("Segment trees");
   const form = screen.getByRole("form", { name: "Request a lecture" });
   fireEvent.submit(form);
   fireEvent.submit(form);
   expect(requestLecture).toHaveBeenCalledTimes(1);
-  resolveRequest({ id: 8, topic: "Segment trees", status: "pending", lecture_slug: null });
-  expect(await screen.findByText("Lecture availability and requests couldn't refresh")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: /Your requests.*pending/ }));
-  expect(await screen.findByText("Segment trees")).toBeTruthy();
+  expect(requestLecture).toHaveBeenCalledWith("Segment trees", false);
+  send(request({ id: 5 }));
+  expect(await screen.findByText("Requested")).toBeTruthy();
+  expect(screen.getByText("Asked today")).toBeTruthy();
+  expect(screen.getByText("1 request left today.")).toBeTruthy();
+});
+
+it("does not count asking for the same topic twice", async () => {
+  list({ requests: [request({ id: 5 })] });
+  vi.mocked(requestLecture).mockResolvedValue(request({ id: 5 }));
+  show();
+  await openRequest("segment trees");
+  fireEvent.click(screen.getByRole("button", { name: "Send request" }));
+  await waitFor(() => expect(toast.info).toHaveBeenCalled());
+  expect(screen.getAllByText("Segment trees")).toHaveLength(1);
+  expect(screen.getByText("2 requests left today.")).toBeTruthy();
+});
+
+it("keeps the topic after a failure and stops at the daily limit", async () => {
+  vi.mocked(requestLecture).mockRejectedValue(new Error("Try later"));
+  show();
+  await openRequest("Segment trees");
+  fireEvent.click(screen.getByRole("button", { name: "Send request" }));
+  expect((await screen.findByRole("alert")).textContent).toBe("Try later");
+  expect((screen.getByRole("textbox", { name: "What should Kojo teach?" }) as HTMLInputElement).value).toBe("Segment trees");
+  cleanup();
+
+  list({ requests_left_today: 0 });
+  show();
+  await openRequest("Segment trees");
+  expect((screen.getByRole("button", { name: "Send request" }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByText("No requests left today. You get more within 24 hours.")).toBeTruthy();
+});
+
+it("gives focus back when the request screen closes", async () => {
+  show();
+  await openRequest("x");
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Request a lecture" })));
 });

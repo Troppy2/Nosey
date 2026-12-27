@@ -15,7 +15,7 @@ from sqlalchemy import select
 from src.config import settings
 from src.models.lc_sync import LCLecture, LCLectureRequest
 from src.models.pattern_trail import PTPathProblem, PTSubtopic
-from src.services import lc_catalog
+from src.services import lc_catalog, lecture_requests
 from src.services.lecture_service import (
     CATALOG,
     CATALOG_BY_SLUG,
@@ -169,7 +169,8 @@ async def list_lecture_requests(ctx: McpContext, args: ListRequestsArgs) -> dict
         q = q.where(LCLectureRequest.user_id == ctx.user.id)
     rows = (await ctx.session.execute(q.limit(200))).scalars().all()
     return {"requests": [{"request_id": r.id, "topic": r.topic, "category": r.category, "status": r.status,
-                          "lecture_slug": r.lecture_slug} for r in rows]}
+                          "lecture_slug": r.lecture_slug, "reason": r.reason} for r in rows],
+            "note": "Requests with the same topic are answered together: act on any one of them."}
 
 
 # ---------------------------------------------------------------- write tools (admin)
@@ -182,7 +183,8 @@ class CreateLectureArgs(LectureContent):
     category: Optional[str] = Field(default=None, max_length=60, description="KojoCode topic id for a new topic.")
     problem_slug: Optional[str] = Field(default=None, max_length=200,
                                         description="Built-in KojoCode problem worked in chapter 4 (new topics).")
-    request_id: Optional[int] = Field(default=None, description="The request this fulfills (marks it done).")
+    request_id: Optional[int] = Field(default=None, description="The request this answers. Open requests whose topic matches "
+                                                               "the lecture's title close by themselves.")
     trail_path: Optional[str] = Field(
         default=None, max_length=120,
         description="A Pattern Trails path slug (list_trails). The path's lesson then plays this lecture.",
@@ -240,13 +242,16 @@ async def create_lecture(ctx: McpContext, args: CreateLectureArgs) -> dict[str, 
     ctx.session.add(row)
     if sub is not None:
         sub.lecture_slug = slug
+    await ctx.session.flush()
+    answered = await lecture_requests.close_matching(ctx.session, slug, title)
     if args.request_id is not None:
         req = await ctx.session.get(LCLectureRequest, args.request_id)
         if req is None:
             raise ToolInputError(f"no request {args.request_id}.")
-        req.status, req.lecture_slug = "done", slug
+        if req.lecture_slug != slug:
+            answered += await lecture_requests.fulfill(ctx.session, req.id, slug)
     await ctx.session.commit()
-    out: dict[str, Any] = {"slug": slug, "title": title, "url": _lecture_url(slug)}
+    out: dict[str, Any] = {"slug": slug, "title": title, "url": _lecture_url(slug), "requests_answered": answered}
     if sub is not None:
         out["trail_path"] = sub.slug
     return out
@@ -287,19 +292,33 @@ async def edit_lecture(ctx: McpContext, args: EditLectureArgs) -> dict[str, Any]
     return {"slug": row.slug, "title": row.title, "url": _lecture_url(row.slug)}
 
 
+class AnswerRequestArgs(ToolArgs):
+    request_id: int
+    lecture: str = Field(min_length=2, max_length=120, description="An existing lecture slug (list_lecture_catalog).")
+
+
+async def answer_lecture_request(ctx: McpContext, args: AnswerRequestArgs) -> dict[str, Any]:
+    _require_beta(ctx)
+    _require_admin(ctx)
+    answered = await lecture_requests.fulfill(ctx.session, args.request_id, args.lecture)
+    await ctx.session.commit()
+    return {"request_id": args.request_id, "status": lecture_requests.DONE, "lecture": args.lecture,
+            "people_told": answered, "url": _lecture_url(args.lecture)}
+
+
 class RejectRequestArgs(ToolArgs):
     request_id: int
+    reason: str = Field(min_length=3, max_length=200,
+                        description="One short sentence the person who asked will read, e.g. \"Kojo's lectures cover "
+                                    "coding interview patterns only.\"")
 
 
 async def reject_lecture_request(ctx: McpContext, args: RejectRequestArgs) -> dict[str, Any]:
     _require_beta(ctx)
     _require_admin(ctx)
-    req = await ctx.session.get(LCLectureRequest, args.request_id)
-    if req is None:
-        raise ToolInputError(f"no request {args.request_id}.")
-    req.status = "rejected"
+    answered = await lecture_requests.decline(ctx.session, args.request_id, args.reason)
     await ctx.session.commit()
-    return {"request_id": req.id, "status": req.status}
+    return {"request_id": args.request_id, "status": lecture_requests.REJECTED, "people_told": answered}
 
 
 LECTURE_TOOLS: tuple[McpTool, ...] = (
@@ -308,7 +327,8 @@ LECTURE_TOOLS: tuple[McpTool, ...] = (
             "still unwritten, each with the catalog problem it works through.", ListCatalogArgs, list_lecture_catalog),
     McpTool("get_lecture", "Get a Kojo lecture", "One lecture's full content.", GetLectureArgs, get_lecture),
     McpTool("list_lecture_requests", "List lecture requests",
-            "Topics users asked Kojo to teach. Fulfill one with create_lecture(request_id=...).",
+            "Topics users asked Kojo to teach. Write one with create_lecture, or answer it with an existing "
+            "lecture through answer_lecture_request.",
             ListRequestsArgs, list_lecture_requests),
     McpTool("create_lecture", "Write a Kojo lecture",
             "Admin only. Write a pattern lecture played as a Kojo video for every user, in four chapters: theory "
@@ -321,6 +341,11 @@ LECTURE_TOOLS: tuple[McpTool, ...] = (
             LinkTrailLectureArgs, link_trail_lecture, read_only=False),
     McpTool("edit_lecture", "Rewrite a Kojo lecture", "Admin only. Replace a lecture's content.",
             EditLectureArgs, edit_lecture, read_only=False),
-    McpTool("reject_lecture_request", "Reject a lecture request", "Admin only. Close a request without a lecture.",
+    McpTool("answer_lecture_request", "Answer a lecture request",
+            "Admin only. Mark a requested topic as ready by pointing it at a lecture that already exists. Everyone "
+            "who asked for the topic is told in the app.",
+            AnswerRequestArgs, answer_lecture_request, read_only=False),
+    McpTool("reject_lecture_request", "Decline a lecture request",
+            "Admin only. Close a request without a lecture. Everyone who asked for the topic sees the reason.",
             RejectRequestArgs, reject_lecture_request, read_only=False),
 )
