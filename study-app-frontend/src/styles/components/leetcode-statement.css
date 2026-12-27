@@ -1,0 +1,24 @@
+/* Diagrams inside a LeetCode statement (lib/leetcodeHtml.ts, MarkdownContent). */
+.lc-statement-img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: var(--space-2) 0 var(--space-3);
+}
+
+.lc-official-statement table,
+.oa-statement table,
+.voice-problem-text table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 0 0 14px;
+  border-collapse: collapse;
+}
+.lc-official-statement :is(th, td),
+.oa-statement :is(th, td),
+.voice-problem-text :is(th, td) {
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--border);
+  text-align: left;
+}

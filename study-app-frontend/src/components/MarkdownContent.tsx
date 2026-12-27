@@ -3,6 +3,7 @@ import "katex/dist/katex.min.css";
 import { CheckIcon, CopyIcon } from "../icons";
 import React, { useState } from "react";
 
+import { STATEMENT_IMAGE_ALT, STATEMENT_IMAGE_CLASS, statementImageUrl } from "../lib/leetcodeHtml";
 import { repairMathDelimiters } from "../lib/repairMathDelimiters";
 import { VisualBlock, VisualPending, inferVisualLang, isVisualLang } from "./visuals/VisualBlock";
 import { replaceTikz } from "../lib/tikz";
@@ -239,6 +240,7 @@ type Seg =
   | { k: "mark"; v: string }
   | { k: "strike"; v: string }
   | { k: "link"; v: string; href: string }
+  | { k: "image"; v: string; src: string }
   | { k: "math"; entry: MathEntry };
 
 // ── Obsidian flavor (student-written answers) ─────────────────────────────────
@@ -305,6 +307,18 @@ function scanEmphasis(chunk: string, obsidian = false): Seg[] {
     if (c === "`") {
       const end = chunk.indexOf("`", i + 1);
       if (end > i + 1) { flush(); out.push({ k: "code", v: chunk.slice(i + 1, end) }); i = end + 1; continue; }
+    }
+
+    // ![alt](url), only for the hosts LeetCode statements use. Anything else stays text.
+    if (c === "!" && chunk[i + 1] === "[") {
+      const m = /^!\[([^\]\n]*)\]\(([^()\s]+)\)/.exec(chunk.slice(i));
+      const src = m ? statementImageUrl(m[2]) : null;
+      if (m && src) {
+        flush();
+        out.push({ k: "image", v: m[1], src });
+        i += m[0].length;
+        continue;
+      }
     }
 
     if (obsidian) {
@@ -417,6 +431,9 @@ function Inline({ text, reg, pk, ob = false }: { text: string; reg: MathEntry[];
         if (seg.k === "bold") return <strong key={key}><Inline text={seg.v} reg={reg} pk={`${key}b`} ob={ob} /></strong>;
         if (seg.k === "italic") return <em key={key}><Inline text={seg.v} reg={reg} pk={`${key}i`} ob={ob} /></em>;
         if (seg.k === "code") return <code key={key} className="kojo-inline-code">{seg.v}</code>;
+        if (seg.k === "image") {
+          return <img key={key} className={STATEMENT_IMAGE_CLASS} src={seg.src} alt={seg.v || STATEMENT_IMAGE_ALT} referrerPolicy="no-referrer" />;
+        }
         if (seg.k === "mark") return <mark key={key} className="md-highlight"><Inline text={seg.v} reg={reg} pk={`${key}m`} ob={ob} /></mark>;
         if (seg.k === "strike") return <del key={key}><Inline text={seg.v} reg={reg} pk={`${key}s`} ob={ob} /></del>;
         if (seg.k === "link") {
