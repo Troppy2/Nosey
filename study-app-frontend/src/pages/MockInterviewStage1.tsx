@@ -17,7 +17,7 @@ import {
 import { MarkdownContent } from "../components/MarkdownContent";
 import { useSettings } from "../lib/useSettings";
 import { runPythonLeetCode, type RunnerResult } from "../lib/pyodideRunner";
-import { isLeetCodeRunnable, sanitizeLeetCodeHtml } from "../lib/leetcodeHtml";
+import { isLeetCodeRunnable, sanitizeLeetCodeHtml, statementToMarkdown } from "../lib/leetcodeHtml";
 import {
   loadMockProgress,
   saveMockProgress,
@@ -78,8 +78,7 @@ function questionTimeLimitMs(difficulty: string): number {
 // Plain text for the hidden-test prompt; LeetCode statements arrive as HTML.
 function statementText(data: LoadedProblem): string {
   if (data.markdown !== undefined) return data.markdown;
-  const doc = new DOMParser().parseFromString(sanitizeLeetCodeHtml(data.content_html), "text/html");
-  return (doc.body.textContent ?? "").replace(/\n{3,}/g, "\n\n").trim();
+  return statementToMarkdown(data.content_html);
 }
 
 // Hidden cases run one at a time: the runner aborts the whole batch on the first

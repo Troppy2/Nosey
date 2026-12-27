@@ -21,6 +21,7 @@ from src.schemas.leetcode_schema import (
 from src.services.llm_service import LLMService
 from src.utils.exceptions import LLMException, ResourceNotFoundException
 from src.utils.logger import get_logger
+from src.utils.markup import spell_out_scripts
 
 logger = get_logger(__name__)
 
@@ -643,8 +644,8 @@ class LeetCodeService:
         return examples
 
     def _html_to_text(self, html: str) -> str:
-        text = html
-        text = re.sub(r"</?(strong|em|code|sup)[^>]*>", "", text, flags=re.IGNORECASE)
+        text = spell_out_scripts(html)
+        text = re.sub(r"</?(strong|em|code)[^>]*>", "", text, flags=re.IGNORECASE)
         text = re.sub(r"<br\s*/?>", "\n", text, flags=re.IGNORECASE)
         text = re.sub(r"</p\s*>", "\n\n", text, flags=re.IGNORECASE)
         text = re.sub(r"</li\s*>", "\n", text, flags=re.IGNORECASE)

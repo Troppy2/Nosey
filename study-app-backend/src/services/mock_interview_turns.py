@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 from src.schemas.mock_interview_schema import CodingProblemInfo
+from src.utils.markup import spell_out_scripts
 
 
 # ── Turn state ────────────────────────────────────────────────────────────────
@@ -169,7 +170,7 @@ def _strip_rule_lead(sentence: str) -> str:
 # ── Withheld problem details ──────────────────────────────────────────────────
 
 def html_to_plain(markup: str) -> str:
-    text = re.sub(r"<(br|/p|/li|/pre|/div)[^>]*>", "\n", markup or "", flags=re.I)
+    text = re.sub(r"<(br|/p|/li|/pre|/div)[^>]*>", "\n", spell_out_scripts(markup or ""), flags=re.I)
     text = html.unescape(re.sub(r"<[^>]+>", "", text))
     return re.sub(r"\n{3,}", "\n\n", text).strip()
 
