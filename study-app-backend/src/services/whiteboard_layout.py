@@ -30,13 +30,15 @@ MAX_SLOTS = 10
 MAX_VARS = 6
 CHAR_W = 0.8  # width of a pen letter relative to its cap height
 
-MAIN_KINDS = ("array", "grid", "tree", "graph", "forest", "list", "queue")
+MAIN_KINDS = ("array", "grid", "tree", "graph", "forest", "list", "queue", "timeline")
 SIDE_KINDS = ("map", "set", "stack")
 KIND_ALIASES = {
     "string": "array", "dp": "array", "matrix": "grid", "table": "grid", "hashmap": "map", "dict": "map",
     "hash map": "map", "hashset": "set", "hash set": "set", "deque": "queue", "linked_list": "list",
-    "linkedlist": "list", "linked list": "list", "binary tree": "tree", "bst": "tree",
+    "linkedlist": "list", "linked list": "list", "binary tree": "tree", "bst": "tree", "heap": "tree",
 }
+# Drawings read best in the middle of their space; a row of cells starts at the left, like writing.
+CENTERED = ("grid", "tree", "graph", "forest", "timeline", "map", "set", "stack")
 MARK_COLORS = {"current": "blue", "good": "green", "bad": "red", "done": "ink"}
 POINTER_COLORS = ("red", "blue", "green", "ink")
 
@@ -71,6 +73,14 @@ def _int(value: Any) -> Optional[int]:
         return int(value)
     except (TypeError, ValueError, OverflowError):
         return None
+
+
+def _num(value: Any, other: Any) -> Any:
+    try:
+        n = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return other
+    return n if math.isfinite(n) else other
 
 
 def _text_w(text: str, size: float) -> float:
@@ -111,6 +121,22 @@ def _arrow(x0: float, y0: float, x1: float, y1: float, color: str, head: float =
     ]
 
 
+def _shade(cx: float, cy: float, hw: float, hh: float, rounded: bool, color: str) -> dict[str, Any]:
+    """One swipe of a highlighter over a cell (`w` is how wide the pen is)."""
+    reach = max(0.1, hw - hh) if rounded else hw * 0.94
+    return {"points": [cx - reach, cy, cx + reach, cy], "color": color, "w": hh * 1.88, "cap": "round" if rounded else "butt"}
+
+
+def _trim(cx: float, cy: float, hw: float, hh: float, tx: float, ty: float, rounded: bool) -> tuple[float, float]:
+    """Where a line from the middle of a cell towards (tx, ty) leaves it."""
+    dx, dy = tx - cx, ty - cy
+    if rounded:
+        t = 1 / (math.hypot(dx / hw, dy / hh) or 1)
+    else:
+        t = min(hw / abs(dx) if dx else 9e9, hh / abs(dy) if dy else 9e9)
+    return cx + dx * min(t, 1), cy + dy * min(t, 1)
+
+
 def _item(strokes: Optional[list] = None, labels: Optional[list] = None) -> Item:
     return {"strokes": strokes or [], "labels": labels or []}
 
@@ -127,16 +153,28 @@ class Structure:
         self.name = _s(raw.get("name") or ("" if raw.get("id") is None else raw.get("id")), 14)
         self.cells: Any = None
         self.appears = 0
-        self.uses_pointers = self.uses_window = self.uses_arcs = False
+        self.uses_pointers = self.uses_window = self.uses_arcs = self.uses_arrows = self.uses_cut = False
         self.pad_left = self.pad_right = False
         self.edges: list[tuple[int, int, str]] = []
         self.up: list[int] = []  # forest only: each node's parent, a root being its own
         self.directed = bool(raw.get("directed"))
         self.row_labels = [_s(v, 5) for v in _list(raw.get("row_labels"))][:MAX_GRID]
+        self.row_w = 8.4 if max((len(v) for v in self.row_labels), default=0) > 3 else 5.0
         self.col_labels = [_s(v, 5) for v in _list(raw.get("col_labels"))][:MAX_GRID]
         self.pos: list[tuple[float, float]] = []
         self.crossed: set[int] = set()  # queue entries that were taken out
         self.max_slots = 0
+        self.beside = raw.get("beside") is True  # on the same line as the structure before it
+        self.lead = 0.0  # a row whose name is written in front of it: the room for that name
+        self.name_left = raw.get("name_left") is True and kind in ("array", "queue")
+        self.main = kind in MAIN_KINDS or raw.get("main") is True
+        self.key_max, self.value_max = (20, 20) if self.main else (8, 10)  # map only
+        self.map_w = [10.56, 13.44]  # map only: the two columns
+        self.off: set[int] = set()  # graph, tree, timeline: not drawn yet, or no longer
+        self.place: dict[int, tuple[float, float]] = {}  # graph only: the author's column and row
+        self.text: dict[int, str] = {}  # graph only: what a node says when it is not its id
+        self.spots: dict[Any, tuple[float, float, float, float, float, bool]] = {}  # where each cell was drawn
+        self.scale = 1.0
         self.levels = 1  # forest only: the deepest it ever gets
         self.widest = 1  # characters in the longest value it ever holds
         values = raw.get("values", raw.get("rows", raw.get("entries", raw.get("nodes"))))
@@ -148,12 +186,12 @@ class Structure:
             self.cells = [[_s(r[c], 5) if c < len(r) else "" for c in range(width)] for r in rows] if width else []
         elif kind == "map":
             pairs = values.items() if isinstance(values, dict) else [p for p in _list(values) if isinstance(p, list) and len(p) == 2]
-            self.cells = {_s(k, 8): _s(v, 10) for k, v in pairs}
+            self.cells = {_s(k, self.key_max): _s(v, self.value_max) for k, v in pairs}
         elif kind == "tree":
             self.cells = [None if v is None or v == "null" else _s(v, 5) for v in _list(values)]
             self._place_tree()
         elif kind == "graph":
-            nodes = [_s(v.get("id") if isinstance(v, dict) else v, 5) for v in _list(values)][:10]
+            nodes = [_s(v.get("id") if isinstance(v, dict) else v, 5) for v in _list(values)][:14 if isinstance(raw.get("place"), dict) else 10]
             self.cells = list(dict.fromkeys(n for n in nodes if n))
             self._place_graph(raw)
         elif kind == "forest":
@@ -162,10 +200,27 @@ class Structure:
             self.up = list(range(len(self.cells)))
             for i, parent in enumerate(parents[:len(self.cells)]):
                 self._hang(i, parent)
+        elif kind == "timeline":
+            self.cells = [bar for bar in map(self._bar, _list(values)) if bar][:MAX_GRID]
+            ends = [v for _, a, b in self.cells for v in (a, b)]
+            self.span = (_num(raw.get("from"), min(ends, default=0.0)), _num(raw.get("to"), max(ends, default=1.0)))
+            ticks = _list(raw.get("ticks")) or sorted(set(ends))
+            self.ticks = [v for v in (_num(t, None) for t in ticks) if v is not None and self.span[0] <= v <= self.span[1]][:12]
         else:
             self.cells = [_s(v, 6) for v in _list(values)][:MAX_CELLS]
-        self.start_empty = not self.cells or raw.get("later") is True  # drawn when a step first touches it
+        self.off = {i for i in (self.index(v) for v in _list(raw.get("hide"))) if isinstance(i, int)} if kind in ("graph", "tree", "timeline") else set()
+        # Drawn when a step first touches it: anything empty, unless the plan says otherwise.
+        self.start_empty = raw["later"] if isinstance(raw.get("later"), bool) else not self.cells
         self.note_slots()
+
+    def _bar(self, raw: Any) -> Optional[tuple[str, float, float]]:
+        """[start, end] or [name, start, end]."""
+        if not isinstance(raw, (list, tuple)) or len(raw) not in (2, 3):
+            return None
+        a, b = _num(raw[-2], None), _num(raw[-1], None)
+        if a is None or b is None or b < a:
+            return None
+        return (_s(raw[0], 10) if len(raw) == 3 else f"{_s(a, 5)} to {_s(b, 5)}", a, b)
 
     # Positions are in the structure's own units; layout scales them to the board.
     def _place_tree(self) -> None:
@@ -216,6 +271,15 @@ class Structure:
                 a, b = ids.get(_s(e[0], 5)), ids.get(_s(e[1], 5))
                 if a is not None and b is not None and a != b and len(self.edges) < 18:
                     self.edges.append((a, b, _s(e[2], 4) if len(e) > 2 else ""))
+        labels = raw.get("labels") if isinstance(raw.get("labels"), dict) else {}
+        self.text = {ids[_s(v, 5)]: _s(text, 6) for v, text in labels.items() if _s(v, 5) in ids}
+        spots = raw.get("place") if isinstance(raw.get("place"), dict) else {}
+        spots = {ids[_s(v, 5)]: (_num(at[0], None), _num(at[1], None)) for v, at in spots.items()
+                 if _s(v, 5) in ids and isinstance(at, (list, tuple)) and len(at) == 2}
+        if n and len(spots) == n and all(v is not None and 0 <= v <= 9 for at in spots.values() for v in at):
+            self.place = spots
+            self.pos = [(spots[i][0] * 13.0, spots[i][1] * 10.5) for i in range(n)]
+            return
         rx, ry = 11 + n * 1.3, 7 + n * 0.8
         self.pos = [(rx * math.cos(-math.pi / 2 + 2 * math.pi * i / max(1, n)),
                      ry * math.sin(-math.pi / 2 + 2 * math.pi * i / max(1, n))) for i in range(n)]
@@ -238,9 +302,20 @@ class Structure:
             node, depth = self.up[node], depth + 1
         return depth
 
+    def _radius(self, i: int) -> float:
+        """Half the width of a node; a placed graph makes room for a word."""
+        if not self.place:
+            return 3.2
+        return max(3.4, 1.3 + len(self.text.get(i, self.cells[i])) * 1.04)
+
     def note_slots(self) -> None:
         if isinstance(self.cells, (list, dict)):
             self.max_slots = max(self.max_slots, len(self.cells))
+        if self.place:
+            self.widest = max(self.widest, max(len(self.text.get(i, v)) for i, v in enumerate(self.cells)))
+        if self.kind == "map" and self.main:
+            for side, texts in enumerate((self.cells.keys(), self.cells.values())):
+                self.map_w[side] = max(self.map_w[side], 3.0 + 2.15 * max((len(v) for v in texts), default=0))
         if self.kind == "forest":
             self.levels = max([self.levels, *(self._depth(i) + 1 for i in range(len(self.cells)))])
         if self.kind in ("array", "list", "queue", "grid"):
@@ -256,7 +331,7 @@ class Structure:
                     return (r, c)
             return None
         if self.kind == "map":
-            return _s(at, 8) if _s(at, 8) in self.cells else None
+            return _s(at, self.key_max) if _s(at, self.key_max) in self.cells else None
         if self.kind in ("graph", "forest"):
             return self.cells.index(_s(at, 5)) if _s(at, 5) in self.cells else None
         if self.kind == "set" and _s(at, 6) in self.cells:
@@ -284,24 +359,31 @@ class Structure:
 
     def size(self) -> tuple[float, float]:
         k = self.kind
-        head = 4.6 if self.name else 0.0
+        head = 4.6 if self.name and not self.name_left else 0.0
         if k in ("array", "list", "queue"):
             step = self.cell_w + (4.5 if k == "list" else 0)
             w = max(1, self.max_slots) * step - (4.5 if k == "list" else 0)
-            w += (self.pad_left + self.pad_right) * self.cell_w
+            w += (self.pad_left + self.pad_right) * self.cell_w + self.lead
             h = head + self.CELL_H + (3.4 if k == "array" else 0)
             h += 6.4 if self.uses_window else 0
             h += 4.0 if self.uses_arcs else 0
+            h += 6.4 if self.uses_arrows else 0
             h += 8.4 if self.uses_pointers else 0
             return w, h
         if k == "grid":
-            w = len(self.cells[0]) * self.grid_w + (5 if self.row_labels else 0)
+            w = len(self.cells[0]) * self.grid_w + (self.row_w if self.row_labels else 0)
             return w, head + len(self.cells) * 6.4 + (3.8 if self.col_labels else 0)
         if k == "tree":
             step = 14.0 if self.uses_pointers else 8.5
             cols = max(p[0] for p in self.pos) + 1
             rows = max(p[1] for p in self.pos) + 1
             return cols * step, head + rows * 9.5 - 1.5
+        if k == "graph" and self.place:
+            xs, ys = [p[0] for p in self.pos], [p[1] for p in self.pos]
+            pad = max(3.4, 1.3 + self.widest * 1.04) * 1.12
+            return max(xs) - min(xs) + 2 * pad, head + max(ys) - min(ys) + 8.4 + (7.2 if self.uses_pointers else 0)
+        if k == "timeline":
+            return 58.0, head + (3.6 if self.uses_cut else 0) + max(1, self.max_slots) * 6.0 + 4.4
         if k == "graph":
             out = 6.0 if self.uses_pointers else 0.0
             xs, ys = [p[0] for p in self.pos], [p[1] for p in self.pos]
@@ -309,7 +391,7 @@ class Structure:
         if k == "forest":
             return len(self.cells) * 9.5, head + self.levels * 11.5 - 3.5
         if k == "map":
-            return 24.0, head + 1 + max(1, self.max_slots) * self.ROW_H
+            return sum(self.map_w), head + 1 + max(1, self.max_slots) * self.ROW_H
         if k == "set":
             return 24.0, head + 1.5 + math.ceil(max(1, self.max_slots) / 3) * self.ROW_H
         return 11.0, head + max(1, self.max_slots) * self.ROW_H + 1  # stack
@@ -321,12 +403,21 @@ class Structure:
         and k its scale; keys are stable so unchanged parts are not redrawn."""
         out: Board = {}
         sid = self.sid
-        if self.name:
+        if self.name and not self.name_left:
             out[f"{sid}:name"] = _item(labels=[_label(x, y + 2.9 * k, self.name, 2.6 * k, _text_w(self.name, 2.6 * k) + 1, align="start")])
             y += 4.6 * k
+        self.spots, self.scale = {}, k
         marks: dict[Any, str] = state["marks"].get(sid, {})
         pointers: dict[Any, list[str]] = state["pointers"].get(sid, {})
         getattr(self, f"_draw_{'row' if self.kind in ('array', 'list', 'queue') else self.kind}")(out, state, x, y, k, marks, pointers)
+        for at, color in state["shades"].get(sid, {}).items():
+            if at in self.spots:
+                cx, cy, hw, hh, _, rounded = self.spots[at]
+                if color == "line":
+                    strokes = [_line([cx - hw, cy + hh + low, cx + hw, cy + hh + low - 0.2], "green") for low in (0.9 * k, 1.35 * k)]
+                else:
+                    strokes = [_shade(cx, cy, hw, hh, rounded, color)]
+                out[f"{sid}:shade:{at}:{cy:.1f}:{color}"] = _item(strokes)
         return out
 
     def _mark(self, out: Board, key: Any, style: str, cx: float, cy: float, rx: float, ry: float) -> None:
@@ -343,7 +434,7 @@ class Structure:
     def _draw_row(self, out: Board, state: dict, x: float, y: float, k: float, marks: dict, pointers: dict) -> None:
         sid, cw, ch = self.sid, self.cell_w * k, self.CELL_H * k
         gap = 4.5 * k if self.kind == "list" else 0.0
-        x += cw * self.pad_left
+        x += cw * self.pad_left + self.lead * k
         n = len(self.cells)
 
         def mid(i: int) -> float:
@@ -364,10 +455,15 @@ class Structure:
             y += 6.4 * k
         if self.uses_arcs:
             y += 4.0 * k
+        if self.uses_arrows:
+            y += 6.4 * k
+        if self.name_left:
+            out[f"{sid}:name"] = _item(labels=[_label(x - 2.4 * k, y + ch / 2 + 1.3 * k, self.name, 2.6 * k, self.lead * k, align="end")])
         if self.kind == "array" and n:
             out[f"{sid}:frame"] = _item(
                 [_box(x, y, cw * n, ch)] + [_line([x + i * cw, y, x + i * cw, y + ch]) for i in range(1, n)])
         for i, text in enumerate(self.cells):
+            self.spots[i] = (mid(i), y + ch / 2, cw / 2, ch / 2, 3.0 * k if self.kind == "array" else 0.0, False)
             if self.kind == "list":
                 out[f"{sid}:node:{i}"] = _item([_box(x + i * (cw + gap), y, cw, ch)])
             self._cell_text(out, i, text, mid(i), y + ch / 2, 3.0 * k, cw * 0.8)
@@ -423,48 +519,63 @@ class Structure:
     def _draw_grid(self, out: Board, state: dict, x: float, y: float, k: float, marks: dict, pointers: dict) -> None:
         rows, cols, cw, ch, sid = len(self.cells), len(self.cells[0]), self.grid_w * k, 6.4 * k, self.sid
         if self.row_labels:
-            x += 5 * k
+            x += self.row_w * k
         if self.col_labels:
             y += 3.8 * k
         labels = [_label(x + (c + 0.5) * cw, y - 1.0 * k, t, 2.0 * k, cw * 0.8) for c, t in enumerate(self.col_labels[:cols]) if t]
-        labels += [_label(x - 2.4 * k, y + (r + 0.5) * ch + 1.0 * k, t, 2.0 * k, 4 * k) for r, t in enumerate(self.row_labels[:rows]) if t]
+        labels += [_label(x - (self.row_w - 0.2) / 2 * k, y + (r + 0.5) * ch + 1.0 * k, t, 2.0 * k, (self.row_w - 1) * k) for r, t in enumerate(self.row_labels[:rows]) if t]
         out[f"{sid}:frame"] = _item(
             [_box(x, y, cols * cw, rows * ch)]
             + [_line([x, y + r * ch, x + cols * cw, y + r * ch]) for r in range(1, rows)]
             + [_line([x + c * cw, y, x + c * cw, y + rows * ch]) for c in range(1, cols)], labels)
         for r, row in enumerate(self.cells):
             for c, text in enumerate(row):
+                self.spots[(r, c)] = (x + (c + 0.5) * cw, y + (r + 0.5) * ch, cw / 2, ch / 2, 0.0, False)
                 self._cell_text(out, f"{r},{c}", text, x + (c + 0.5) * cw, y + (r + 0.5) * ch, 2.6 * k, cw * 0.8)
         for (r, c), style in marks.items():
             self._mark(out, f"{r},{c}", style, x + (c + 0.5) * cw, y + (r + 0.5) * ch, cw * 0.44, ch * 0.44)
 
     def _nodes(self, out: Board, state: dict, at: Callable[[int], tuple[float, float]], k: float, marks: dict) -> None:
-        r = 3.2 * k
+        r = (3.4 if self.place else 3.2) * k
         # Edges a step picked turn green; one the graph did not have is added in red.
         picked = state["links"].get(self.sid, []) if self.kind == "graph" else []
+        traced = state["trace"].get(self.sid, {})
         known = {(a, b) for a, b, _ in self.edges} | ({(b, a) for a, b, _ in self.edges} if not self.directed else set())
         added = [(a, b, "") for a, b in picked if (a, b) not in known]
         for a, b, weight in self.edges + added:
+            if a in self.off or b in self.off:
+                continue
             (ax, ay), (bx, by) = at(a), at(b)
             d = math.hypot(bx - ax, by - ay) or 1
             ux, uy = (bx - ax) / d, (by - ay) / d
-            ends = (ax + ux * r, ay + uy * r, bx - ux * (r + 0.3 * k), by - uy * (r + 0.3 * k))
+            ra, rb = r, r
+            if self.place:  # a wide node is left at its edge, not at the edge of a circle
+                ra, rb = (1 / math.hypot(ux / (self._radius(i) * k), uy / r) for i in (a, b))
+            ends = (ax + ux * ra, ay + uy * ra, bx - ux * (rb + 0.3 * k), by - uy * (rb + 0.3 * k))
             hot = (a, b) in picked or (not self.directed and (b, a) in picked)
             color = "red" if (a, b, weight) in added else "green" if hot else "ink"
+            color = traced.get((a, b)) or (None if self.directed else traced.get((b, a))) or color
             strokes = _arrow(*ends, color, 1.2 * k) if self.directed else [_line(list(ends), color)]
             labels = []
             if weight:
-                labels.append(_label((ax + bx) / 2 - uy * 1.8 * k, (ay + by) / 2 + ux * 1.8 * k + 0.9 * k, weight, 1.9 * k, 5 * k, "blue"))
+                off, size = (2.0, 2.2) if self.place else (1.8, 1.9)
+                labels.append(_label((ax + bx) / 2 - uy * off * k, (ay + by) / 2 + ux * off * k + 0.9 * k, weight, size * k, 5 * k, "blue"))
             out[f"{self.sid}:edge:{a}:{b}:{color}"] = _item(strokes, labels)
         for i, text in enumerate(self.cells):
-            if text is None or self.pos[i][1] == -1.0 and self.kind == "tree":
+            if text is None or i in self.off or self.pos[i][1] == -1.0 and self.kind == "tree":
                 continue
             cx, cy = at(i)
-            out[f"{self.sid}:node:{i}"] = _item([_ring(cx, cy, r, r, "ink")])
-            self._cell_text(out, i, text, cx, cy, 2.5 * k, r * 1.45)
+            rx = self._radius(i) * k
+            self.spots[i] = (cx, cy, rx, r, 0.0, True)
+            out[f"{self.sid}:node:{i}:{rx:.1f}"] = _item([_ring(cx, cy, rx, r, "ink")])
+            self._cell_text(out, i, self.text.get(i, text), cx, cy, 2.5 * k, rx * (1.7 if self.place else 1.45))
         for i, style in marks.items():
+            if i not in self.spots:
+                continue
             cx, cy = at(i)
-            self._mark(out, i, style, cx, cy, r * (0.8 if style == "done" else 1.24), r * (0.8 if style == "done" else 1.24))
+            rx = self._radius(i) * k
+            by = 0.8 if style == "done" else 1.24
+            self._mark(out, i, style, cx, cy, rx + r * (by - 1), r * by)
 
     def _draw_tree(self, out: Board, state: dict, x: float, y: float, k: float, marks: dict, pointers: dict) -> None:
         step = (14.0 if self.uses_pointers else 8.5) * k
@@ -490,15 +601,34 @@ class Structure:
         for i, text in enumerate(self.cells):
             (cx, cy), up = at(i), self.up[i]
             out[f"{self.sid}:node:{i}:{cy:.1f}"] = _item([_ring(cx, cy, r, r, "ink")], [_label(cx, cy + 1.25 * k, text, 2.5 * k, r * 1.45)])
+            self.spots[i] = (cx, cy, r, r, 0.0, True)
             if up != i:
                 px, py = at(up)
                 d = math.hypot(px - cx, py - cy)
                 ux, uy = (px - cx) / d * (r + 0.3 * k), (py - cy) / d * (r + 0.3 * k)
-                out[f"{self.sid}:edge:{i}:{up}:{cy:.1f}"] = _item(_arrow(cx + ux, cy + uy, px - ux, py - uy, "ink", 1.2 * k))
+                color = state["trace"].get(self.sid, {}).get((i, up), "ink")
+                out[f"{self.sid}:edge:{i}:{up}:{cy:.1f}:{color}"] = _item(_arrow(cx + ux, cy + uy, px - ux, py - uy, color, 1.2 * k))
             if i in marks:
                 self._mark(out, f"{i}:{cy:.1f}", marks[i], cx, cy, r * 1.24, r * 1.24)
 
     def _draw_graph(self, out: Board, state: dict, x: float, y: float, k: float, marks: dict, pointers: dict) -> None:
+        if self.place:
+            x0, y0 = min(p[0] for p in self.pos), min(p[1] for p in self.pos)
+            inset = max(3.4, 1.3 + self.widest * 1.04) * 1.12
+
+            def spot(i: int) -> tuple[float, float]:
+                return x + (self.pos[i][0] - x0 + inset) * k, y + (self.pos[i][1] - y0 + 4.2 + (3.6 if self.uses_pointers else 0)) * k
+
+            self._nodes(out, state, spot, k, marks)
+            low = (y0 + max(p[1] for p in self.pos)) / 2 + 0.1
+            for i, names in pointers.items():
+                if i in self.spots:
+                    # Over the node, or under it in the lower half: the lines run in between.
+                    cx, cy = spot(i)
+                    text = ",".join(names)
+                    out[f"{self.sid}:ptr:{i}:{text}"] = _item(labels=[
+                        _label(cx, cy + (6.6 if self.pos[i][1] > low else -4.8) * k, text, 2.2 * k, 12 * k)])
+            return
         pad = 3.75 + (6.0 if self.uses_pointers else 0)
         left, top = min(p[0] for p in self.pos), min(p[1] for p in self.pos)
 
@@ -514,15 +644,53 @@ class Structure:
             out[f"{self.sid}:ptr:{i}:{text}"] = _item(labels=[
                 _label(cx + ux * 6.6 * k, cy + uy * 6.4 * k + 1.1 * k, text, 2.2 * k, 5 * k, state["colors"][names[0]])])
 
+    def _draw_timeline(self, out: Board, state: dict, x: float, y: float, k: float, marks: dict, pointers: dict) -> None:
+        """Intervals as bars over one axis, a lane each, so an overlap is something you see."""
+        sid, (lo, hi), row = self.sid, self.span, 6.0 * k
+        y += 3.6 * k if self.uses_cut else 0
+
+        def across(t: float) -> float:
+            return x + (2 + 54 * (min(max(t, lo), hi) - lo) / ((hi - lo) or 1)) * k
+
+        foot = y + max(1, self.max_slots) * row + 0.6 * k
+        out[f"{sid}:frame"] = _item(
+            [_line([x, foot, x + 58 * k, foot])] + [_line([across(t), foot - 0.5 * k, across(t), foot + 0.5 * k]) for t in self.ticks],
+            [_label(across(t), foot + 3.3 * k, _s(t, 5), 2.2 * k, 7 * k) for t in self.ticks])
+        for i, (text, a, b) in enumerate(self.cells):
+            if i in self.off:
+                continue
+            left, right, cy = across(a), max(across(b), across(a) + 0.8 * k), y + (i + 0.5) * row
+            hw, hh = (right - left) / 2, 2.1 * k
+            self.spots[i] = (left + hw, cy, hw, hh, 0.0, False)
+            style = marks.get(i)
+            color = MARK_COLORS[style] if style and style != "done" else "ink"
+            room = len(text) * 2.0 * k
+            inside = room <= hw * 2 - 1.5 * k
+            beyond = right + 1.2 * k
+            if not inside and beyond + room > 97:  # no room after the bar: write in front of it
+                beyond = left - 0.6 * k - room
+            label = _label(left + hw if inside else beyond, cy + 1.2 * k, text, 2.4 * k, hw * 1.9 if inside else 20 * k, color, "middle" if inside else "start")
+            out[f"{sid}:node:{i}:{a}:{b}:{color}"] = _item([_box(left, cy - hh, hw * 2, hh * 2, color)], [label])
+            if style == "done":
+                self._mark(out, i, style, left + hw, cy, max(hw, 1.5 * k), hh * 1.3)
+        cut = state["cuts"].get(sid)
+        if cut:
+            t, text = cut
+            middle = min(across(t), x + 57 * k - _text_w(text, 2.4 * k) / 2)
+            out[f"{sid}:cut:{t}:{text}"] = _item(
+                [_line([across(t), y - 0.6 * k, across(t), foot], "red")], [_label(middle, y - 1.4 * k, text, 2.4 * k, 20 * k, "red")])
+
     def _draw_map(self, out: Board, state: dict, x: float, y: float, k: float, marks: dict, pointers: dict) -> None:
-        sid, rh, w = self.sid, self.ROW_H * k, 24.0 * k
+        sid, rh, w = self.sid, self.ROW_H * k, sum(self.map_w) * k
+        kw, vw = (v * k for v in self.map_w)
         out[f"{sid}:frame"] = _item([_line([x, y + 0.4 * k, x + w, y + 0.4 * k]),
-                                     _line([x + w * 0.44, y + 0.4 * k, x + w * 0.44, y + 0.4 * k + rh * max(1, self.max_slots)])])
+                                     _line([x + kw, y + 0.4 * k, x + kw, y + 0.4 * k + rh * max(1, self.max_slots)])])
         for key, value in self.cells.items():
             slot = state["slots"][sid].index(key)
             cy = y + 0.6 * k + (slot + 0.5) * rh
-            out[f"{sid}:key:{key}"] = _item(labels=[_label(x + w * 0.22, cy + 1.3 * k, key, 2.6 * k, w * 0.32)])
-            self._cell_text(out, key, value, x + w * 0.72, cy, 2.6 * k, w * 0.42)
+            out[f"{sid}:key:{key}"] = _item(labels=[_label(x + kw / 2, cy + 1.3 * k, key, 2.6 * k, kw * 8 / 11 if not self.main else kw * 0.88)])
+            self._cell_text(out, key, value, x + kw + vw / 2, cy, 2.6 * k, vw * (0.75 if not self.main else 0.88))
+            self.spots[key] = (x + w / 2, cy, w / 2, rh / 2, 0.0, False)
         for key, style in marks.items():
             slot = state["slots"][sid].index(key)
             self._mark(out, key, style, x + w * 0.5, y + 0.6 * k + (slot + 0.5) * rh, w * 0.49, rh * 0.48)
@@ -535,6 +703,7 @@ class Structure:
             slot = state["slots"][sid].index(value)
             cx, cy = x + (slot % 3 + 0.5) * cw, y + 0.6 * k + (slot // 3 + 0.5) * rh
             self._cell_text(out, value, value, cx, cy, 2.6 * k, cw * 0.74)
+            self.spots[i] = (cx, cy, cw / 2, rh / 2, 0.0, False)
             if i in marks:
                 self._mark(out, value, marks[i], cx, cy, cw * 0.46, rh * 0.48)
 
@@ -545,6 +714,7 @@ class Structure:
         for i, value in enumerate(self.cells):
             cy = bottom - (i + 0.5) * rh
             self._cell_text(out, i, value, x + w / 2, cy, 2.6 * k, w * 0.74)
+            self.spots[i] = (x + w / 2, cy, w / 2, rh / 2, 0.0, False)
             if i in marks:
                 self._mark(out, i, marks[i], x + w / 2, cy, w * 0.44, rh * 0.47)
 
@@ -564,12 +734,20 @@ def _apply(step: dict[str, Any], structures: dict[str, Structure], state: dict[s
     def touch(s: Structure) -> None:
         state["seen"].add(s.sid)
 
+    def several(s: Structure, at: Any) -> list[Any]:
+        """"at" may list several cells; on a grid one cell is itself a pair."""
+        if s.kind == "grid":
+            many = at if isinstance(at, list) and at and isinstance(at[0], list) else [at]
+        else:
+            many = at if isinstance(at, list) else [at]
+        return [i for i in map(s.index, many) if i is not None]
+
     for raw in _dicts(step.get("set")):
         s = target(raw)
         if s is None:
             continue
         whole = raw.get("value")
-        if raw.get("at") is None and isinstance(whole, list) and s.kind in ("stack", "queue", "set", "array"):
+        if raw.get("at") is None and isinstance(whole, list) and s.kind in ("stack", "queue", "set", "array", "list"):
             # The whole thing written out again, instead of a push or a pop.
             cells = [_s(v, 6) for v in whole if _s(v, 6)][:MAX_CELLS]
             if s.kind == "set":
@@ -581,16 +759,25 @@ def _apply(step: dict[str, Any], structures: dict[str, Structure], state: dict[s
             continue
         if "at" not in raw:
             continue
-        value = _s(raw.get("value"), 10 if s.kind == "map" else 6)
+        value = _s(raw.get("value"), s.value_max if s.kind == "map" else 6)
         if s.kind == "map":
-            key = _s(raw["at"], 8)
+            key = _s(raw["at"], s.key_max)
             if key and (key in s.cells or len(state["slots"][s.sid]) < MAX_SLOTS):
                 s.cells[key] = value
                 if key not in state["slots"][s.sid]:
                     state["slots"][s.sid].append(key)
                 touch(s)
-        elif (at := s.index(raw["at"])) is not None and s.kind not in ("set", "graph"):
-            if s.kind == "grid":
+        elif (at := s.index(raw["at"])) is not None and s.kind != "set":
+            if s.kind in ("graph", "tree", "timeline"):
+                # Nothing written there means the node is gone; anything else brings it back.
+                (s.off.add if raw.get("value") is None else s.off.discard)(at)
+            if s.kind == "timeline":
+                s.cells[at] = s._bar(raw.get("value")) or s.cells[at]
+            elif s.kind == "graph":
+                s.text[at] = value or s.text.get(at, s.cells[at])
+            elif s.kind == "tree":
+                s.cells[at] = value or s.cells[at]
+            elif s.kind == "grid":
                 s.cells[at[0]][at[1]] = value[:5]
             elif s.kind == "forest":
                 s._hang(at, value[:5])
@@ -600,6 +787,11 @@ def _apply(step: dict[str, Any], structures: dict[str, Structure], state: dict[s
 
     for raw in _dicts(step.get("push")):
         s = target(raw)
+        if s is not None and s.kind == "timeline":
+            if (bar := s._bar(raw.get("value"))) and len(s.cells) < MAX_GRID:
+                s.cells.append(bar)
+                touch(s)
+            continue
         value = _s(raw.get("value"), 6)
         if s is None or not value or s.kind not in ("stack", "queue", "set", "array", "list"):
             continue
@@ -622,7 +814,7 @@ def _apply(step: dict[str, Any], structures: dict[str, Structure], state: dict[s
             if left:
                 s.crossed.add(left[-1] if raw.get("end") == "back" else left[0])
         elif s.kind == "map":
-            s.cells.pop(_s(raw.get("value", raw.get("at")), 8), None)
+            s.cells.pop(_s(raw.get("value", raw.get("at")), s.key_max), None)
         elif s.kind == "set":
             if _s(raw.get("value", raw.get("at")), 6) in s.cells:
                 s.cells.remove(_s(raw.get("value", raw.get("at")), 6))
@@ -638,17 +830,49 @@ def _apply(step: dict[str, Any], structures: dict[str, Structure], state: dict[s
         if s is None:
             continue
         style = raw.get("style") if raw.get("style") in MARK_COLORS else "current"
-        many = raw.get("at")
-        # "at" may list several cells; on a grid one cell is itself a pair.
-        if s.kind == "grid":
-            many = many if isinstance(many, list) and many and isinstance(many[0], list) else [many]
-        else:
-            many = many if isinstance(many, list) else [many]
-        for one in many:
-            at = s.index(one)
-            if at is not None:
-                state["marks"].setdefault(s.sid, {})[at] = style
+        for at in several(s, raw.get("at")):
+            state["marks"].setdefault(s.sid, {})[at] = style
+            touch(s)
+
+    for raw in _dicts(step.get("shade")):
+        # The highlighter stays until a later step picks another colour, or "none". "line" underlines.
+        s = target(raw)
+        if s is None:
+            continue
+        shades = state["shades"].setdefault(s.sid, {})
+        for at in several(s, raw["at"]) if "at" in raw else list(shades):
+            shades.pop(at, None)
+            if raw.get("style") != "none":
+                shades[at] = "line" if raw.get("style") == "line" else MARK_COLORS.get(raw.get("style"), "blue")
                 touch(s)
+
+    state["trace"] = {}
+    for raw in _dicts(step.get("trace")):
+        # Edges this step looks at or walks along.
+        s = target(raw)
+        if s is None or s.kind not in ("graph", "tree", "forest"):
+            continue
+        for p in _list(raw.get("pairs")):
+            a, b = (s.index(p[0]), s.index(p[1])) if isinstance(p, list) and len(p) == 2 else (None, None)
+            if a is not None and b is not None:
+                state["trace"].setdefault(s.sid, {})[(a, b)] = MARK_COLORS.get(raw.get("style"), "blue")
+
+    state["arrows"] = []
+    for raw in _dicts(step.get("arrows")):
+        a = target(raw)
+        b = structures.get(_s(raw.get("to_on"), 14)) if "to_on" in raw else a
+        if a is None or b is None:
+            continue
+        i, j = a.index(raw.get("from")), b.index(raw.get("to"))
+        if i is not None and j is not None and (a is not b or i != j):
+            state["arrows"].append((a.sid, i, b.sid, j, _s(raw.get("label"), 8), MARK_COLORS.get(raw.get("style"), "blue")))
+            a.uses_arrows |= a is b and a.kind in ("array", "queue", "list")
+
+    state["cuts"] = {}
+    for raw in _dicts(step.get("cut")):
+        s, t = target(raw), _num(raw.get("at"), None)
+        if s is not None and s.kind == "timeline" and t is not None:
+            state["cuts"][s.sid] = (t, _s(raw.get("label"), 14))
 
     if isinstance(step.get("pointers"), (list, dict)):
         state["pointers"] = {}
@@ -740,7 +964,7 @@ def _build(data: dict[str, Any]) -> dict[str, Structure]:
             continue
         sid = _s(raw.get("id"), 14) or f"s{n}"
         s = Structure(sid, kind, raw)
-        if kind in ("grid", "tree", "graph", "forest", "list") and not s.cells:
+        if kind in ("grid", "tree", "graph", "forest", "list", "timeline") and not s.cells:
             continue
         out[sid] = s
     return out
@@ -748,7 +972,7 @@ def _build(data: dict[str, Any]) -> dict[str, Structure]:
 
 def _run(data: dict[str, Any], structures: dict[str, Structure], visit: Callable[[int, dict, dict[str, Any]], None]) -> None:
     state: dict[str, Any] = {
-        "marks": {}, "pointers": {}, "windows": {}, "links": {}, "extra": {}, "ties": [], "vars": {}, "colors": {}, "note": "", "answer": "",
+        "marks": {}, "pointers": {}, "windows": {}, "links": {}, "extra": {}, "ties": [], "shades": {}, "trace": {}, "arrows": [], "cuts": {}, "vars": {}, "colors": {}, "note": "", "answer": "",
         "slots": {sid: list(s.cells) for sid, s in structures.items() if s.kind in ("map", "set")},
         # The input is on the board from the start; an empty helper is drawn when first used.
         "seen": {sid for sid, s in structures.items() if not s.start_empty},
@@ -761,21 +985,69 @@ def _run(data: dict[str, Any], structures: dict[str, Structure], visit: Callable
 # ----------------------------------------------------------------------- layout
 
 
-def _stack_up(group: list[Structure], x: float, y: float, w: float, h: float, most: float) -> tuple[dict[str, tuple[float, float, float]], float]:
+def _stack_up(group: list[Structure], x: float, y: float, w: float, h: float, most: float) -> dict[str, tuple[float, float, float]]:
     """One under the other, all at the same scale so writing sizes match."""
-    if not group:
-        return {}, y
-    gap = 2.6
-    sizes = [s.size() for s in group]
-    k = min(most, w / max(sz[0] for sz in sizes), (h - gap * (len(group) - 1)) / sum(sz[1] for sz in sizes))
-    spare = h - sum(sz[1] for sz in sizes) * k - gap * (len(group) - 1)
+    rows: list[list[Structure]] = []
+    for s in group:
+        if s.beside and rows:
+            rows[-1].append(s)
+        else:
+            rows.append([s])
+    if not rows:
+        return {}
+    gap, aside = 2.6, 6.0
+    sizes = [[s.size() for s in row] for row in rows]
+    widths = [sum(sz[0] for sz in row) + aside * (len(row) - 1) for row in sizes]
+    heights = [max(sz[1] for sz in row) for row in sizes]
+    k = min(most, w / max(widths), (h - gap * (len(rows) - 1)) / sum(heights))
+    spare = h - sum(heights) * k - gap * (len(rows) - 1)
     # Room left over goes above and between, a little, so the board is not top heavy.
-    air = min(5.0, max(0.0, spare) / (len(group) + 1))
+    middle = any(s.main and (s.kind in CENTERED or s.name_left) for s in group)
+    air = max(0.0, spare) / (len(rows) + 1)
+    air = air if middle else min(5.0, air)
     spots, cy = {}, y + air
-    for s, (_, sh) in zip(group, sizes):
-        spots[s.sid] = (x, cy, k)
-        cy += sh * k + gap + air
-    return spots, cy
+    for row, sz, rw, rh in zip(rows, sizes, widths, heights):
+        cx = x + max(0.0, w - rw * k) / 2 if middle else x
+        for s, (sw, sh) in zip(row, sz):
+            # Names line up along the top; without names each drawing sits in the middle of the row.
+            spots[s.sid] = (cx, cy if any(o.name for o in row) else cy + (rh - sh) * k / 2, k)
+            cx += (sw + aside) * k
+        cy += rh * k + gap + air
+    return spots
+
+
+def _between(a: Structure, i: Any, b: Structure, j: Any, text: str, color: str, fans: bool) -> Item:
+    """An arrow from one cell to another: over the row, or straight across. Arrows that
+    `fans` out of one cell carry their words at the far end, the others where they start."""
+    (ax, ay, aw, ah, alow, around), (bx, by, bw, bh, blow, bround) = a.spots[i], b.spots[j]
+    k = min(a.scale, b.scale)
+    if a is b and a.kind in ("array", "queue", "list"):
+        far, side = abs(i - j), 1 if j > i else -1
+        x0, x1 = ax + side * aw * 0.2, bx - side * bw * max(-0.5, 0.92 - 0.24 * far)
+        foot, rise = ay - ah - 0.4 * k, min(5.0, 1.7 + 0.7 * far) * k
+        points: list[float] = []
+        for step in range(25):
+            t = step / 24
+            points += [x0 + (x1 - x0) * t, foot - rise * math.sin(math.pi * t) ** 0.7]
+        clear = max(aw * 0.42, _text_w(text, 1.9 * k) / 2 + 0.7 * k)
+        end = x1 + side * clear if fans else x0 - side * clear
+        labels = [_label(end, foot - 0.5 * k, text, 1.9 * k, aw * 1.3, color)] if text else []
+        return _item([_line(points, color), _arrow(points[-6], points[-5], points[-2], points[-1], color, 1.1 * k)[1]], labels)
+    if a is b and not around:  # inside one table: from beside the number to beside the number
+        aw, ah, bw, bh, around, bround = aw * 0.62, ah * 0.58, bw * 0.62, bh * 0.58, True, True
+    elif a is not b and by > ay:  # do not cross the index numbers under a row
+        ay, ah = ay + alow / 2, ah + alow / 2
+    elif a is not b:
+        by, bh = by + blow / 2, bh + blow / 2
+    x0, y0 = _trim(ax, ay, aw, ah, bx, by, around)
+    x1, y1 = _trim(bx, by, bw + 0.3 * k, bh + 0.3 * k, ax, ay, bround)
+    d = math.hypot(x1 - x0, y1 - y0) or 1
+    labels = [_label((x0 + x1) / 2 + abs(y1 - y0) / d * 2.4 * k, (y0 + y1) / 2 + 0.8 * k, text, 2.0 * k, 12 * k, color, "start")] if text else []
+    return _item(_arrow(x0, y0, x1, y1, color, 1.1 * k), labels)
+
+
+# What the first run learns about a structure, so its room exists from the first step.
+_NEEDS = ("max_slots", "uses_pointers", "uses_window", "uses_arcs", "uses_arrows", "uses_cut", "pad_left", "pad_right", "widest", "levels", "map_w", "lead")
 
 
 def compile_board(data: Any) -> list[dict[str, Any]]:
@@ -796,6 +1068,7 @@ def compile_board(data: Any) -> list[dict[str, Any]]:
                 s.max_slots = max(s.max_slots, len(state["slots"][sid]))
             s.uses_pointers |= bool(state["pointers"].get(sid))
             s.uses_window |= sid in state["windows"]
+            s.uses_cut |= sid in state["cuts"]
             s.uses_arcs |= sid in state["extra"] or any(abs(a - b) > 1 for a, b in state["links"].get(sid, []))
             s.pad_left |= -1 in state["pointers"].get(sid, {})
             s.pad_right |= s.kind == "array" and any(at == len(s.cells) for at in state["pointers"].get(sid, {}))
@@ -805,10 +1078,15 @@ def compile_board(data: Any) -> list[dict[str, Any]]:
             longest["var"] = max(longest["var"], len(name) + 3 + len(value))
 
     _run(data, structures, measure)
-    needs = {sid: (s.max_slots, s.uses_pointers, s.uses_window, s.uses_arcs, s.pad_left, s.pad_right, s.widest, s.levels) for sid, s in structures.items()}
+    # Rows with their names in front start at the same place, so their cells line up.
+    lead = max((_text_w(s.name, 2.6) + 2.4 for s in structures.values() if s.name_left), default=0.0)
+    for s in structures.values():
+        s.lead = lead if s.name_left else 0.0
 
-    main = [s for s in structures.values() if s.kind in MAIN_KINDS]
-    side = [s for s in structures.values() if s.kind in SIDE_KINDS]
+    needs = {sid: {name: getattr(s, name) for name in _NEEDS} for sid, s in structures.items()}
+
+    main = [s for s in structures.values() if s.main]
+    side = [s for s in structures.values() if not s.main]
     if not main:
         main, side = side[:1], side[1:]
     has_side = bool(side or seen_vars)
@@ -818,13 +1096,14 @@ def compile_board(data: Any) -> list[dict[str, Any]]:
     # Pass 2: play it again on fresh copies and draw each step.
     structures = _build(data)
     for sid, s in structures.items():
-        s.max_slots, s.uses_pointers, s.uses_window, s.uses_arcs, s.pad_left, s.pad_right, s.widest, s.levels = needs[sid]
+        for name, value in needs[sid].items():
+            setattr(s, name, value)
     main, side = [structures[s.sid] for s in main], [structures[s.sid] for s in side]
-    spots, _ = _stack_up(main, 4.0, top, 60.0 if has_side else 92.0, 49.0 - top, 1.8)
+    spots = _stack_up(main, 4.0, top, 60.0 if has_side else 92.0, 49.0 - top, 1.8)
     var_size = min(3.0, 28.0 / (max(1, longest["var"]) * CHAR_W))
     var_row = 5.4
     side_top = top + 1 + len(seen_vars) * var_row
-    side_spots, _ = _stack_up(side, 69.0, side_top, 27.0, 49.0 - side_top, 1.1)
+    side_spots = _stack_up(side, 69.0, side_top, 27.0, 49.0 - side_top, 1.1)
     spots.update(side_spots)
 
     boards: list[tuple[str, Board]] = []
@@ -839,6 +1118,10 @@ def compile_board(data: Any) -> list[dict[str, Any]]:
         for a, b, i in state["ties"]:
             (x0, _, low), (x1, high, _) = structures[a].foot(i, *spots[a]), structures[b].foot(i, *spots[b])
             board[f"{b}:link:tie:{a}:{i}"] = _item([_line([x0, low + 0.5, x1, high - 0.5], "blue")])
+        for a, i, b, j, text, color in state["arrows"]:
+            if i in structures[a].spots and j in structures[b].spots:
+                fans = sum(o[:2] == (a, i) for o in state["arrows"]) > 1
+                board[f"{b}:arrow:{a}:{i}:{j}:{text}:{color}"] = _between(structures[a], i, structures[b], j, text, color, fans)
         for name, value in state["vars"].items():
             y = top + 3.4 + seen_vars.index(name) * var_row
             head = f"{name} ="
@@ -859,7 +1142,7 @@ def compile_board(data: Any) -> list[dict[str, Any]]:
 
 
 # What a hand draws first: the shape, then what goes in it, then the pointing.
-_ORDER = ("example", "name", "frame", "node", "edge", "key", "cell", "link", "index", "window", "mark", "ptr", "var", "note", "answer")
+_ORDER = ("example", "name", "frame", "node", "edge", "key", "cell", "link", "index", "shade", "window", "cut", "arrow", "mark", "ptr", "var", "note", "answer")
 
 
 def _rank(key: str) -> int:
@@ -886,7 +1169,7 @@ def _to_frames(boards: list[tuple[str, Board]]) -> list[dict[str, Any]]:
         fresh = [k for k in board if k not in live]
         for key in fresh:
             groups.setdefault(key.split(":")[0], len(groups))
-        late = {"window", "mark", "ptr"}
+        late = {"window", "cut", "arrow", "mark", "ptr"}
 
         def place(key: str) -> tuple[int, int, int]:
             rank = _rank(key)

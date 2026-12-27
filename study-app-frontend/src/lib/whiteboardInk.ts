@@ -17,6 +17,8 @@ export type PenStroke = {
   d: string;
   color: WalkInk;
   width: number;
+  /** A highlighter: see-through, with this tip. */
+  marker?: "round" | "butt";
   /** Seconds from the start of the frame, at natural pen speed. */
   start: number;
   dur: number;
@@ -117,11 +119,12 @@ export function inkFrame(frame: WalkFrame): BoardFrame {
   for (const { o, stroke, label } of parts) {
     if (stroke) {
       if (stroke.points.length < 4) continue;
-      const points = handDrawn(stroke.points, o);
+      // A highlighter is one steady swipe; a wobble that wide would look like a mistake.
+      const points = stroke.w ? stroke.points : handDrawn(stroke.points, o);
       // Long straight lines are drawn faster than small shapes.
       const len = lengthOf(points);
       const dur = Math.max(0.06, len / (PEN_SPEED * (1 + Math.min(1.5, len / 40))));
-      strokes.push({ d: toPath(stroke.points.length > 36 ? stroke.points : points), points, color: stroke.color, width: 0.36, start: t, dur, until: stroke.until });
+      strokes.push({ d: toPath(stroke.points.length > 36 ? stroke.points : points), points, color: stroke.color, width: stroke.w ?? 0.36, marker: stroke.w ? stroke.cap ?? "butt" : undefined, start: t, dur, until: stroke.until });
       t += dur + LIFT;
     } else if (label) {
       const text = writeLabel(label);

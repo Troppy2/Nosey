@@ -1611,8 +1611,9 @@ export type WalkFrame = {
   /** Wipe the board before this frame (server layout or Kojo's own choice). */
   clear?: boolean;
   /** `o` is the drawing order across strokes and labels, `until` the frame that rubs it
-   *  out. `size`, `w` and `align` come only from a planned board (whiteboard_layout.py). */
-  strokes: { points: number[]; color: WalkInk; o?: number; until?: number }[];
+   *  out. `size`, `w` and `align` come only from a planned board (whiteboard_layout.py).
+   *  A stroke with `w` is a highlighter that wide, with a round or a flat tip. */
+  strokes: { points: number[]; color: WalkInk; o?: number; until?: number; w?: number; cap?: "round" | "butt" }[];
   labels: {
     x: number;
     y: number;

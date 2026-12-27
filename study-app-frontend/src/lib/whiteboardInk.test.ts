@@ -51,6 +51,12 @@ describe("whiteboard ink", () => {
     for (let i = 0; i < bent.length; i += 2) expect(Math.abs(bent[i + 1] - 10) < 0.4 || Math.abs(bent[i] - 60) < 0.4).toBe(true);
   });
 
+  it("swipes a highlighter straight and wide, and keeps the pen for everything else", () => {
+    const [frame] = inkFrames([{ say: "", labels: [], strokes: [{ points: [10, 10, 30, 10], color: "green", o: 0, w: 7, cap: "round" }, { points: [10, 20, 30, 20], color: "ink", o: 1 }] }]);
+    expect(frame.strokes[0]).toMatchObject({ width: 7, marker: "round", points: [10, 10, 30, 10] });
+    expect(frame.strokes[1]).toMatchObject({ width: 0.36, marker: undefined });
+  });
+
   it("leaves lecture frames, which carry no sizes, to the older renderer", () => {
     expect(isPlannedBoard(FRAMES)).toBe(true);
     expect(isPlannedBoard([{ say: "", strokes: [], labels: [{ x: 1, y: 1, text: "a", color: "ink" }] }])).toBe(false);
