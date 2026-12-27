@@ -111,3 +111,12 @@ it("writes only short remarks beside the template", () => {
     { line: "x = 1", say: `${"long ".repeat(20)}.` },
   ])).toBe("total = 0  # Start at zero.\n\nx = 1");
 });
+
+it("still opens when the backend is older than the page and sends no practice list", async () => {
+  const older = structuredClone(data);
+  delete (older as Partial<LectureResponse>).practice;
+  vi.mocked(fetchLecture).mockResolvedValue(older);
+  show();
+  expect(await screen.findByRole("heading", { level: 1, name: "Prefix sums" })).toBeTruthy();
+  expect(screen.getByText("0 of 1 solved")).toBeTruthy();
+});

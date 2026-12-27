@@ -1717,9 +1717,8 @@ export type LecturePracticeProblem = { slug: string; title: string; difficulty: 
 
 export type LectureResponse = Omit<LectureSummary, "ready"> & {
   lecture: KojoLecture;
-  /** Easy to hard, without the problem the lecture solves. */
-  practice: LecturePracticeProblem[];
-  /** The next one in the same topic. */
+  /** Easy to hard, without the problem the lecture solves. Missing from a backend older than this page. */
+  practice?: LecturePracticeProblem[];
 };
 
 export type LectureTopicRow = { request_id: number; topic: string; asked_by: number; first_asked: string };
