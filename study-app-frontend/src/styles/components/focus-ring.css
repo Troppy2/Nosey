@@ -5,3 +5,13 @@
   :is(button, a, summary, [role="tab"], [role="menuitem"], [role="separator"], [tabindex]):focus-visible:not(input, textarea, [contenteditable="true"]) {
   outline: none !important;
 }
+
+/* The Kojo message box in the editor is one box to the eye, so its ring goes around the
+   whole box, and only for the keyboard. On a tap the border alone shows it is active. */
+.lc-docked .kojo-input:focus-visible {
+  outline: none !important;
+}
+:root:not([data-pointer-focus]) .lc-docked .kojo-input-wrap:has(.kojo-input:focus-visible) {
+  outline: 2px solid var(--accent-positive-strong);
+  outline-offset: 1px;
+}
