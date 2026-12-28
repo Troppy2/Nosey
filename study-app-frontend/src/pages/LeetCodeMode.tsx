@@ -9245,7 +9245,11 @@ export default function LeetCodeMode() {
           ),
           Similar: (
             <SimilarProblems
-              slug={currentProblem.slug}
+              key={currentProblem.slug}
+              slug={linkedSlug ?? currentProblem.slug}
+              topicId={view.categoryId}
+              tags={currentProblemData?.topic_tags.map((tag) => tag.name)}
+              difficulty={currentProblem.difficulty}
               solved={progress}
               hasAttempted={hasAttempted}
               onOpen={openProblem}
