@@ -101,7 +101,7 @@ it("offers a retry when the lecture can't be opened", async () => {
   show();
   await screen.findByText("Lecture not found");
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-  expect(await screen.findByRole("heading", { name: "Prefix sums" })).toBeTruthy();
+  expect(await screen.findByRole("heading", { level: 1, name: "Prefix sums" })).toBeTruthy();
 });
 
 it("writes only short remarks beside the template", () => {

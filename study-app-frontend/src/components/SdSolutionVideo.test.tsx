@@ -23,7 +23,7 @@ describe("SdSolutionVideo", () => {
     render(<SdSolutionVideo questionId="rate-limiter" />);
     expect(document.querySelector("iframe")).toBeNull();
     open("Watch a solution");
-    expect(document.querySelector("iframe")?.src).toBe("https://www.youtube-nocookie.com/embed/MIJFyUPG4Z4");
+    expect(document.querySelector("iframe")?.src).toMatch(/^https:\/\/www\.youtube-nocookie\.com\/embed\/MIJFyUPG4Z4\?/);
   });
 
   it("does not call a video for a different prompt the solution", () => {

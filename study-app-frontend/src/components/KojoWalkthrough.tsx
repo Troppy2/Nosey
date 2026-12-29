@@ -2,9 +2,10 @@ import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type Re
 import { createPortal } from "react-dom";
 import { Loader2 } from "lucide-react";
 import { CloseIcon, PlayIcon, RetryIcon, SpeakerIcon } from "../icons";
-import { fetchLecture, fetchSolutionWalkthrough, recordLectureAudio, recordWalkthroughAudio, scopeKey } from "../lib/api";
+import { fetchLecture, fetchSolutionWalkthrough, recordLectureAudio, recordWalkthroughAudio } from "../lib/api";
 import type { LectureResponse, SolutionWalkthrough, WalkFrame, WalkInk } from "../lib/types";
 import { prefersReducedMotion } from "../lib/motion";
+import { loadVideoSpot, useKeepVideoSpot } from "../lib/videoSpot";
 import { VOICE_OPTIONS } from "../lib/voice";
 import {
   buildLectureTimeline,
@@ -464,19 +465,13 @@ export function useVideoPlayback({
     [clips],
   );
   const { segments, total, chapters } = useMemo(() => build(durations), [build, durations]);
-  const [resumeTime] = useState<number | null>(() => {
-    if (!audioKey.startsWith("lecture:")) return null;
-    try {
-      const value = sessionStorage.getItem(scopeKey("nosey_lecture_time_" + audioKey));
-      if (value === null) return null;
-      const saved = Number(value);
-      return Number.isFinite(saved) ? Math.max(0, saved) : null;
-    } catch {
-      return null;
-    }
+  // Kept until the recording is ready: only then are the timeline's real lengths known.
+  const pendingResume = useRef<number | null>(null);
+  const [t, setT] = useState(() => {
+    const saved = loadVideoSpot(audioKey);
+    pendingResume.current = saved || null;
+    return Math.min(saved, total);
   });
-  const pendingResume = useRef(resumeTime);
-  const [t, setT] = useState(() => Math.min(resumeTime ?? 0, total));
   const tRef = useRef(t);
   useEffect(() => {
     if (rec.status !== "ready" || pendingResume.current === null) return;
@@ -485,19 +480,7 @@ export function useVideoPlayback({
     tRef.current = restored;
     setT(restored);
   }, [rec.status, total]);
-  useEffect(() => {
-    if (!audioKey.startsWith("lecture:")) return;
-    const rememberTime = () => {
-      try {
-        sessionStorage.setItem(scopeKey("nosey_lecture_time_" + audioKey), String(pendingResume.current ?? tRef.current));
-      } catch { /* Playback works without session storage. */ }
-    };
-    window.addEventListener("pagehide", rememberTime);
-    return () => {
-      window.removeEventListener("pagehide", rememberTime);
-      rememberTime();
-    };
-  }, [audioKey]);
+  useKeepVideoSpot(audioKey, () => (pendingResume.current === null ? { seconds: tRef.current, duration: total } : null));
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState<Speed>("1");
   const [muted, setMuted] = useState(false);

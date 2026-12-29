@@ -4,6 +4,7 @@ import { hasSdVideo } from "../data/sdVideos";
 import { solutionFor } from "../data/systemDesign/solutions";
 import { ChevronRightIcon, PlayIcon } from "../icons";
 import { Button } from "./Button";
+import { YouTubeVideo } from "./YouTubeVideo";
 import "../styles/components/sd-design.css";
 
 const SdKojoVideo = lazy(() => import("./SdKojoVideo"));
@@ -41,12 +42,7 @@ export function SdSolutionVideo({ questionId, question }: { questionId: string |
             <>
               <p className="small muted sd-solution-title">{solution.title}, by Hello Interview</p>
               <div className="sd-video">
-                <iframe
-                  src={`https://www.youtube-nocookie.com/embed/${solution.youtubeId}`}
-                  title={solution.title}
-                  allow="accelerometer; clipboard-write; encrypted-media; picture-in-picture"
-                  allowFullScreen
-                />
+                <YouTubeVideo videoId={solution.youtubeId} title={solution.title} />
               </div>
             </>
           ) : null}

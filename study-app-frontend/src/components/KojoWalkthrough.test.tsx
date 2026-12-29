@@ -36,6 +36,21 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
+describe("picking up where you stopped", () => {
+  it("remembers a walkthrough after it is closed", async () => {
+    vi.mocked(recordWalkthroughAudio).mockReturnValue(new Promise(() => {}));
+    localStorage.setItem("nosey_walkthrough_voice", "browser");
+    vi.stubGlobal("speechSynthesis", { speak: vi.fn(), pause: vi.fn(), resume: vi.fn(), cancel: vi.fn() });
+    const long = { ...walk, breakdown: ["A safe cut keeps every occurrence together. ".repeat(20)] };
+    const seekBar = async () => (await screen.findByRole("slider", { name: "Seek" })) as HTMLInputElement;
+    const first = openWalk(long);
+    fireEvent.change(await seekBar(), { target: { value: "12" } });
+    first.unmount();
+    openWalk(long);
+    expect(Number((await seekBar()).value)).toBeCloseTo(12, 0);
+  });
+});
+
 describe("long video narration", () => {
   it("reads consecutive browser chunks and shows only the current caption", async () => {
     const speak = vi.fn();

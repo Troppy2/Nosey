@@ -144,9 +144,8 @@ describe("SystemDesignConcept page", () => {
   it("embeds the bundled video without cookies and without a title of its own", async () => {
     renderConcept(caching.id, "video");
     const frame = (await screen.findByTitle(caching.video!.title)) as HTMLIFrameElement;
-    expect(frame.getAttribute("src")).toBe(
-      `https://www.youtube-nocookie.com/embed/${caching.video!.youtubeId}`,
-    );
+    const src = new URL(frame.src);
+    expect(src.origin + src.pathname).toBe(`https://www.youtube-nocookie.com/embed/${caching.video!.youtubeId}`);
   });
 
   it("keeps the video checkbox usable when no video is set", async () => {

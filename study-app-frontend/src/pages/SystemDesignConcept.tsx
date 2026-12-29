@@ -9,6 +9,7 @@ import { SdPageHeader } from "../components/SdPageHeader";
 import { SdDesignPanel } from "../components/SdDesignPanel";
 import { SdFlagModal } from "../components/SdFlagModal";
 import { SkeletonText } from "../components/Skeletons";
+import { YouTubeVideo } from "../components/YouTubeVideo";
 import { speechCapability } from "../components/episodeSpeech";
 import { useConcept } from "../data/systemDesign/useConcept";
 import { ArrowLeftIcon, ArrowRightIcon, CheckIcon } from "../icons";
@@ -376,12 +377,7 @@ function ConceptPage() {
           // Mounted only while shown, so a playing video stops when you move on.
           activePart === "video" ? (
           <div className="sd-video">
-            <iframe
-              src={`https://www.youtube-nocookie.com/embed/${concept.video.youtubeId}`}
-              title={concept.video.title}
-              allow="accelerometer; clipboard-write; encrypted-media; picture-in-picture"
-              allowFullScreen
-            />
+            <YouTubeVideo videoId={concept.video.youtubeId} title={concept.video.title} />
           </div>
           ) : null
         ) : (

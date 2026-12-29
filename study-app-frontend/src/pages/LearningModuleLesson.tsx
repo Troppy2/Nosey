@@ -13,6 +13,7 @@ import { MarkdownContent } from "../components/MarkdownContent";
 import { PracticePad, PracticeQuizGate } from "../components/PracticePad";
 import type { PaperStyle } from "../components/ScratchPad";
 import { SkeletonText } from "../components/Skeletons";
+import { YouTubeVideo } from "../components/YouTubeVideo";
 import {
   fetchModulePractice,
   fetchTrackForModule,
@@ -226,17 +227,17 @@ export function mapScriptToBlocks(
 // Turns a pasted video URL into an embeddable player source. YouTube and
 // Vimeo pages cannot be iframed directly, so they map to their embed hosts;
 // direct media files play in a <video> tag; anything else renders as a link.
-function toVideoEmbed(url: string): { kind: "iframe" | "video" | "link"; src: string } {
+function toVideoEmbed(url: string): { kind: "youtube"; videoId: string } | { kind: "iframe" | "video" | "link"; src: string } {
   try {
     const parsed = new URL(url);
     const host = parsed.hostname.replace(/^www\./, "").toLowerCase();
     if (host === "youtube.com" || host === "m.youtube.com" || host === "youtube-nocookie.com") {
       const id = parsed.searchParams.get("v") ?? parsed.pathname.match(/\/(?:shorts|embed|live)\/([\w-]+)/)?.[1];
-      if (id) return { kind: "iframe", src: `https://www.youtube-nocookie.com/embed/${id}` };
+      if (id) return { kind: "youtube", videoId: id };
     }
     if (host === "youtu.be") {
       const id = parsed.pathname.slice(1).split("/")[0];
-      if (id) return { kind: "iframe", src: `https://www.youtube-nocookie.com/embed/${id}` };
+      if (id) return { kind: "youtube", videoId: id };
     }
     if (host === "vimeo.com") {
       const id = parsed.pathname.match(/\/(\d+)/)?.[1];
@@ -1648,7 +1649,11 @@ export default function LearningModuleLesson() {
                   Open on {host}
                 </a>
               </div>
-              {embed.kind === "iframe" ? (
+              {embed.kind === "youtube" ? (
+                <div className="lm-video-frame">
+                  <YouTubeVideo videoId={embed.videoId} title="Video resource" />
+                </div>
+              ) : embed.kind === "iframe" ? (
                 <div className="lm-video-frame">
                   <iframe
                     src={embed.src}
