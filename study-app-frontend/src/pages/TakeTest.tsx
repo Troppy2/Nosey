@@ -714,14 +714,14 @@ export default function TakeTest() {
       if (idx === undefined) return;
       event.preventDefault();
       const opt = question.options[idx];
-      if (opt) {
+      if (opt && !crossouts[question.id]?.includes(String(opt.id))) {
         setAnswers((prev) => ({ ...prev, [question.id]: opt.text }));
       }
     }
 
     window.addEventListener("keydown", handleLetterKey);
     return () => window.removeEventListener("keydown", handleLetterKey);
-  }, [question, isGroupScreen]);
+  }, [question, isGroupScreen, crossouts]);
 
   // Built at submit time, not as a memo: exporting each drawing to a PNG is
   // real canvas work (crop, scale, re-render), so it should happen once, on
@@ -1431,6 +1431,7 @@ function MCQQuestion({
           <div className={`option-row${isCrossed ? " option-row--crossed" : ""}`} key={option.id}>
             <button
               className={`option-button ${selected ? "selected" : ""}`}
+              disabled={isCrossed}
               onClick={() => onAnswer(option.text)}
               type="button"
             >
@@ -1444,7 +1445,10 @@ function MCQQuestion({
               <button
                 type="button"
                 className={`option-cross-btn${isCrossed ? " option-cross-btn--on" : ""}`}
-                onClick={() => onToggleCross(optionId)}
+                onClick={() => {
+                  if (!isCrossed && selected) onAnswer("");
+                  onToggleCross(optionId);
+                }}
                 aria-pressed={isCrossed}
                 title={isCrossed ? "Restore this option" : "Cross out this option"}
               >
