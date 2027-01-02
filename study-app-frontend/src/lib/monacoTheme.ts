@@ -57,6 +57,9 @@ export function defineNoseyTheme(monaco: Monaco) {
       "editorWidget.background": white,
       "editorWidget.border": light,
       "editorSuggestWidget.selectedBackground": lightest,
+      // Monaco's defaults for the picked row are white and pale blue, unreadable on sage.
+      "editorSuggestWidget.selectedForeground": ink,
+      "editorSuggestWidget.focusHighlightForeground": keyword,
       "scrollbarSlider.background": mid + "40",
       "scrollbarSlider.hoverBackground": mid + "80",
       "scrollbarSlider.activeBackground": dark + "80",

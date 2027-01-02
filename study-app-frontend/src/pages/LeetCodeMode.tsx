@@ -30,6 +30,7 @@ import { EditorSubmissions } from "../components/EditorSubmissions";
 import { ProblemTimer } from "../components/ProblemTimer";
 import { countdown, loadTimer, saveTimer, type ProblemTimer as TimerState } from "../lib/problemTimer";
 import { EditorStatusBar, type CursorSource } from "../components/EditorStatusBar";
+import { addPythonImports } from "../lib/pythonImports";
 import { defineEditorThemes, EDITOR_COLORS, editorThemeFor, type EditorColor } from "../lib/monacoTheme";
 import { addSubmission, setSubmissionFeedback, type SubmissionRecord } from "../lib/submissionLog";
 import { KcGlyph, KcLoader } from "../components/KcLoader";
@@ -2443,6 +2444,8 @@ export default function LeetCodeMode() {
   const [runKind, setRunKind] = useState<"run" | "submit">("run");
   // Run and Submit for the LeetCode shortcuts (Ctrl+' and Ctrl+Enter), set by the tabbed editor.
   const shortcutsRef = useRef<{ run?: () => void; submit?: () => void }>({});
+  // Whether a 3-pass drill is open, for the editor's import suggestions (off in drills).
+  const drillActiveRef = useRef(false);
   // The problem a pass-3 drill timer was auto-started for, so it starts once per open.
   const drillTimerSlugRef = useRef<string | null>(null);
   // The mounted code editor, for the tabbed editor's status bar (cursor position).
@@ -5017,6 +5020,7 @@ export default function LeetCodeMode() {
     // LeetCode's shortcuts. Monaco would otherwise insert a line on Ctrl+Enter.
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => shortcutsRef.current.submit?.());
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Quote, () => shortcutsRef.current.run?.());
+    addPythonImports(editor, monaco, () => !drillActiveRef.current);
 
     // Monaco measures glyph widths at mount using whatever font is available
     // then. JetBrains Mono loads asynchronously (Google Fonts, display=swap),
@@ -7727,6 +7731,7 @@ export default function LeetCodeMode() {
   // previous solution + earlier-pass attempts) is locked from view/delete. Locking itself is
   // computed by the component-scope isTabLockedForDrill (also used by the tab handlers).
   const drillActive = betaMode && Boolean(activeDrill);
+  drillActiveRef.current = drillActive;
   const drillLock = `Locked on pass ${activePass}. Opens after you submit pass 3.`;
 
   // The classic editor (before the tabbed dock, commit 2b7ad80^), kept behind a toggle.
@@ -8523,14 +8528,15 @@ export default function LeetCodeMode() {
                 wordWrap: editorWrap ? "on" : "off",
                 fontFamily: "Menlo, Consolas, 'Cascadia Mono', 'DejaVu Sans Mono', 'Courier New', monospace",
                 minimap: { enabled: false },
-                // Word-based completion only (finishing identifiers the user already typed).
-                // Monaco ships no Python language service, so this is the ONLY completion
-                // source available here: it can never suggest an algorithm, library method, or
-                // solution, just the user's own variable/function names + keywords. Kept ON for
+                // Two completion sources: the user's own names and keywords (word-based), and
+                // the common Python imports (lib/pythonImports.ts). Monaco ships no Python
+                // language service, so neither can suggest an algorithm or solution. Kept ON for
                 // normal practice (spares retyping, matches CoderPad/CodeSignal), but forced OFF
                 // whenever a 3-pass drill is active so drills stay bare mock-interview realism.
                 // IntelliSense-style helpers (parameter hints, trigger-char popups) stay off.
                 quickSuggestions: !drillActive,
+                // Enter on something already typed in full starts a new line.
+                acceptSuggestionOnEnter: "smart",
                 suggestOnTriggerCharacters: false,
                 parameterHints: { enabled: false },
                 wordBasedSuggestions: drillActive ? "off" : "currentDocument",
@@ -9199,9 +9205,11 @@ export default function LeetCodeMode() {
                     lineHeight: 1.6,
                     wordWrap: editorWrap ? "on" : "off",
                     minimap: { enabled: false },
-                    // Word-based completion only: the user's own names and keywords, never an
-                    // algorithm or library method. Off during 3-pass drills.
+                    // The user's own names and keywords, plus common imports
+                    // (lib/pythonImports.ts). Off during 3-pass drills.
                     quickSuggestions: !drillActive,
+                    // Enter on something already typed in full starts a new line.
+                    acceptSuggestionOnEnter: "smart",
                     suggestOnTriggerCharacters: false,
                     parameterHints: { enabled: false },
                     wordBasedSuggestions: drillActive ? "off" : "currentDocument",
